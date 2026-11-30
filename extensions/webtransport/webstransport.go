@@ -1,6 +1,10 @@
 package webtransport
 
-import "github.com/alexferl/zerohttp/extensions/autocert"
+import (
+	"crypto/tls"
+
+	"github.com/alexferl/zerohttp/extensions/autocert"
+)
 
 // Server is the interface that WebTransport servers must implement
 // to be used with zerohttp. Users can inject their own WebTransport implementation
@@ -25,4 +29,19 @@ type ServerWithAutocert interface {
 	// certificate management using the provided autocert manager.
 	// The manager's GetCertificate function is used to obtain TLS certificates.
 	ListenAndServeTLSWithAutocert(manager autocert.Manager) error
+}
+
+// ServerWithTLSConfig is an optional interface for WebTransport servers whose
+// *tls.Config zerohttp manages. When an injected server implements it,
+// zerohttp applies the TLSConfig options (versions, curves, session tickets,
+// NextProtos excluded) so WebTransport uses the same TLS settings as HTTPS,
+// and provides the autocert GetCertificate when it creates the config.
+type ServerWithTLSConfig interface {
+	Server
+
+	// GetTLSConfig returns the server's TLS config, or nil if it has none yet.
+	GetTLSConfig() *tls.Config
+
+	// SetTLSConfig sets the server's TLS config.
+	SetTLSConfig(cfg *tls.Config)
 }

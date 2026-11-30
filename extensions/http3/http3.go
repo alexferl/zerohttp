@@ -2,6 +2,7 @@ package http3
 
 import (
 	"context"
+	"crypto/tls"
 
 	"github.com/alexferl/zerohttp/extensions/autocert"
 )
@@ -34,4 +35,22 @@ type ServerWithAutocert interface {
 	// certificate management using the provided autocert manager.
 	// The manager's GetCertificate function is used to obtain TLS certificates.
 	ListenAndServeTLSWithAutocert(manager autocert.Manager) error
+}
+
+// ServerWithTLSConfig is an optional interface for HTTP/3 servers whose
+// *tls.Config zerohttp manages. When an injected server implements it,
+// zerohttp applies the TLSConfig options (versions, curves, session tickets,
+// NextProtos excluded) to it so HTTP/3 uses the same TLS settings as HTTPS,
+// and provides the autocert GetCertificate when it creates the config.
+//
+// Servers that do not implement it keep full control of their own TLS
+// configuration; HTTP/3 traffic will then not inherit TLSConfig options.
+type ServerWithTLSConfig interface {
+	Server
+
+	// GetTLSConfig returns the server's TLS config, or nil if it has none yet.
+	GetTLSConfig() *tls.Config
+
+	// SetTLSConfig sets the server's TLS config.
+	SetTLSConfig(cfg *tls.Config)
 }

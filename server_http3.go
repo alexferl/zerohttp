@@ -2,9 +2,33 @@
 package zerohttp
 
 import (
+	"github.com/alexferl/zerohttp/extensions/autocert"
 	"github.com/alexferl/zerohttp/extensions/http3"
+	"github.com/alexferl/zerohttp/extensions/webtransport"
 	"github.com/alexferl/zerohttp/log"
 )
+
+// applyHTTP3TLSConfig copies the TLS options from the server's TLSConfig to
+// the HTTP/3 and WebTransport servers' TLS configs. Without it those servers
+// would enforce different TLS settings than the HTTPS server: they build their
+// own tls.Config, so MinVersion, CurvePreferences, SessionTicketsDisabled and
+// the rest would silently not apply to HTTP/3 traffic.
+//
+// Servers that do not expose their TLS config are left untouched, and a QUIC
+// server's config is only created when manager is non-nil (see
+// applyQUICTLSConfig).
+func (s *Server) applyHTTP3TLSConfig(manager autocert.Manager) {
+	if s.http3Server != nil {
+		if applier, ok := s.http3Server.(http3.ServerWithTLSConfig); ok {
+			applyQUICTLSConfig(s.tlsOptions, applier, manager)
+		}
+	}
+	if s.webTransportServer != nil {
+		if applier, ok := s.webTransportServer.(webtransport.ServerWithTLSConfig); ok {
+			applyQUICTLSConfig(s.tlsOptions, applier, manager)
+		}
+	}
+}
 
 // ListenAndServeHTTP3 starts the HTTP/3 server with the specified certificate files.
 // HTTP/3 requires TLS and uses the provided certificate and key files for encryption.

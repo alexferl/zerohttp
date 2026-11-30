@@ -9,6 +9,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -767,5 +768,177 @@ func TestServer_TLSVersionEnforced(t *testing.T) {
 	zhtest.AssertEqual(t, uint16(tls.VersionTLS13), conn.ConnectionState().Version)
 	_ = conn.Close()
 
+	zhtest.AssertNoError(t, server.Shutdown(context.Background()))
+}
+
+func TestCreateTLSServer_ExtendedOptions(t *testing.T) {
+	curves := []tls.CurveID{tls.X25519, tls.CurveP256}
+	protos := []string{"h2"}
+
+	t.Run("curve preferences and session tickets", func(t *testing.T) {
+		logger := log.NewDefaultLogger()
+		srv := createTLSServer(Config{
+			TLS: TLSConfig{
+				CertFile:               "cert.pem",
+				KeyFile:                "key.pem",
+				CurvePreferences:       curves,
+				SessionTicketsDisabled: true,
+			},
+		}, logger)
+
+		zhtest.AssertEqual(t, curves, srv.TLSConfig.CurvePreferences)
+		zhtest.AssertTrue(t, srv.TLSConfig.SessionTicketsDisabled)
+		// Unset fields keep their defaults.
+		zhtest.AssertEqual(t, uint16(tls.VersionTLS13), srv.TLSConfig.MinVersion)
+		zhtest.AssertEqual(t, []string{"h2", "http/1.1"}, srv.TLSConfig.NextProtos)
+	})
+
+	t.Run("NextProtos overrides the default", func(t *testing.T) {
+		logger := log.NewDefaultLogger()
+		srv := createTLSServer(Config{
+			TLS: TLSConfig{
+				CertFile:   "cert.pem",
+				KeyFile:    "key.pem",
+				NextProtos: protos,
+			},
+		}, logger)
+
+		zhtest.AssertEqual(t, protos, srv.TLSConfig.NextProtos)
+	})
+
+	t.Run("user supplied server without TLSConfig gets framework defaults", func(t *testing.T) {
+		logger := log.NewDefaultLogger()
+		userSrv := &http.Server{}
+		srv := createTLSServer(Config{
+			TLS: TLSConfig{
+				Server:                 userSrv,
+				SessionTicketsDisabled: true,
+			},
+		}, logger)
+
+		zhtest.AssertEqual(t, uint16(tls.VersionTLS13), srv.TLSConfig.MinVersion)
+		zhtest.AssertTrue(t, srv.TLSConfig.SessionTicketsDisabled)
+	})
+}
+
+// quicTLSConfigServer is an HTTP/3 server that exposes its TLS config through
+// the optional ServerWithTLSConfig interface, like the zerohttp-contrib
+// adapters do for quic-go's http3.Server. Access is guarded by a mutex because
+// StartAutoTLS writes the config from its own goroutine.
+type quicTLSConfigServer struct {
+	mu        sync.Mutex
+	tlsConfig *tls.Config
+}
+
+func (s *quicTLSConfigServer) ListenAndServeTLS(string, string) error { return nil }
+func (s *quicTLSConfigServer) Shutdown(ctx context.Context) error     { return nil }
+func (s *quicTLSConfigServer) Close() error                           { return nil }
+
+func (s *quicTLSConfigServer) GetTLSConfig() *tls.Config {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tlsConfig
+}
+
+func (s *quicTLSConfigServer) SetTLSConfig(cfg *tls.Config) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tlsConfig = cfg
+}
+
+func TestApplyHTTP3TLSConfig(t *testing.T) {
+	curves := []tls.CurveID{tls.X25519}
+
+	t.Run("creates an h3 config when missing", func(t *testing.T) {
+		h3 := &quicTLSConfigServer{}
+		server := New(Config{
+			TLS: TLSConfig{
+				CurvePreferences:       curves,
+				SessionTicketsDisabled: true,
+			},
+			Extensions: ExtensionsConfig{HTTP3Server: h3},
+		})
+		server.applyHTTP3TLSConfig(&mockAutocertManager{})
+
+		zhtest.AssertNotNil(t, h3.tlsConfig)
+		zhtest.AssertEqual(t, uint16(tls.VersionTLS13), h3.tlsConfig.MinVersion)
+		zhtest.AssertEqual(t, []string{"h3"}, h3.tlsConfig.NextProtos)
+		zhtest.AssertEqual(t, curves, h3.tlsConfig.CurvePreferences)
+		zhtest.AssertTrue(t, h3.tlsConfig.SessionTicketsDisabled)
+		zhtest.AssertNotNil(t, h3.tlsConfig.GetCertificate)
+	})
+
+	t.Run("keeps h3 ALPN when NextProtos is configured", func(t *testing.T) {
+		h3 := &quicTLSConfigServer{}
+		server := New(Config{
+			TLS: TLSConfig{
+				NextProtos: []string{"h2", "acme-tls/1"},
+			},
+			Extensions: ExtensionsConfig{HTTP3Server: h3},
+		})
+		server.applyHTTP3TLSConfig(&mockAutocertManager{})
+
+		// HTTPS ALPN must not leak into the QUIC server.
+		zhtest.AssertEqual(t, []string{"h3"}, h3.tlsConfig.NextProtos)
+	})
+
+	t.Run("installs the ECDSA manager hook on an existing config", func(t *testing.T) {
+		raw := &mockAutocertManager{}
+		h3 := &quicTLSConfigServer{tlsConfig: &tls.Config{
+			GetCertificate: raw.GetCertificate,
+			NextProtos:     []string{"h3"},
+		}}
+		server := New(Config{Extensions: ExtensionsConfig{HTTP3Server: h3}})
+		server.applyHTTP3TLSConfig(&ecdsaOnlyManager{Manager: raw})
+
+		// The hook must call the manager passed in (the ECDSA-normalizing
+		// wrapper in AutoTLS mode), not the raw manager baked into the
+		// adapter's config.
+		_, err := h3.tlsConfig.GetCertificate(&tls.ClientHelloInfo{ServerName: "example.com"})
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertTrue(t, raw.getCertificateCalled)
+	})
+
+	t.Run("leaves servers without TLS accessor alone", func(t *testing.T) {
+		h3 := &mockHTTP3Server{}
+		server := New(Config{
+			TLS:        TLSConfig{MinVersion: tls.VersionTLS12},
+			Extensions: ExtensionsConfig{HTTP3Server: h3},
+		})
+		// Must not panic.
+		server.applyHTTP3TLSConfig(&mockAutocertManager{})
+	})
+}
+
+func TestServer_StartAutoTLS_AppliesTLSOptionsToH3(t *testing.T) {
+	h3 := &quicTLSConfigServer{}
+	server := New(Config{
+		Addr: "localhost:0",
+		TLS: TLSConfig{
+			Addr:                   "localhost:0",
+			SessionTicketsDisabled: true,
+		},
+		Extensions: ExtensionsConfig{AutocertManager: &mockAutocertManager{}},
+	})
+	server.SetHTTP3Server(h3)
+
+	go func() {
+		_ = server.StartAutoTLS()
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	var got *tls.Config
+	for time.Now().Before(deadline) {
+		if cfg := h3.GetTLSConfig(); cfg != nil && cfg.SessionTicketsDisabled {
+			got = cfg
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	zhtest.AssertNotNil(t, got)
+	zhtest.AssertTrue(t, got.SessionTicketsDisabled)
+	zhtest.AssertEqual(t, []string{"h3"}, got.NextProtos)
+	zhtest.AssertNotNil(t, got.GetCertificate)
 	zhtest.AssertNoError(t, server.Shutdown(context.Background()))
 }

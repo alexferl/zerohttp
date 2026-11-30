@@ -182,6 +182,11 @@ type Server struct {
 	// for clients that cannot verify ECDSA, in addition to the ECDSA one.
 	autocertRSALegacyFallback bool
 
+	// tlsOptions holds the TLSConfig the server was created with. It is used
+	// to apply the TLS settings to HTTP/3 and WebTransport servers that are
+	// started with the HTTPS server.
+	tlsOptions TLSConfig
+
 	// http3Server is an optional HTTP/3 server for handling HTTP/3 traffic over QUIC.
 	// Users can inject their own implementation (e.g., quic-go/http3) to enable HTTP/3.
 	// If nil, HTTP/3 server will not be started.
@@ -276,6 +281,7 @@ func New(cfg ...Config) *Server {
 		autocertManager: c.Extensions.AutocertManager,
 		autocertRSALegacyFallback: config.BoolOrDefault(
 			c.Extensions.AutocertRSALegacyFallback, false),
+		tlsOptions:         c.TLS,
 		http3Server:        c.Extensions.HTTP3Server,
 		webTransportServer: c.Extensions.WebTransportServer,
 		webSocketUpgrader:  c.Extensions.WebSocketUpgrader,
@@ -371,6 +377,9 @@ func (s *Server) Start() error {
 	// Validate and load certificates before starting any goroutines.
 	// This avoids orphaning the HTTP/metrics server goroutines on cert failure.
 	if shouldStartTLS {
+		// Cert-file mode: the QUIC servers load the certificate files
+		// themselves, so no autocert manager is passed.
+		s.applyHTTP3TLSConfig(nil)
 		if s.tlsServer.TLSConfig == nil {
 			s.tlsServer.TLSConfig = &tls.Config{
 				MinVersion: tls.VersionTLS13,
@@ -875,28 +884,44 @@ func createTLSServer(c Config, logger log.Logger) *http.Server {
 	return srv
 }
 
-// applyTLSConfig applies the TLS version and cipher suite settings from cfg to
-// srv's tls.Config. Fields left unset (zero) keep whatever srv already has.
+// applyTLSConfig applies the TLS settings from cfg to srv's tls.Config.
+// Fields left unset (zero) keep whatever srv already has.
 func applyTLSConfig(cfg TLSConfig, srv *http.Server) {
-	if cfg.MinVersion == 0 && cfg.MaxVersion == 0 && cfg.CipherSuites == nil {
-		return
-	}
 	if srv.TLSConfig == nil {
-		srv.TLSConfig = &tls.Config{}
-		if cfg.MinVersion == 0 {
-			// Keep the framework default when only MaxVersion or
-			// CipherSuites is configured.
-			srv.TLSConfig.MinVersion = tls.VersionTLS13
+		if cfg.MinVersion == 0 && cfg.MaxVersion == 0 && cfg.CipherSuites == nil &&
+			cfg.CurvePreferences == nil && !cfg.SessionTicketsDisabled && cfg.NextProtos == nil {
+			return
+		}
+		srv.TLSConfig = &tls.Config{
+			// Keep the framework default when only some fields are configured.
+			MinVersion: tls.VersionTLS13,
 		}
 	}
+	applyTLSOptions(&cfg, srv.TLSConfig)
+}
+
+// applyTLSOptions copies the configured TLS options to tc. It takes no
+// ownership of fields cfg leaves unset, so callers that build a config with
+// protocol-specific defaults (such as the h3 NextProtos of the HTTP/3 and
+// WebTransport servers) keep them.
+func applyTLSOptions(cfg *TLSConfig, tc *tls.Config) {
 	if cfg.MinVersion != 0 {
-		srv.TLSConfig.MinVersion = cfg.MinVersion
+		tc.MinVersion = cfg.MinVersion
 	}
 	if cfg.MaxVersion != 0 {
-		srv.TLSConfig.MaxVersion = cfg.MaxVersion
+		tc.MaxVersion = cfg.MaxVersion
 	}
 	if cfg.CipherSuites != nil {
-		srv.TLSConfig.CipherSuites = cfg.CipherSuites
+		tc.CipherSuites = cfg.CipherSuites
+	}
+	if cfg.CurvePreferences != nil {
+		tc.CurvePreferences = cfg.CurvePreferences
+	}
+	if cfg.SessionTicketsDisabled {
+		tc.SessionTicketsDisabled = true
+	}
+	if cfg.NextProtos != nil {
+		tc.NextProtos = cfg.NextProtos
 	}
 }
 
@@ -907,6 +932,59 @@ func needsTLSServer(c Config) bool {
 		c.Extensions.AutocertManager != nil ||
 		c.TLS.Listener != nil ||
 		c.Extensions.HTTP3Server != nil
+}
+
+// quicTLSServer is the union of the HTTP/3 and WebTransport optional
+// interfaces used to configure the TLS config of a QUIC server.
+type quicTLSServer interface {
+	GetTLSConfig() *tls.Config
+	SetTLSConfig(*tls.Config)
+}
+
+// applyQUICTLSConfig copies the TLSConfig options to an HTTP/3 or WebTransport
+// server's tls.Config, creating one when the server has none yet. Without it,
+// MinVersion, CurvePreferences, SessionTicketsDisabled and the other TLS
+// options would only apply to the HTTPS server, not to HTTP/3.
+//
+// The ALPN protocols are left alone: QUIC servers advertise "h3", which the
+// HTTPS server's NextProtos must not override.
+//
+// A config is only created when manager is non-nil. StartAutoTLS starts the
+// QUIC servers through their ServerWithAutocert method, which uses an existing
+// TLSConfig as-is; the created config therefore carries the manager's
+// GetCertificate hook, otherwise the servers would have no certificate source.
+// Without a manager (cert-file mode) the QUIC server's own TLS setup is left
+// in charge.
+//
+// In AutoTLS mode the GetCertificate hook is also installed on an existing
+// config: adapters such as http3.NewWithAutocert create the config with the
+// raw manager's hook before zerohttp sees it, which would bypass the
+// ECDSA-only normalization and let HTTP/3 clients trigger RSA issuance.
+func applyQUICTLSConfig(cfg TLSConfig, srv quicTLSServer, manager autocert.Manager) {
+	// The HTTPS ALPN protocols must not leak into the QUIC server, which
+	// negotiates "h3" itself.
+	quicCfg := cfg
+	quicCfg.NextProtos = nil
+
+	tc := srv.GetTLSConfig()
+	if tc == nil {
+		if manager == nil {
+			return
+		}
+		// Build the config completely before publishing it, so a server that
+		// starts using the returned pointer never sees a half-configured
+		// tls.Config.
+		tc = &tls.Config{
+			MinVersion: tls.VersionTLS13,
+			NextProtos: []string{"h3"},
+		}
+		applyTLSOptions(&quicCfg, tc)
+		tc.GetCertificate = manager.GetCertificate
+		srv.SetTLSConfig(tc)
+		return
+	}
+	tc.GetCertificate = manager.GetCertificate
+	applyTLSOptions(&quicCfg, tc)
 }
 
 // createMetricsRegistry creates metrics registry if enabled.
