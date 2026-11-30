@@ -11,7 +11,7 @@ jobs:
   unit:
     strategy:
       matrix:
-        go-version: [ '1.25.x', '1.26.x' ]
+        go-version: [ '1.26.x', '1.27.x' ]
         os: [ macos-latest, ubuntu-latest ]
     runs-on: ${{ matrix.os }}
     steps:
@@ -30,7 +30,7 @@ jobs:
         run: grep -v '/examples/' coverage.txt > coverage.filtered.txt && mv coverage.filtered.txt coverage.txt
 
       - name: Upload to Coveralls
-        if: ${{ matrix.os == 'ubuntu-latest' && matrix.go-version == '1.26.x' }}
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.x' }}
         uses: coverallsapp/github-action@v2
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}

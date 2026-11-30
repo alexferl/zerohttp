@@ -494,3 +494,155 @@ func TestServer_WithCertFile_TLSServerCreated(t *testing.T) {
 	// tlsServer should be created when cert files are provided
 	zhtest.AssertNotNil(t, server.tlsServer)
 }
+
+func TestPreferECDSAHello(t *testing.T) {
+	ecdsaSchemes := []tls.SignatureScheme{
+		tls.PSSWithSHA256, tls.ECDSAWithP256AndSHA256,
+	}
+	ecdsaCurves := []tls.CurveID{tls.X25519, tls.CurveP256}
+
+	t.Run("nil hello", func(t *testing.T) {
+		zhtest.AssertNil(t, preferECDSAHello(nil))
+	})
+
+	t.Run("warm-up hello gets ECDSA suite", func(t *testing.T) {
+		// StartAutoTLS builds a hello with only ServerName set. Without the
+		// fix autocert sees no ECDSA TLS 1.2 suite and issues an RSA cert.
+		hello := &tls.ClientHelloInfo{ServerName: "example.com"}
+		got := preferECDSAHello(hello)
+
+		zhtest.AssertTrue(t, got != hello)
+		zhtest.AssertEqual(t, "example.com", got.ServerName)
+		zhtest.AssertTrue(t, hasECDSACipherSuite(got.CipherSuites))
+		// The original hello must not be mutated.
+		zhtest.AssertEmpty(t, hello.CipherSuites)
+	})
+
+	t.Run("TLS 1.3 only hello gets ECDSA suite", func(t *testing.T) {
+		hello := &tls.ClientHelloInfo{
+			ServerName: "example.com",
+			CipherSuites: []uint16{
+				tls.TLS_AES_128_GCM_SHA256,
+				tls.TLS_AES_256_GCM_SHA384,
+				tls.TLS_CHACHA20_POLY1305_SHA256,
+			},
+			SignatureSchemes: ecdsaSchemes,
+			SupportedCurves:  ecdsaCurves,
+		}
+		got := preferECDSAHello(hello)
+
+		zhtest.AssertTrue(t, got != hello)
+		zhtest.AssertTrue(t, hasECDSACipherSuite(got.CipherSuites))
+		// The client's own TLS 1.3 suites are preserved.
+		zhtest.AssertContains(t, got.CipherSuites, uint16(tls.TLS_AES_128_GCM_SHA256))
+		zhtest.AssertContains(t, got.CipherSuites, uint16(tls.TLS_AES_256_GCM_SHA384))
+		zhtest.AssertContains(t, got.CipherSuites, uint16(tls.TLS_CHACHA20_POLY1305_SHA256))
+	})
+
+	t.Run("hello offering TLS 1.2 ECDSA is unchanged", func(t *testing.T) {
+		hello := &tls.ClientHelloInfo{
+			ServerName: "example.com",
+			CipherSuites: []uint16{
+				tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+				tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+				tls.TLS_AES_128_GCM_SHA256,
+			},
+			SignatureSchemes: ecdsaSchemes,
+			SupportedCurves:  ecdsaCurves,
+		}
+		zhtest.AssertTrue(t, preferECDSAHello(hello) == hello)
+	})
+
+	t.Run("RSA only TLS 1.2 hello is unchanged", func(t *testing.T) {
+		hello := &tls.ClientHelloInfo{
+			ServerName:       "example.com",
+			CipherSuites:     []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
+			SignatureSchemes: []tls.SignatureScheme{tls.PKCS1WithSHA256},
+			SupportedCurves:  ecdsaCurves,
+		}
+		zhtest.AssertTrue(t, preferECDSAHello(hello) == hello)
+	})
+
+	t.Run("TLS 1.3 client without ECDSA signature schemes is unchanged", func(t *testing.T) {
+		hello := &tls.ClientHelloInfo{
+			ServerName:       "example.com",
+			CipherSuites:     []uint16{tls.TLS_AES_128_GCM_SHA256},
+			SignatureSchemes: []tls.SignatureScheme{tls.PSSWithSHA256},
+			SupportedCurves:  ecdsaCurves,
+		}
+		zhtest.AssertTrue(t, preferECDSAHello(hello) == hello)
+	})
+
+	t.Run("TLS 1.3 client without P-256 is unchanged", func(t *testing.T) {
+		hello := &tls.ClientHelloInfo{
+			ServerName:       "example.com",
+			CipherSuites:     []uint16{tls.TLS_AES_128_GCM_SHA256},
+			SignatureSchemes: ecdsaSchemes,
+			SupportedCurves:  []tls.CurveID{tls.X25519},
+		}
+		zhtest.AssertTrue(t, preferECDSAHello(hello) == hello)
+	})
+
+	t.Run("TLS 1.3 client with empty signature schemes is unchanged", func(t *testing.T) {
+		// An empty non-nil list means the client advertised no schemes at all.
+		hello := &tls.ClientHelloInfo{
+			ServerName:       "example.com",
+			CipherSuites:     []uint16{tls.TLS_AES_128_GCM_SHA256},
+			SignatureSchemes: []tls.SignatureScheme{},
+			SupportedCurves:  ecdsaCurves,
+		}
+		zhtest.AssertTrue(t, preferECDSAHello(hello) == hello)
+	})
+}
+
+func TestIsTLS13OnlyHello(t *testing.T) {
+	zhtest.AssertTrue(t, isTLS13OnlyHello(&tls.ClientHelloInfo{}))
+	zhtest.AssertTrue(t, isTLS13OnlyHello(&tls.ClientHelloInfo{
+		CipherSuites: []uint16{tls.TLS_AES_128_GCM_SHA256, tls.TLS_CHACHA20_POLY1305_SHA256},
+	}))
+	zhtest.AssertFalse(t, isTLS13OnlyHello(&tls.ClientHelloInfo{
+		CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
+	}))
+	zhtest.AssertFalse(t, isTLS13OnlyHello(&tls.ClientHelloInfo{
+		CipherSuites: []uint16{tls.TLS_AES_128_GCM_SHA256, tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256},
+	}))
+}
+
+func TestECDSAPreferringManager(t *testing.T) {
+	mgr := &mockAutocertManager{}
+	hello := &tls.ClientHelloInfo{
+		ServerName:       "example.com",
+		CipherSuites:     []uint16{tls.TLS_AES_128_GCM_SHA256},
+		SignatureSchemes: []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256},
+		SupportedCurves:  []tls.CurveID{tls.CurveP256},
+	}
+
+	wrapped := &ecdsaPreferringManager{Manager: mgr}
+
+	_, err := wrapped.GetCertificate(hello)
+	zhtest.AssertNoError(t, err)
+
+	// HTTPHandler and Hostnames are delegated to the wrapped manager.
+	zhtest.AssertEqual(t, []string{"example.com"}, wrapped.Hostnames())
+	zhtest.AssertNotNil(t, wrapped.HTTPHandler(http.NotFoundHandler()))
+	zhtest.AssertTrue(t, mgr.httpHandlerCalled)
+}
+
+// hasECDSACipherSuite reports whether suites contains a TLS 1.0-1.2
+// ECDHE_ECDSA cipher suite, i.e. one that acme/autocert's supportsECDSA
+// would accept as evidence that the client can use an ECDSA certificate.
+func hasECDSACipherSuite(suites []uint16) bool {
+	for _, suite := range suites {
+		switch suite {
+		case tls.TLS_ECDHE_ECDSA_WITH_RC4_128_SHA,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+			tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305:
+			return true
+		}
+	}
+	return false
+}

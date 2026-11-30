@@ -1,6 +1,6 @@
 module github.com/alexferl/zerohttp/examples/jwt_auth_lestrrat_jwx
 
-go 1.25.0
+go 1.26.0
 
 require (
 	github.com/alexferl/zerohttp v0.68.0

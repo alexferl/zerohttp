@@ -56,7 +56,7 @@ type ValidationErrorer interface {
 }
 
 // Ensure ValidationErrors implements ValidationErrorer
-var _ ValidationErrorer = (ValidationErrors)(nil)
+var _ ValidationErrorer = ValidationErrors(nil)
 
 // BindError wraps binding errors to distinguish them from validation errors.
 // The default error handler uses this to return 400 instead of 422.
