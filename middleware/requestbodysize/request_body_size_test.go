@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/metrics"
 	"github.com/alexferl/zerohttp/zhtest"
@@ -182,7 +181,7 @@ func TestRequestBodySize_Metrics(t *testing.T) {
 	mw := New(Config{MaxBytes: 10})
 
 	metricsMw := metrics.NewMiddleware(reg, metrics.Config{
-		Enabled:       config.Bool(true),
+		Enabled:       new(true),
 		PathLabelFunc: func(p string) string { return p },
 	})
 

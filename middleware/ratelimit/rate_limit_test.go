@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/metrics"
 	"github.com/alexferl/zerohttp/middleware/jwtauth"
@@ -164,7 +163,7 @@ func TestRateLimitHeaders(t *testing.T) {
 		Rate:           5,
 		Window:         time.Minute,
 		Algorithm:      TokenBucket,
-		IncludeHeaders: config.Bool(true),
+		IncludeHeaders: new(true),
 	})
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
 	req := zhtest.NewRequest(http.MethodGet, "/test").Build()
@@ -184,7 +183,7 @@ func TestRateLimitNoHeaders(t *testing.T) {
 		Rate:           2,
 		Window:         time.Second,
 		Algorithm:      TokenBucket,
-		IncludeHeaders: config.Bool(false),
+		IncludeHeaders: new(false),
 	})
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
 	req := zhtest.NewRequest(http.MethodGet, "/test").Build()
@@ -312,7 +311,7 @@ func TestRateLimit_Metrics(t *testing.T) {
 
 	// Wrap with metrics middleware to provide registry in context
 	metricsMw := metrics.NewMiddleware(reg, metrics.Config{
-		Enabled:       config.Bool(true),
+		Enabled:       new(true),
 		PathLabelFunc: func(p string) string { return p },
 	})
 	wrapped := metricsMw(mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

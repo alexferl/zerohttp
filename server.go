@@ -227,7 +227,7 @@ type Server struct {
 //	    },
 //	    Logger: myLogger,
 //	    Metrics: metrics.Config{
-//	        Enabled: config.Bool(false), // Disable metrics
+//	        Enabled: new(false), // Disable metrics
 //	    },
 //	})
 //

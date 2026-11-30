@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -58,8 +57,8 @@ func TestCacheConfigCustomization(t *testing.T) {
 			DefaultTTL:    time.Hour,
 			MaxBodySize:   5 * 1024 * 1024,
 			MaxEntries:    5000,
-			ETag:          config.Bool(false),
-			LastModified:  config.Bool(false),
+			ETag:          new(false),
+			LastModified:  new(false),
 			Vary:          []string{"Accept"},
 			Store:         customStore,
 			ExcludedPaths: []string{"/api/live", "/health"},

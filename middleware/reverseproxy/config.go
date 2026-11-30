@@ -3,8 +3,6 @@ package reverseproxy
 import (
 	"net/http"
 	"time"
-
-	"github.com/alexferl/zerohttp/config"
 )
 
 // LoadBalancerAlgorithm defines the load balancing strategy
@@ -156,7 +154,7 @@ var DefaultConfig = Config{
 	Rewrites:        []RewriteRule{},
 	SetHeaders:      map[string]string{},
 	RemoveHeaders:   []string{},
-	ForwardHeaders:  config.Bool(true),
+	ForwardHeaders:  new(true),
 	ExcludedPaths:   []string{},
 	IncludedPaths:   []string{},
 }

@@ -132,7 +132,7 @@ func TestCache_ConditionalRequests(t *testing.T) {
 
 		cacheMiddleware := New(Config{
 			DefaultTTL: time.Minute,
-			ETag:       config.Bool(true),
+			ETag:       new(true),
 		})
 
 		// First request to cache
@@ -161,7 +161,7 @@ func TestCache_ConditionalRequests(t *testing.T) {
 
 		cacheMiddleware := New(Config{
 			DefaultTTL:   time.Minute,
-			LastModified: config.Bool(true),
+			LastModified: new(true),
 		})
 
 		// First request

@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/zhtest"
 )
@@ -31,7 +30,7 @@ func TestRateLimitConfig_StructAssignment(t *testing.T) {
 			Algorithm:      SlidingWindow,
 			StatusCode:     http.StatusServiceUnavailable,
 			Message:        "Too many requests, please try again later",
-			IncludeHeaders: config.Bool(false),
+			IncludeHeaders: new(false),
 		}
 		zhtest.AssertEqual(t, 50, cfg.Rate)
 		zhtest.AssertEqual(t, 30*time.Second, cfg.Window)
@@ -97,7 +96,7 @@ func TestRateLimitConfig_MultipleFields(t *testing.T) {
 		KeyExtractor:   customExtractor,
 		StatusCode:     http.StatusForbidden,
 		Message:        "Rate limit reached",
-		IncludeHeaders: config.Bool(false),
+		IncludeHeaders: new(false),
 		ExcludedPaths:  excludedPaths,
 		IncludedPaths:  includedPaths,
 	}

@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -39,7 +38,7 @@ func TestBackend(t *testing.T) {
 	b := Backend{
 		Target:  "http://localhost:8081",
 		Weight:  3,
-		Healthy: config.Bool(true),
+		Healthy: new(true),
 	}
 
 	zhtest.AssertEqual(t, "http://localhost:8081", b.Target)
@@ -73,7 +72,7 @@ func TestReverseProxyConfig(t *testing.T) {
 			"X-Custom": "value",
 		},
 		RemoveHeaders:  []string{"X-Internal"},
-		ForwardHeaders: config.Bool(true),
+		ForwardHeaders: new(true),
 		ExcludedPaths:  []string{"/health", "/metrics"},
 		IncludedPaths:  []string{"/api/public"},
 	}
@@ -124,9 +123,9 @@ func TestReverseProxyConfig_IncludedPaths(t *testing.T) {
 func TestReverseProxyConfigWithTargets(t *testing.T) {
 	cfg := Config{
 		Targets: []Backend{
-			{Target: "http://backend1:8081", Weight: 1, Healthy: config.Bool(true)},
-			{Target: "http://backend2:8081", Weight: 2, Healthy: config.Bool(true)},
-			{Target: "http://backend3:8081", Weight: 1, Healthy: config.Bool(false)},
+			{Target: "http://backend1:8081", Weight: 1, Healthy: new(true)},
+			{Target: "http://backend2:8081", Weight: 2, Healthy: new(true)},
+			{Target: "http://backend3:8081", Weight: 1, Healthy: new(false)},
 		},
 		LoadBalancer: LeastConnections,
 	}

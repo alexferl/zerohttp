@@ -56,9 +56,9 @@ func BenchmarkReverseProxy_LoadBalancers(b *testing.B) {
 	for _, tc := range algorithms {
 		b.Run(tc.name, func(b *testing.B) {
 			targets := []Backend{
-				{Target: upstreams[0].URL, Weight: 1, Healthy: config.Bool(true)},
-				{Target: upstreams[1].URL, Weight: 1, Healthy: config.Bool(true)},
-				{Target: upstreams[2].URL, Weight: 1, Healthy: config.Bool(true)},
+				{Target: upstreams[0].URL, Weight: 1, Healthy: new(true)},
+				{Target: upstreams[1].URL, Weight: 1, Healthy: new(true)},
+				{Target: upstreams[2].URL, Weight: 1, Healthy: new(true)},
 			}
 
 			mw, cleanup := New(Config{
@@ -95,7 +95,7 @@ func BenchmarkReverseProxy_BackendCount(b *testing.B) {
 					w.WriteHeader(http.StatusOK)
 				}))
 				defer upstreams[i].Close()
-				targets[i] = Backend{Target: upstreams[i].URL, Weight: 1, Healthy: config.Bool(true)}
+				targets[i] = Backend{Target: upstreams[i].URL, Weight: 1, Healthy: new(true)}
 			}
 
 			mw, cleanup := New(Config{
@@ -294,7 +294,7 @@ func BenchmarkReverseProxy_ForwardHeaders(b *testing.B) {
 	b.Run("WithoutForwardHeaders", func(b *testing.B) {
 		mw, cleanup := New(Config{
 			Target:         upstream.URL,
-			ForwardHeaders: config.Bool(false),
+			ForwardHeaders: new(false),
 		})
 		defer cleanup()
 		handler := mw(nil)
@@ -312,7 +312,7 @@ func BenchmarkReverseProxy_ForwardHeaders(b *testing.B) {
 	b.Run("WithForwardHeaders", func(b *testing.B) {
 		mw, cleanup := New(Config{
 			Target:         upstream.URL,
-			ForwardHeaders: config.Bool(true),
+			ForwardHeaders: new(true),
 		})
 		defer cleanup()
 		handler := mw(nil)
@@ -449,9 +449,9 @@ func BenchmarkReverseProxy_Concurrent(b *testing.B) {
 	defer upstream.Close()
 
 	targets := []Backend{
-		{Target: upstream.URL, Weight: 1, Healthy: config.Bool(true)},
-		{Target: upstream.URL, Weight: 1, Healthy: config.Bool(true)},
-		{Target: upstream.URL, Weight: 1, Healthy: config.Bool(true)},
+		{Target: upstream.URL, Weight: 1, Healthy: new(true)},
+		{Target: upstream.URL, Weight: 1, Healthy: new(true)},
+		{Target: upstream.URL, Weight: 1, Healthy: new(true)},
 	}
 
 	mw, cleanup := New(Config{
@@ -491,7 +491,7 @@ func BenchmarkReverseProxy_BackendSelection(b *testing.B) {
 		targets[i] = Backend{
 			Target:  upstream.URL,
 			Weight:  1,
-			Healthy: config.Bool(true),
+			Healthy: new(true),
 		}
 	}
 

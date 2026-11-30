@@ -4,8 +4,6 @@ import (
 	"context"
 	"net/http"
 	"time"
-
-	"github.com/alexferl/zerohttp/config"
 )
 
 // Store defines the interface for rate limit storage backends.
@@ -98,7 +96,7 @@ var DefaultConfig = Config{
 	KeyExtractor:   nil, // Uses ratelimit.IPKeyExtractor() by default
 	StatusCode:     http.StatusTooManyRequests,
 	Message:        "Rate limit exceeded",
-	IncludeHeaders: config.Bool(true),
+	IncludeHeaders: new(true),
 	ExcludedPaths:  []string{},
 	IncludedPaths:  []string{},
 }

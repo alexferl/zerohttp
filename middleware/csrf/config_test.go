@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -58,7 +57,7 @@ func TestCSRFConfig_CustomValues(t *testing.T) {
 
 	t.Run("custom cookie secure", func(t *testing.T) {
 		cfg := Config{
-			CookieSecure: config.Bool(false),
+			CookieSecure: new(false),
 		}
 		zhtest.AssertNotNil(t, cfg.CookieSecure)
 		zhtest.AssertFalse(t, *cfg.CookieSecure)

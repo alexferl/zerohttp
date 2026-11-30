@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/zhtest"
 )
@@ -828,7 +827,7 @@ func TestMiddleware_responseWriter_Flush_SupportsSSE(t *testing.T) {
 
 	reg := NewRegistry()
 	middleware := NewMiddleware(reg, Config{
-		Enabled:       config.Bool(true),
+		Enabled:       new(true),
 		PathLabelFunc: func(p string) string { return p },
 	})
 

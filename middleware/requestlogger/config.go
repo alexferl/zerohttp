@@ -3,7 +3,6 @@ package requestlogger
 import (
 	"net/http"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/log"
 )
 
@@ -115,7 +114,7 @@ var DefaultSensitiveFields = []string{
 
 // DefaultConfig contains the default values for request logging configuration.
 var DefaultConfig = Config{
-	Enabled:   config.Bool(true),
+	Enabled:   new(true),
 	LogErrors: true,
 	Fields: []LogField{
 		FieldMethod,

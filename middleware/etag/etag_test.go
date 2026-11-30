@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/metrics"
 	"github.com/alexferl/zerohttp/zhtest"
@@ -174,7 +173,7 @@ func TestETag_PreservesExistingETag(t *testing.T) {
 }
 
 func TestETag_StrongETag(t *testing.T) {
-	handler := New(Config{Weak: config.Bool(false)})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := New(Config{Weak: new(false)})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("hello world"))
 	}))
 
@@ -802,7 +801,7 @@ func TestETag_NilSkipStatusCodes(t *testing.T) {
 	// nil SkipStatusCodes should use defaults
 	cfg := Config{
 		Algorithm:        FNV,
-		Weak:             config.Bool(true),
+		Weak:             new(true),
 		MaxBufferSize:    1024 * 1024,
 		SkipStatusCodes:  nil, // nil
 		SkipContentTypes: nil, // nil
@@ -979,7 +978,7 @@ func TestETag_NilConfigMaps(t *testing.T) {
 	// Test with nil maps to ensure no panic
 	cfg := Config{
 		Algorithm:       FNV,
-		Weak:            config.Bool(true),
+		Weak:            new(true),
 		MaxBufferSize:   1024,
 		SkipStatusCodes: nil,
 		ExcludedPaths:   []string{},
@@ -1089,7 +1088,7 @@ func TestETag_NilSkipContentTypes(t *testing.T) {
 	// Test with nil SkipContentTypes
 	cfg := Config{
 		Algorithm:        FNV,
-		Weak:             config.Bool(true),
+		Weak:             new(true),
 		MaxBufferSize:    1024,
 		SkipStatusCodes:  map[int]struct{}{},
 		SkipContentTypes: nil, // nil
@@ -1142,7 +1141,7 @@ func TestETag_Metrics(t *testing.T) {
 
 	// Wrap with metrics middleware to provide registry in context
 	metricsMw := metrics.NewMiddleware(reg, metrics.Config{
-		Enabled:       config.Bool(true),
+		Enabled:       new(true),
 		PathLabelFunc: func(p string) string { return p },
 	})
 

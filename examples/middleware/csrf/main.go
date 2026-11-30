@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/middleware/csrf"
 )
 
@@ -20,7 +19,7 @@ func main() {
 	// Using a fixed HMAC key so tokens remain valid across server restarts
 	app.Use(csrf.New(csrf.Config{
 		TokenLookup:  "form:csrf_token",
-		CookieSecure: config.Bool(false), // Disable Secure flag for local HTTP testing
+		CookieSecure: new(false), // Disable Secure flag for local HTTP testing
 		HMACKey:      []byte("demo-csrf-key-for-local-testing-only!!"),
 	}))
 
@@ -106,7 +105,7 @@ curl -X POST http://localhost:8080/submit \
     TokenLookup:    "form:csrf_token",
     CookieName:     "csrf_token",
     CookieMaxAge:   86400,
-    CookieSecure:   config.Bool(true),
+    CookieSecure:   new(true),
     CookieSameSite: http.SameSiteStrictMode,
     ExcludedPaths:    []string{"/api/webhook"},
 }))</pre>

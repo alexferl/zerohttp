@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/log"
 	"github.com/alexferl/zerohttp/metrics"
@@ -117,7 +116,7 @@ func TestRecover_CustomConfig(t *testing.T) {
 	logger := &mockLogger{}
 	handler := New(logger, Config{
 		StackSize:        1024,
-		EnableStackTrace: config.Bool(true),
+		EnableStackTrace: new(true),
 	})(panicHandler("custom config panic"))
 	req := zhtest.NewRequest(http.MethodGet, "/").Build()
 	zhtest.Serve(handler, req)
@@ -140,7 +139,7 @@ func TestRecover_DisabledStackTrace(t *testing.T) {
 	logger := &mockLogger{}
 	handler := New(logger, Config{
 		StackSize:        4096,
-		EnableStackTrace: config.Bool(false),
+		EnableStackTrace: new(false),
 	})(panicHandler("no stack panic"))
 	req := zhtest.NewRequest(http.MethodGet, "/").Build()
 	zhtest.Serve(handler, req)
@@ -159,7 +158,7 @@ func TestRecover_InvalidStackSize(t *testing.T) {
 	logger := &mockLogger{}
 	handler := New(logger, Config{
 		StackSize:        0,
-		EnableStackTrace: config.Bool(true),
+		EnableStackTrace: new(true),
 	})(panicHandler("invalid stack size"))
 	req := zhtest.NewRequest(http.MethodGet, "/").Build()
 	zhtest.Serve(handler, req)
@@ -227,7 +226,7 @@ func TestRecover_MultipleOptions(t *testing.T) {
 	logger := &mockLogger{}
 	handler := New(logger, Config{
 		StackSize:        1024,
-		EnableStackTrace: config.Bool(true),
+		EnableStackTrace: new(true),
 	})(panicHandler("multiple options"))
 	req := zhtest.NewRequest(http.MethodGet, "/").Build()
 	zhtest.Serve(handler, req)
@@ -304,7 +303,7 @@ func TestRecover_Metrics(t *testing.T) {
 
 	// Wrap with metrics middleware to provide registry in context
 	metricsMw := metrics.NewMiddleware(reg, metrics.Config{
-		Enabled:       config.Bool(true),
+		Enabled:       new(true),
 		PathLabelFunc: func(p string) string { return p },
 	})
 	wrapped := metricsMw(mw(panicHandler("test panic")))
@@ -334,7 +333,7 @@ func TestRecover_CustomRequestIDHeader(t *testing.T) {
 
 	cfg := Config{
 		RequestIDHeader:  customHeader,
-		EnableStackTrace: config.Bool(false),
+		EnableStackTrace: new(false),
 	}
 
 	handler := New(logger, cfg)(panicHandler("test panic"))

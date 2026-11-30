@@ -1,8 +1,11 @@
 package config
 
-// Bool returns a pointer to a bool value.
-// Needed because Go doesn't allow &true. Used for *bool config fields that
+// Bool returns a pointer to a bool value. Used for *bool config fields that
 // distinguish "not set" (nil) from "explicitly false".
+//
+// For a constant, prefer the new built-in, which Go 1.26 extended to accept
+// expressions: new(true) returns a *bool. Bool remains for callers that need
+// to point at a value only known at run time.
 func Bool(b bool) *bool {
 	return &b
 }
