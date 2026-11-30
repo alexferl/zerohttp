@@ -18,6 +18,19 @@
 //	        KeyFile:  "server.key",
 //	    },
 //	})
+//
+// TLS versions and cipher suites can be restricted directly on the config:
+//
+//	app := zerohttp.New(zerohttp.Config{
+//	    TLS: zerohttp.TLSConfig{
+//	        Addr:         ":8443",
+//	        CertFile:     "server.crt",
+//	        KeyFile:      "server.key",
+//	        MinVersion:   tls.VersionTLS13,
+//	        MaxVersion:   tls.VersionTLS13,
+//	        CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
+//	    },
+//	})
 package zerohttp
 
 import (
@@ -131,6 +144,25 @@ type TLSConfig struct {
 	// to HTTPS with a 301 Moved Permanently status.
 	// Default: true (for security, redirects to HTTPS by default)
 	RedirectHTTP bool
+
+	// MinVersion is the minimum TLS version accepted, e.g. tls.VersionTLS13.
+	// Applied to the TLS server's tls.Config. Ignored when Server is set and
+	// has a nil TLSConfig.
+	// Default: tls.VersionTLS13
+	MinVersion uint16
+
+	// MaxVersion is the maximum TLS version accepted, e.g. tls.VersionTLS13.
+	// Zero means no maximum (Go's default). Applied to the TLS server's
+	// tls.Config. Ignored when Server is set and has a nil TLSConfig.
+	// Default: 0 (no maximum)
+	MaxVersion uint16
+
+	// CipherSuites is the list of enabled TLS 1.0-1.2 cipher suites, as
+	// defined in crypto/tls. TLS 1.3 cipher suites are not configurable.
+	// Nil means Go's default cipher suites. Applied to the TLS server's
+	// tls.Config. Ignored when Server is set and has a nil TLSConfig.
+	// Default: nil (Go's default cipher suites)
+	CipherSuites []uint16
 }
 
 type LifecycleConfig struct {
