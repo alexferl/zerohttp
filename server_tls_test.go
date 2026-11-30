@@ -646,3 +646,134 @@ func hasECDSACipherSuite(suites []uint16) bool {
 	}
 	return false
 }
+
+func TestAddACMEALPNProto(t *testing.T) {
+	t.Run("adds protocol when missing", func(t *testing.T) {
+		cfg := &tls.Config{NextProtos: []string{"h2", "http/1.1"}}
+		addACMEALPNProto(cfg)
+
+		zhtest.AssertEqual(t, []string{"h2", "http/1.1", acmeALPNProto}, cfg.NextProtos)
+	})
+
+	t.Run("adds protocol when NextProtos is nil", func(t *testing.T) {
+		cfg := &tls.Config{}
+		addACMEALPNProto(cfg)
+
+		zhtest.AssertEqual(t, []string{acmeALPNProto}, cfg.NextProtos)
+	})
+
+	t.Run("preserves existing protocol list", func(t *testing.T) {
+		cfg := &tls.Config{NextProtos: []string{acmeALPNProto, "h2"}}
+		addACMEALPNProto(cfg)
+
+		zhtest.AssertEqual(t, []string{acmeALPNProto, "h2"}, cfg.NextProtos)
+	})
+
+	t.Run("is idempotent", func(t *testing.T) {
+		cfg := &tls.Config{NextProtos: []string{"h2"}}
+		addACMEALPNProto(cfg)
+		addACMEALPNProto(cfg)
+
+		zhtest.AssertEqual(t, []string{"h2", acmeALPNProto}, cfg.NextProtos)
+		zhtest.AssertLen(t, cfg.NextProtos, 2)
+	})
+}
+
+// TestStartAutoTLS_CompletesTLSALPNChallenge verifies the HTTPS server accepts
+// the ACME tls-alpn-01 validation handshake. crypto/tls negotiates ALPN before
+// it calls GetCertificate, so a config without the "acme-tls/1" protocol
+// rejects the handshake and the manager is never asked for the challenge
+// certificate, forcing autocert to fall back to an http-01 challenge.
+func TestStartAutoTLS_CompletesTLSALPNChallenge(t *testing.T) {
+	mgr := &mockAutocertManager{}
+	server := New(Config{
+		Addr: "localhost:0",
+		TLS: TLSConfig{
+			Addr: "127.0.0.1:18444",
+		},
+		Extensions: ExtensionsConfig{AutocertManager: mgr},
+	})
+
+	go func() {
+		_ = server.StartAutoTLS()
+	}()
+
+	// Perform the validation handshake the ACME server makes for tls-alpn-01.
+	var err error
+	for i := 0; i < 100; i++ {
+		conn, dialErr := tls.Dial("tcp", "127.0.0.1:18444", &tls.Config{
+			ServerName:         "example.com",
+			InsecureSkipVerify: true,
+			MinVersion:         tls.VersionTLS13,
+			NextProtos:         []string{"acme-tls/1"},
+		})
+		if dialErr == nil {
+			err = conn.Close()
+			break
+		}
+		err = dialErr
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = server.Shutdown(ctx)
+
+	// Before the fix the handshake failed with "client requested unsupported
+	// application protocols". The mock manager returns an empty certificate,
+	// so the handshake itself still fails, but with a different error: it got
+	// far enough to ask the manager for the challenge certificate.
+	zhtest.AssertError(t, err)
+	zhtest.AssertNotContains(t, err.Error(), "unsupported application protocols")
+	zhtest.AssertTrue(t, mgr.getCertificateCalled)
+}
+
+// TestStartAutoTLS_PreservesCustomNextProtos verifies a user-supplied
+// NextProtos list keeps its entries and gains the challenge protocol.
+func TestStartAutoTLS_PreservesCustomNextProtos(t *testing.T) {
+	mgr := &mockAutocertManager{}
+	tlsCfg := &tls.Config{
+		MinVersion: tls.VersionTLS13,
+		NextProtos: []string{"h2"},
+	}
+	server := New(Config{
+		Addr: "localhost:0",
+		TLS: TLSConfig{
+			Addr:   "127.0.0.1:18445",
+			Server: &http.Server{Addr: "127.0.0.1:18445", TLSConfig: tlsCfg},
+		},
+		Extensions: ExtensionsConfig{AutocertManager: mgr},
+	})
+
+	go func() {
+		_ = server.StartAutoTLS()
+	}()
+
+	// StartAutoTLS configures the TLS config before starting the server
+	// goroutine, so by the time a connection succeeds it is complete.
+	var err error
+	for i := 0; i < 100; i++ {
+		conn, dialErr := tls.Dial("tcp", "127.0.0.1:18445", &tls.Config{
+			ServerName:         "example.com",
+			InsecureSkipVerify: true,
+			MinVersion:         tls.VersionTLS13,
+			NextProtos:         []string{"acme-tls/1"},
+		})
+		if dialErr == nil {
+			err = conn.Close()
+			break
+		}
+		err = dialErr
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = server.Shutdown(ctx)
+
+	zhtest.AssertError(t, err)
+	zhtest.AssertNotContains(t, err.Error(), "unsupported application protocols")
+	// The user's protocol list is preserved alongside the challenge protocol.
+	zhtest.AssertContains(t, tlsCfg.NextProtos, "h2")
+	zhtest.AssertContains(t, tlsCfg.NextProtos, acmeALPNProto)
+}
