@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/alexferl/zerohttp/extensions/autocert"
 	"github.com/alexferl/zerohttp/extensions/http3"
 	"github.com/alexferl/zerohttp/extensions/webtransport"
 	"github.com/alexferl/zerohttp/log"
@@ -182,6 +184,25 @@ func (s *Server) StartAutoTLS() error {
 		})
 	}
 
+	// GetCertificate asks the autocert manager for a certificate. The client
+	// hello is normalized first so TLS 1.3-only clients (e.g. HTTP/3) and the
+	// synthetic warm-up hello below still get ECDSA certificates instead of
+	// RSA ones; see preferECDSAHello.
+	getCertificate := func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		cert, err := s.autocertManager.GetCertificate(preferECDSAHello(hello))
+		if err == nil {
+			// Signal that cert is ready (first successful retrieval)
+			signalCertReady()
+		}
+		return cert, err
+	}
+
+	// autocertManager is the manager handed to HTTP/3 and WebTransport. It
+	// shares the certificate cache with s.autocertManager but normalizes the
+	// hello, since those servers only ever see TLS 1.3-only clients and would
+	// otherwise request RSA certificates.
+	autocertManager := &ecdsaPreferringManager{Manager: s.autocertManager}
+
 	// Start HTTPS server with autocert
 	if s.tlsServer != nil {
 		go func() {
@@ -191,14 +212,7 @@ func (s *Server) StartAutoTLS() error {
 					MinVersion: tls.VersionTLS13,
 				}
 			}
-			s.tlsServer.TLSConfig.GetCertificate = func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-				cert, err := s.autocertManager.GetCertificate(hello)
-				if err == nil {
-					// Signal that cert is ready (first successful retrieval)
-					signalCertReady()
-				}
-				return cert, err
-			}
+			s.tlsServer.TLSConfig.GetCertificate = getCertificate
 
 			s.logger.Info("Starting HTTPS server with AutoTLS",
 				log.F("addr", fmtHTTPSAddr(s.tlsServer.Addr)))
@@ -216,7 +230,7 @@ func (s *Server) StartAutoTLS() error {
 				return
 			}
 
-			hello := &tls.ClientHelloInfo{ServerName: hostnames[0]}
+			hello := preferECDSAHello(&tls.ClientHelloInfo{ServerName: hostnames[0]})
 
 			// Attempt immediately before starting the ticker loop
 			// so a cached cert on restart doesn't incur a 2-second delay
@@ -258,7 +272,7 @@ func (s *Server) StartAutoTLS() error {
 				s.logger.Info("Waiting for certificate before starting HTTP/3...")
 				<-certReady
 				s.logger.Info("Starting HTTP/3 server with AutoTLS")
-				errCh <- h3Autocert.ListenAndServeTLSWithAutocert(s.autocertManager)
+				errCh <- h3Autocert.ListenAndServeTLSWithAutocert(autocertManager)
 			}()
 		}
 	}
@@ -270,12 +284,99 @@ func (s *Server) StartAutoTLS() error {
 				s.logger.Info("Waiting for certificate before starting WebTransport...")
 				<-certReady
 				s.logger.Info("Starting WebTransport server with AutoTLS")
-				errCh <- wtAutocert.ListenAndServeTLSWithAutocert(s.autocertManager)
+				errCh <- wtAutocert.ListenAndServeTLSWithAutocert(autocertManager)
 			}()
 		}
 	}
 
 	return <-errCh
+}
+
+// ecdsaPreferringManager wraps an autocert.Manager, normalizing client hellos
+// with preferECDSAHello before they reach the underlying manager. HTTPHandler
+// and Hostnames are passed through unchanged.
+type ecdsaPreferringManager struct {
+	autocert.Manager
+}
+
+// GetCertificate returns a certificate for hello, preferring ECDSA keys.
+func (m *ecdsaPreferringManager) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return m.Manager.GetCertificate(preferECDSAHello(hello))
+}
+
+// preferECDSAHello adapts a client hello so that autocert managers issue an
+// ECDSA certificate instead of an RSA one.
+//
+// golang.org/x/crypto/acme/autocert picks the private key type in its
+// (unexported) supportsECDSA, which requires the hello to offer a TLS 1.0-1.2
+// ECDHE_ECDSA cipher suite. TLS 1.3 suites cannot be configured through
+// tls.Config and are not matched by that function, so a TLS 1.3-only client
+// (HTTP/3 and QUIC clients are) is handed an RSA-2048 certificate. The same
+// happens for the synthetic warm-up hello built by StartAutoTLS, which has no
+// cipher suites at all.
+//
+// For those hellos, if the client does advertise ECDSA signature schemes and
+// the P-256 curve, preferECDSAHello appends an ECDSA TLS 1.2 suite to a copy
+// of the hello. The handshake never negotiates TLS 1.2 with such a client, so
+// the added suite only affects the manager's key type decision. Hellos that
+// already select ECDSA, or that cannot use it, are returned unchanged.
+func preferECDSAHello(hello *tls.ClientHelloInfo) *tls.ClientHelloInfo {
+	if hello == nil || !isTLS13OnlyHello(hello) || !canNegotiateECDSA(hello) {
+		return hello
+	}
+	clone := *hello
+	clone.CipherSuites = append(append([]uint16(nil), hello.CipherSuites...),
+		tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256)
+	return &clone
+}
+
+// isTLS13OnlyHello reports whether the hello offers no TLS 1.0-1.2 cipher
+// suites at all, i.e. nil or only TLS 1.3 suite IDs. A nil list is treated as
+// TLS 1.3-only because the synthetic warm-up hello has no cipher suites and
+// only TLS 1.3 suites can be in use with a TLS 1.3-only tls.Config.
+func isTLS13OnlyHello(hello *tls.ClientHelloInfo) bool {
+	for _, suite := range hello.CipherSuites {
+		switch suite {
+		case tls.TLS_AES_128_GCM_SHA256,
+			tls.TLS_AES_256_GCM_SHA384,
+			tls.TLS_CHACHA20_POLY1305_SHA256:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// canNegotiateECDSA reports whether the hello advertises an ECDSA signature
+// scheme and the P-256 curve, which are the checks acme/autocert makes before
+// looking at cipher suites. It mirrors the signature scheme and curve portions
+// of acme/autocert's supportsECDSA.
+func canNegotiateECDSA(hello *tls.ClientHelloInfo) bool {
+	if hello.SignatureSchemes != nil {
+		// TLS_ECDSA_WITH_SHA1 was only ever defined for TLS 1.0-1.2 and no
+		// longer has a named constant in crypto/tls.
+		const ecdsaWithSHA1 tls.SignatureScheme = 0x0203
+		ok := false
+		for _, scheme := range hello.SignatureSchemes {
+			switch scheme {
+			case ecdsaWithSHA1, tls.ECDSAWithP256AndSHA256,
+				tls.ECDSAWithP384AndSHA384, tls.ECDSAWithP521AndSHA512:
+				ok = true
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+
+	if hello.SupportedCurves != nil {
+		ok := slices.Contains(hello.SupportedCurves, tls.CurveP256)
+		if !ok {
+			return false
+		}
+	}
+
+	return true
 }
 
 // ListenerTLSAddr returns the network address that the HTTPS server is listening on.

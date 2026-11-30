@@ -140,7 +140,10 @@ func (rp *reverseProxy) initBackend(target string, weight int, healthy bool) {
 		panic("reverse proxy: invalid target URL: " + err.Error())
 	}
 
-	proxy := httputil.NewSingleHostReverseProxy(targetURL)
+	// Build the proxy directly with Rewrite instead of starting from
+	// httputil.NewSingleHostReverseProxy, which sets the now-deprecated
+	// Director function and would have to be cleared again.
+	proxy := &httputil.ReverseProxy{}
 	proxy.Transport = rp.transport
 	proxy.FlushInterval = rp.cfg.FlushInterval
 
@@ -154,9 +157,6 @@ func (rp *reverseProxy) initBackend(target string, weight int, healthy bool) {
 		proxy.ModifyResponse = rp.cfg.ModifyResponse
 	}
 
-	// Clear Director before setting Rewrite (only one can be set)
-	//lint:ignore SA1019 Setting Director to nil is required before using Rewrite - this is intentional
-	proxy.Director = nil
 	proxy.Rewrite = func(r *httputil.ProxyRequest) {
 		r.SetURL(targetURL)
 		if config.BoolOrDefault(rp.cfg.ForwardHeaders, true) {

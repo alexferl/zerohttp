@@ -3,6 +3,7 @@ package zerohttp
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -297,7 +298,12 @@ func TestServer_StartAutoTLS_WithHTTP3Autocert(t *testing.T) {
 
 	// The HTTP/3 server with autocert support should have been detected and started
 	zhtest.AssertTrue(t, h3Server.wasListenAndServeTLSWithAutocertCalled())
-	zhtest.AssertEqual(t, mgr, h3Server.getAutocertManager())
+
+	// The manager is wrapped to prefer ECDSA certificates, but must still
+	// delegate to the configured manager.
+	wrapped, ok := h3Server.getAutocertManager().(*ecdsaPreferringManager)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, mgr, wrapped.Manager)
 }
 
 func TestServer_StartAutoTLS_WithHTTP3NoAutocert(t *testing.T) {
@@ -354,8 +360,8 @@ func TestServer_ListenAndServeTLS_WithHTTP3(t *testing.T) {
 	_ = server.Shutdown(ctx)
 
 	select {
-	case <-done:
-		// Expected
+	case err := <-done:
+		zhtest.AssertTrue(t, err == nil || errors.Is(err, http.ErrServerClosed))
 	case <-time.After(time.Second):
 		zhtest.AssertFail(t, "timeout waiting for ListenAndServeTLS to return")
 	}
@@ -389,8 +395,8 @@ func TestServer_ListenAndServeTLS_HTTP3Error(t *testing.T) {
 	_ = server.Shutdown(ctx)
 
 	select {
-	case <-done:
-		// Expected
+	case err := <-done:
+		zhtest.AssertTrue(t, err == nil || errors.Is(err, http.ErrServerClosed))
 	case <-time.After(time.Second):
 		zhtest.AssertFail(t, "timeout waiting for ListenAndServeTLS to return")
 	}

@@ -3,6 +3,7 @@ package zerohttp
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/http"
 	"sync"
@@ -89,7 +90,12 @@ func TestServer_StartAutoTLS_WithWebTransportAutocert(t *testing.T) {
 
 	// The WebTransport server with autocert support should have the autocert method called
 	zhtest.AssertTrue(t, wtServer.wasListenAndServeTLSWithAutocertCalled())
-	zhtest.AssertEqual(t, mgr, wtServer.autocertManager)
+
+	// The manager is wrapped to prefer ECDSA certificates, but must still
+	// delegate to the configured manager.
+	wrapped, ok := wtServer.autocertManager.(*ecdsaPreferringManager)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, mgr, wrapped.Manager)
 }
 
 func TestServer_StartAutoTLS_WithWebTransportNoAutocert(t *testing.T) {
@@ -144,8 +150,8 @@ func TestServer_ListenAndServeTLS_WithWebTransport(t *testing.T) {
 	_ = server.Shutdown(ctx)
 
 	select {
-	case <-done:
-		// Expected
+	case err := <-done:
+		zhtest.AssertTrue(t, err == nil || errors.Is(err, http.ErrServerClosed))
 	case <-time.After(time.Second):
 		zhtest.AssertFail(t, "timeout waiting for ListenAndServeTLS to return")
 	}

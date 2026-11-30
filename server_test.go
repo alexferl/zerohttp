@@ -266,8 +266,8 @@ func TestServer_Shutdown_AfterStart(t *testing.T) {
 
 	// Wait for Start() to return
 	select {
-	case <-done:
-		// Expected
+	case err := <-done:
+		zhtest.AssertNoError(t, err)
 	case <-time.After(time.Second):
 		zhtest.AssertFail(t, "timeout waiting for Start() to return after shutdown")
 	}
@@ -294,8 +294,8 @@ func TestServer_Close_AfterStart(t *testing.T) {
 
 	// Wait for Start() to return
 	select {
-	case <-done:
-		// Expected
+	case err := <-done:
+		zhtest.AssertNoError(t, err)
 	case <-time.After(time.Second):
 		zhtest.AssertFail(t, "timeout waiting for Start() to return after close")
 	}
@@ -363,8 +363,8 @@ func TestServer_Shutdown_DrainsHookErrors(t *testing.T) {
 
 	// Wait for Start() to complete
 	select {
-	case <-done:
-		// Expected
+	case err := <-done:
+		zhtest.AssertTrue(t, err == nil || errors.Is(err, http.ErrServerClosed))
 	case <-time.After(time.Second):
 		zhtest.AssertFail(t, "timeout waiting for Start() to return")
 	}
@@ -452,8 +452,8 @@ func TestServer_ListenAndServe_CreatesListener(t *testing.T) {
 
 	// Wait for ListenAndServe to return
 	select {
-	case <-done:
-		// Expected
+	case err := <-done:
+		zhtest.AssertTrue(t, err == nil || errors.Is(err, http.ErrServerClosed))
 	case <-time.After(time.Second):
 		zhtest.AssertFail(t, "timeout waiting for ListenAndServe to return")
 	}
