@@ -205,15 +205,18 @@ func (s *Server) StartAutoTLS() error {
 
 	// Start HTTPS server with autocert
 	if s.tlsServer != nil {
-		go func() {
-			// Configure TLS with autocert
-			if s.tlsServer.TLSConfig == nil {
-				s.tlsServer.TLSConfig = &tls.Config{
-					MinVersion: tls.VersionTLS13,
-				}
+		// Configure TLS with autocert before starting the server goroutine so
+		// the configuration is complete before the listener accepts traffic
+		// and is visible to other goroutines without additional locking.
+		if s.tlsServer.TLSConfig == nil {
+			s.tlsServer.TLSConfig = &tls.Config{
+				MinVersion: tls.VersionTLS13,
 			}
-			s.tlsServer.TLSConfig.GetCertificate = getCertificate
+		}
+		addACMEALPNProto(s.tlsServer.TLSConfig)
+		s.tlsServer.TLSConfig.GetCertificate = getCertificate
 
+		go func() {
 			s.logger.Info("Starting HTTPS server with AutoTLS",
 				log.F("addr", fmtHTTPSAddr(s.tlsServer.Addr)))
 			errCh <- s.tlsServer.ListenAndServeTLS("", "")
@@ -290,6 +293,28 @@ func (s *Server) StartAutoTLS() error {
 	}
 
 	return <-errCh
+}
+
+// acmeALPNProto is the ALPN protocol identifier for the ACME tls-alpn-01
+// challenge (RFC 8737). It matches golang.org/x/crypto/acme.ALPNProto; it is
+// duplicated here as a literal so zerohttp does not need to depend on
+// x/crypto, whose manager is injected through the autocert.Manager interface.
+const acmeALPNProto = "acme-tls/1"
+
+// addACMEALPNProto adds the tls-alpn-01 challenge protocol to cfg's NextProtos
+// if it is missing, leaving any protocols the user configured in place.
+//
+// crypto/tls negotiates ALPN before it calls GetCertificate, so a TLS config
+// that does not advertise "acme-tls/1" rejects the ACME validation handshake
+// with "client requested unsupported application protocols" and the manager is
+// never asked for the challenge certificate. Without it a tls-alpn-01 challenge
+// can never succeed and autocert has to fall back to an http-01 challenge on
+// port 80.
+func addACMEALPNProto(cfg *tls.Config) {
+	if slices.Contains(cfg.NextProtos, acmeALPNProto) {
+		return
+	}
+	cfg.NextProtos = append(cfg.NextProtos, acmeALPNProto)
 }
 
 // ecdsaPreferringManager wraps an autocert.Manager, normalizing client hellos
