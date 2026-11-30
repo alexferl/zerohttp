@@ -642,13 +642,130 @@ func TestDefaultTLSServer(t *testing.T) {
 
 	// TLS-specific defaults
 	zhtest.AssertNotNil(t, srv.TLSConfig)
-	zhtest.AssertEqual(t, uint16(tls.VersionTLS12), srv.TLSConfig.MinVersion)
+	zhtest.AssertEqual(t, uint16(tls.VersionTLS13), srv.TLSConfig.MinVersion)
 	zhtest.AssertEqual(t, []string{"h2", "http/1.1"}, srv.TLSConfig.NextProtos)
 
 	// Test that modifying the returned server doesn't affect subsequent calls
 	srv.ReadTimeout = 30 * time.Second
-	srv.TLSConfig.MinVersion = tls.VersionTLS13
+	srv.TLSConfig.MinVersion = tls.VersionTLS12
 	srv2 := DefaultTLSServer()
 	zhtest.AssertEqual(t, DefaultReadTimeout, srv2.ReadTimeout)
-	zhtest.AssertEqual(t, uint16(tls.VersionTLS12), srv2.TLSConfig.MinVersion)
+	zhtest.AssertEqual(t, uint16(tls.VersionTLS13), srv2.TLSConfig.MinVersion)
+}
+
+func TestCreateTLSServer_TLSVersionAndCiphers(t *testing.T) {
+	suites := []uint16{
+		tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+		tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+	}
+
+	t.Run("applied to default TLS server", func(t *testing.T) {
+		logger := log.NewDefaultLogger()
+		srv := createTLSServer(Config{
+			TLS: TLSConfig{
+				CertFile:     "cert.pem",
+				KeyFile:      "key.pem",
+				MinVersion:   tls.VersionTLS13,
+				MaxVersion:   tls.VersionTLS13,
+				CipherSuites: suites,
+			},
+		}, logger)
+
+		zhtest.AssertNotNil(t, srv)
+		zhtest.AssertEqual(t, uint16(tls.VersionTLS13), srv.TLSConfig.MinVersion)
+		zhtest.AssertEqual(t, uint16(tls.VersionTLS13), srv.TLSConfig.MaxVersion)
+		zhtest.AssertEqual(t, suites, srv.TLSConfig.CipherSuites)
+		// Defaults not overridden by the TLS fields are preserved
+		zhtest.AssertEqual(t, []string{"h2", "http/1.1"}, srv.TLSConfig.NextProtos)
+	})
+
+	t.Run("unset fields keep defaults", func(t *testing.T) {
+		logger := log.NewDefaultLogger()
+		srv := createTLSServer(Config{
+			TLS: TLSConfig{
+				CertFile: "cert.pem",
+				KeyFile:  "key.pem",
+			},
+		}, logger)
+
+		zhtest.AssertEqual(t, uint16(tls.VersionTLS13), srv.TLSConfig.MinVersion)
+		zhtest.AssertEqual(t, uint16(0), srv.TLSConfig.MaxVersion)
+		zhtest.AssertNil(t, srv.TLSConfig.CipherSuites)
+	})
+
+	t.Run("applied to user supplied server", func(t *testing.T) {
+		logger := log.NewDefaultLogger()
+		userSrv := &http.Server{}
+		srv := createTLSServer(Config{
+			TLS: TLSConfig{
+				Server:       userSrv,
+				MinVersion:   tls.VersionTLS13,
+				CipherSuites: suites,
+			},
+		}, logger)
+
+		zhtest.AssertEqual(t, userSrv, srv)
+		zhtest.AssertNotNil(t, srv.TLSConfig)
+		zhtest.AssertEqual(t, uint16(tls.VersionTLS13), srv.TLSConfig.MinVersion)
+		zhtest.AssertEqual(t, suites, srv.TLSConfig.CipherSuites)
+	})
+
+	t.Run("user supplied server without TLS fields untouched", func(t *testing.T) {
+		logger := log.NewDefaultLogger()
+		userSrv := &http.Server{}
+		srv := createTLSServer(Config{
+			TLS: TLSConfig{Server: userSrv},
+		}, logger)
+
+		zhtest.AssertNil(t, srv.TLSConfig)
+	})
+}
+
+func TestServer_TLSVersionEnforced(t *testing.T) {
+	certFile, keyFile := writeTestCertFiles(t)
+
+	server := New(Config{
+		TLS: TLSConfig{
+			Addr:       "127.0.0.1:0",
+			CertFile:   certFile,
+			KeyFile:    keyFile,
+			MinVersion: tls.VersionTLS13,
+			MaxVersion: tls.VersionTLS13,
+		},
+	})
+
+	go func() {
+		_ = server.StartTLS(certFile, keyFile)
+	}()
+
+	// Wait for the TLS listener to be ready (the configured :0 port is
+	// replaced by the actual bound port once the listener is created).
+	var tlsAddr string
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if addr := server.ListenerTLSAddr(); addr != "" && addr != "127.0.0.1:0" {
+			tlsAddr = addr
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	zhtest.AssertNotEmpty(t, tlsAddr)
+
+	// A TLS 1.2 client must be rejected
+	_, err := tls.Dial("tcp", tlsAddr, &tls.Config{
+		InsecureSkipVerify: true,
+		MaxVersion:         tls.VersionTLS12,
+	})
+	zhtest.AssertError(t, err)
+
+	// A TLS 1.3 client must negotiate TLS 1.3
+	conn, err := tls.Dial("tcp", tlsAddr, &tls.Config{
+		InsecureSkipVerify: true,
+		MinVersion:         tls.VersionTLS13,
+	})
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, uint16(tls.VersionTLS13), conn.ConnectionState().Version)
+	_ = conn.Close()
+
+	zhtest.AssertNoError(t, server.Shutdown(context.Background()))
 }

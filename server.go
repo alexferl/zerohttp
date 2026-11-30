@@ -74,7 +74,7 @@ func DefaultTLSServer() *http.Server {
 		IdleTimeout:       DefaultIdleTimeout,
 		MaxHeaderBytes:    DefaultMaxHeaderBytes,
 		TLSConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12,
+			MinVersion: tls.VersionTLS13,
 			NextProtos: []string{"h2", "http/1.1"},
 		},
 	}
@@ -367,7 +367,7 @@ func (s *Server) Start() error {
 	if shouldStartTLS {
 		if s.tlsServer.TLSConfig == nil {
 			s.tlsServer.TLSConfig = &tls.Config{
-				MinVersion: tls.VersionTLS12,
+				MinVersion: tls.VersionTLS13,
 			}
 		}
 		s.tlsServer.Handler = handler
@@ -856,6 +856,7 @@ func createTLSServer(c Config, logger log.Logger) *http.Server {
 		if c.TLS.Server.ErrorLog == nil {
 			c.TLS.Server.ErrorLog = log.StdLogger(logger)
 		}
+		applyTLSConfig(c.TLS, c.TLS.Server)
 		return c.TLS.Server
 	}
 	if !needsTLSServer(c) {
@@ -864,7 +865,33 @@ func createTLSServer(c Config, logger log.Logger) *http.Server {
 	srv := DefaultTLSServer()
 	srv.Addr = c.TLS.Addr
 	srv.ErrorLog = log.StdLogger(logger)
+	applyTLSConfig(c.TLS, srv)
 	return srv
+}
+
+// applyTLSConfig applies the TLS version and cipher suite settings from cfg to
+// srv's tls.Config. Fields left unset (zero) keep whatever srv already has.
+func applyTLSConfig(cfg TLSConfig, srv *http.Server) {
+	if cfg.MinVersion == 0 && cfg.MaxVersion == 0 && cfg.CipherSuites == nil {
+		return
+	}
+	if srv.TLSConfig == nil {
+		srv.TLSConfig = &tls.Config{}
+		if cfg.MinVersion == 0 {
+			// Keep the framework default when only MaxVersion or
+			// CipherSuites is configured.
+			srv.TLSConfig.MinVersion = tls.VersionTLS13
+		}
+	}
+	if cfg.MinVersion != 0 {
+		srv.TLSConfig.MinVersion = cfg.MinVersion
+	}
+	if cfg.MaxVersion != 0 {
+		srv.TLSConfig.MaxVersion = cfg.MaxVersion
+	}
+	if cfg.CipherSuites != nil {
+		srv.TLSConfig.CipherSuites = cfg.CipherSuites
+	}
 }
 
 // needsTLSServer returns true if the config requires a TLS server to be created.

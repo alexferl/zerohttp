@@ -151,6 +151,10 @@ app := zh.New(zh.Config{
         Addr:     ":8443",
         CertFile: "cert.pem",
         KeyFile:  "key.pem",
+        // Optional: restrict TLS versions and cipher suites
+        MinVersion:   tls.VersionTLS13, // default
+        MaxVersion:   tls.VersionTLS13,
+        CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
     },
     RequestBodySize: requestbodysize.Config{
         MaxBytes: 5 * 1024 * 1024, // 5MB

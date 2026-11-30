@@ -187,7 +187,9 @@ func (s *Server) StartAutoTLS() error {
 		go func() {
 			// Configure TLS with autocert
 			if s.tlsServer.TLSConfig == nil {
-				s.tlsServer.TLSConfig = &tls.Config{}
+				s.tlsServer.TLSConfig = &tls.Config{
+					MinVersion: tls.VersionTLS13,
+				}
 			}
 			s.tlsServer.TLSConfig.GetCertificate = func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 				cert, err := s.autocertManager.GetCertificate(hello)
