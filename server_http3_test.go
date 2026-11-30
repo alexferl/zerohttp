@@ -299,9 +299,9 @@ func TestServer_StartAutoTLS_WithHTTP3Autocert(t *testing.T) {
 	// The HTTP/3 server with autocert support should have been detected and started
 	zhtest.AssertTrue(t, h3Server.wasListenAndServeTLSWithAutocertCalled())
 
-	// The manager is wrapped to prefer ECDSA certificates, but must still
-	// delegate to the configured manager.
-	wrapped, ok := h3Server.getAutocertManager().(*ecdsaPreferringManager)
+	// The manager is wrapped to request only ECDSA certificates, but must
+	// still delegate to the configured manager.
+	wrapped, ok := h3Server.getAutocertManager().(*ecdsaOnlyManager)
 	zhtest.AssertTrue(t, ok)
 	zhtest.AssertEqual(t, mgr, wrapped.Manager)
 }

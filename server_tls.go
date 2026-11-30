@@ -186,10 +186,11 @@ func (s *Server) StartAutoTLS() error {
 
 	// GetCertificate asks the autocert manager for a certificate. The client
 	// hello is normalized first so TLS 1.3-only clients (e.g. HTTP/3) and the
-	// synthetic warm-up hello below still get ECDSA certificates instead of
-	// RSA ones; see preferECDSAHello.
+	// synthetic warm-up hello below still get ECDSA certificates; unless the
+	// legacy fallback is enabled, RSA certificates are never requested. See
+	// ecdsaOnlyHello and s.ecdsaFallbackHello.
 	getCertificate := func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-		cert, err := s.autocertManager.GetCertificate(preferECDSAHello(hello))
+		cert, err := s.autocertManager.GetCertificate(s.ecdsaFallbackHello(hello))
 		if err == nil {
 			// Signal that cert is ready (first successful retrieval)
 			signalCertReady()
@@ -201,7 +202,7 @@ func (s *Server) StartAutoTLS() error {
 	// shares the certificate cache with s.autocertManager but normalizes the
 	// hello, since those servers only ever see TLS 1.3-only clients and would
 	// otherwise request RSA certificates.
-	autocertManager := &ecdsaPreferringManager{Manager: s.autocertManager}
+	autocertManager := &ecdsaOnlyManager{Manager: s.autocertManager, allowRSA: s.autocertRSALegacyFallback}
 
 	// Start HTTPS server with autocert
 	if s.tlsServer != nil {
@@ -233,7 +234,7 @@ func (s *Server) StartAutoTLS() error {
 				return
 			}
 
-			hello := preferECDSAHello(&tls.ClientHelloInfo{ServerName: hostnames[0]})
+			hello := s.ecdsaFallbackHello(&tls.ClientHelloInfo{ServerName: hostnames[0]})
 
 			// Attempt immediately before starting the ticker loop
 			// so a cached cert on restart doesn't incur a 2-second delay
@@ -317,42 +318,124 @@ func addACMEALPNProto(cfg *tls.Config) {
 	cfg.NextProtos = append(cfg.NextProtos, acmeALPNProto)
 }
 
-// ecdsaPreferringManager wraps an autocert.Manager, normalizing client hellos
-// with preferECDSAHello before they reach the underlying manager. HTTPHandler
-// and Hostnames are passed through unchanged.
-type ecdsaPreferringManager struct {
+// ecdsaOnlyManager wraps an autocert.Manager, normalizing client hellos with
+// ecdsaFallbackHello before they reach the underlying manager. HTTPHandler and
+// Hostnames are passed through unchanged.
+type ecdsaOnlyManager struct {
 	autocert.Manager
+	// allowRSA mirrors ExtensionsConfig.AutocertRSALegacyFallback: when true,
+	// clients that cannot verify ECDSA may be issued an RSA certificate.
+	allowRSA bool
 }
 
 // GetCertificate returns a certificate for hello, preferring ECDSA keys.
-func (m *ecdsaPreferringManager) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	return m.Manager.GetCertificate(preferECDSAHello(hello))
+func (m *ecdsaOnlyManager) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return m.Manager.GetCertificate(ecdsaFallbackHello(hello, m.allowRSA))
 }
 
-// preferECDSAHello adapts a client hello so that autocert managers issue an
-// ECDSA certificate instead of an RSA one.
+// ecdsaFallbackHello applies ecdsaOnlyHello to hello unless allowRSA is set
+// and the client cannot verify an ECDSA certificate. In that case the hello is
+// passed through unchanged so autocert requests an RSA certificate for it,
+// exactly as it would without zerohttp.
+//
+// In fallback mode, hellos that already offer a TLS 1.0-1.2 cipher suite are
+// passed through unchanged: autocert's own supportsECDSA picks ECDSA for them
+// when the client supports it, and RSA otherwise. Only TLS 1.3-only hellos,
+// whose TLS 1.3 suites autocert cannot see, are adapted.
+func ecdsaFallbackHello(hello *tls.ClientHelloInfo, allowRSA bool) *tls.ClientHelloInfo {
+	if !allowRSA {
+		return ecdsaOnlyHello(hello)
+	}
+	if hello == nil || !isTLS13OnlyHello(hello) {
+		return hello
+	}
+	if !canNegotiateECDSA(hello) {
+		// The client cannot verify ECDSA; serving it RSA is the whole point of
+		// the fallback.
+		return hello
+	}
+	return withECDSACipherSuite(hello)
+}
+
+// ecdsaFallbackHello applies ecdsaFallbackHello with the server's
+// ExtensionsConfig.AutocertRSALegacyFallback setting.
+func (s *Server) ecdsaFallbackHello(hello *tls.ClientHelloInfo) *tls.ClientHelloInfo {
+	return ecdsaFallbackHello(hello, s.autocertRSALegacyFallback)
+}
+
+// ecdsaOnlyHello adapts a client hello so that autocert managers issue an
+// ECDSA certificate and never request an RSA one.
 //
 // golang.org/x/crypto/acme/autocert picks the private key type in its
 // (unexported) supportsECDSA, which requires the hello to offer a TLS 1.0-1.2
-// ECDHE_ECDSA cipher suite. TLS 1.3 suites cannot be configured through
-// tls.Config and are not matched by that function, so a TLS 1.3-only client
-// (HTTP/3 and QUIC clients are) is handed an RSA-2048 certificate. The same
-// happens for the synthetic warm-up hello built by StartAutoTLS, which has no
-// cipher suites at all.
+// ECDHE_ECDSA cipher suite and an ECDSA signature scheme and P-256 curve. TLS
+// 1.3 suites cannot be configured through tls.Config and are not matched by
+// that function, so a TLS 1.3-only client (HTTP/3 and QUIC clients are) would
+// be handed an RSA-2048 certificate. The same would happen for the synthetic
+// warm-up hello built by StartAutoTLS, which has no cipher suites at all.
 //
-// For those hellos, if the client does advertise ECDSA signature schemes and
-// the P-256 curve, preferECDSAHello appends an ECDSA TLS 1.2 suite to a copy
-// of the hello. The handshake never negotiates TLS 1.2 with such a client, so
-// the added suite only affects the manager's key type decision. Hellos that
-// already select ECDSA, or that cannot use it, are returned unchanged.
-func preferECDSAHello(hello *tls.ClientHelloInfo) *tls.ClientHelloInfo {
-	if hello == nil || !isTLS13OnlyHello(hello) || !canNegotiateECDSA(hello) {
-		return hello
+// autocert keys certificates by the client's capabilities, so a single RSA-only
+// hello also makes every RSA-only client share a certificate this server would
+// otherwise never request. To keep all clients on ECDSA, ecdsaOnlyHello
+// normalizes every hello that autocert would otherwise judge unable to use
+// ECDSA: it keeps the signature schemes and curves and replaces the cipher
+// suite list with an ECDSA TLS 1.2 suite. A hello that already proves ECDSA
+// support is passed through untouched.
+//
+// The rewrite only affects the manager's key type decision, not the handshake:
+// a TLS 1.3-only client never negotiates TLS 1.2, so the added suite is unused,
+// and a client that really cannot verify an ECDSA certificate fails the
+// handshake instead of being served an RSA one. Set
+// ExtensionsConfig.AutocertRSALegacyFallback to keep serving such clients with
+// an RSA certificate; see ecdsaFallbackHello.
+func ecdsaOnlyHello(hello *tls.ClientHelloInfo) *tls.ClientHelloInfo {
+	if hello == nil {
+		return nil
 	}
+	if isTLS13OnlyHello(hello) && canNegotiateECDSA(hello) {
+		// TLS 1.3-only or synthetic hello: appending the suite is enough.
+		return withECDSACipherSuite(hello)
+	}
+	if canNegotiateECDSA(hello) {
+		// A hello that already offers a TLS 1.2 ECDHE_ECDSA suite is handled by
+		// autocert's supportsECDSA as-is.
+		if hasECDSACipherSuite(hello.CipherSuites) {
+			return hello
+		}
+	}
+	// TLS 1.2-capable client that offers no ECDSA TLS 1.2 suite. Present an
+	// ECDSA TLS 1.2 hello regardless of what the client said.
+	clone := *hello
+	clone.CipherSuites = []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256}
+	return &clone
+}
+
+// withECDSACipherSuite returns a copy of hello with an ECDSA TLS 1.2 cipher
+// suite appended, leaving the original hello untouched.
+func withECDSACipherSuite(hello *tls.ClientHelloInfo) *tls.ClientHelloInfo {
 	clone := *hello
 	clone.CipherSuites = append(append([]uint16(nil), hello.CipherSuites...),
 		tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256)
 	return &clone
+}
+
+// hasECDSACipherSuite reports whether suites contains a TLS 1.0-1.2
+// ECDHE_ECDSA cipher suite, i.e. one that acme/autocert's supportsECDSA
+// accepts as evidence that the client can use an ECDSA certificate.
+func hasECDSACipherSuite(suites []uint16) bool {
+	for _, suite := range suites {
+		switch suite {
+		case tls.TLS_ECDHE_ECDSA_WITH_RC4_128_SHA,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+			tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305:
+			return true
+		}
+	}
+	return false
 }
 
 // isTLS13OnlyHello reports whether the hello offers no TLS 1.0-1.2 cipher

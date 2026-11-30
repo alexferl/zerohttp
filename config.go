@@ -205,6 +205,14 @@ type ExtensionsConfig struct {
 	// Default: nil (AutoTLS not enabled unless set)
 	AutocertManager autocert.Manager
 
+	// AutocertRSALegacyFallback allows AutoTLS to request an RSA certificate in
+	// addition to the ECDSA one for clients that cannot verify ECDSA (no ECDSA
+	// signature scheme or no P-256 curve), such as very old TLS stacks.
+	// When false, every client is served an ECDSA certificate and clients that
+	// cannot verify it fail the TLS handshake.
+	// Default: false
+	AutocertRSALegacyFallback *bool
+
 	// HTTP3Server is an optional HTTP/3 server instance for handling HTTP/3 traffic over QUIC.
 	// Users can inject their own HTTP/3 implementation (e.g., quic-go/http3).
 	// The server must implement the HTTP3Server interface.
