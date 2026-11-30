@@ -178,6 +178,10 @@ type Server struct {
 	// Users must provide their own implementation (e.g., golang.org/x/crypto/acme/autocert.Manager).
 	autocertManager autocert.Manager
 
+	// autocertRSALegacyFallback allows AutoTLS to request an RSA certificate
+	// for clients that cannot verify ECDSA, in addition to the ECDSA one.
+	autocertRSALegacyFallback bool
+
 	// http3Server is an optional HTTP/3 server for handling HTTP/3 traffic over QUIC.
 	// Users can inject their own implementation (e.g., quic-go/http3) to enable HTTP/3.
 	// If nil, HTTP/3 server will not be started.
@@ -261,15 +265,17 @@ func New(cfg ...Config) *Server {
 	baseCtx, cancelBaseCtx := context.WithCancel(context.Background())
 
 	s := &Server{
-		Router:             router,
-		server:             server,
-		listener:           c.Listener,
-		tlsServer:          tlsServer,
-		tlsListener:        c.TLS.Listener,
-		certFile:           c.TLS.CertFile,
-		keyFile:            c.TLS.KeyFile,
-		redirectHTTP:       c.TLS.RedirectHTTP,
-		autocertManager:    c.Extensions.AutocertManager,
+		Router:          router,
+		server:          server,
+		listener:        c.Listener,
+		tlsServer:       tlsServer,
+		tlsListener:     c.TLS.Listener,
+		certFile:        c.TLS.CertFile,
+		keyFile:         c.TLS.KeyFile,
+		redirectHTTP:    c.TLS.RedirectHTTP,
+		autocertManager: c.Extensions.AutocertManager,
+		autocertRSALegacyFallback: config.BoolOrDefault(
+			c.Extensions.AutocertRSALegacyFallback, false),
 		http3Server:        c.Extensions.HTTP3Server,
 		webTransportServer: c.Extensions.WebTransportServer,
 		webSocketUpgrader:  c.Extensions.WebSocketUpgrader,

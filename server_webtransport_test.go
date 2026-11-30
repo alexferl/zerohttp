@@ -91,9 +91,9 @@ func TestServer_StartAutoTLS_WithWebTransportAutocert(t *testing.T) {
 	// The WebTransport server with autocert support should have the autocert method called
 	zhtest.AssertTrue(t, wtServer.wasListenAndServeTLSWithAutocertCalled())
 
-	// The manager is wrapped to prefer ECDSA certificates, but must still
-	// delegate to the configured manager.
-	wrapped, ok := wtServer.autocertManager.(*ecdsaPreferringManager)
+	// The manager is wrapped to request only ECDSA certificates, but must
+	// still delegate to the configured manager.
+	wrapped, ok := wtServer.autocertManager.(*ecdsaOnlyManager)
 	zhtest.AssertTrue(t, ok)
 	zhtest.AssertEqual(t, mgr, wrapped.Manager)
 }
