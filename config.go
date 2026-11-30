@@ -35,6 +35,7 @@ package zerohttp
 
 import (
 	"context"
+	"crypto/tls"
 	"net"
 	"net/http"
 	"reflect"
@@ -163,6 +164,27 @@ type TLSConfig struct {
 	// tls.Config. Ignored when Server is set and has a nil TLSConfig.
 	// Default: nil (Go's default cipher suites)
 	CipherSuites []uint16
+
+	// CurvePreferences is the list of key exchange groups for TLS 1.3 and
+	// ECDHE-based TLS 1.0-1.2 handshakes. This is how the X25519MLKEM768
+	// post-quantum hybrid is selected or dropped on Go 1.24+.
+	// Nil means Go's default curves. Applied to the TLS server's tls.Config.
+	// Default: nil (Go's default curves)
+	CurvePreferences []tls.CurveID
+
+	// SessionTicketsDisabled disables TLS session resumption. When enabled,
+	// every connection performs a full handshake; HTTP/3 (QUIC) 0-RTT
+	// resumption is disabled with it, since 0-RTT requires a session ticket.
+	// Applied to the TLS server's tls.Config.
+	// Default: false (session tickets enabled)
+	SessionTicketsDisabled bool
+
+	// NextProtos is the list of ALPN protocols advertised by the HTTPS
+	// server. HTTP/3 and WebTransport are left with their own "h3" entry, so
+	// setting this only affects HTTP/2 and HTTP/1.1 clients.
+	// Nil means ["h2", "http/1.1"]. Applied to the TLS server's tls.Config.
+	// Default: nil (h2 and http/1.1)
+	NextProtos []string
 }
 
 type LifecycleConfig struct {
@@ -216,6 +238,13 @@ type ExtensionsConfig struct {
 	// HTTP3Server is an optional HTTP/3 server instance for handling HTTP/3 traffic over QUIC.
 	// Users can inject their own HTTP/3 implementation (e.g., quic-go/http3).
 	// The server must implement the HTTP3Server interface.
+	//
+	// HTTP/3 0-RTT is enabled by the underlying QUIC server (quic-go enables
+	// it by default) and is inherently replayable: early requests can be
+	// replayed by anyone who captured them. Handlers for non-idempotent
+	// methods must tolerate that, or 0-RTT must be disabled in the QUIC
+	// server's config. HTTP/2 and HTTP/1.1 have no 0-RTT because Go's
+	// crypto/tls does not implement it.
 	// Default: nil (HTTP/3 not enabled unless set)
 	HTTP3Server http3.Server
 

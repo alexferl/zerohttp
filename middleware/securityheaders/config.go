@@ -31,6 +31,9 @@ var permissionPolicyFeatures = []string{
 type StrictTransportSecurity struct {
 	// MaxAge sets the time, in seconds, that the browser should remember that a site is only to be accessed using HTTPS.
 	// A value of 0 disables HSTS.
+	// HSTS is opt-in: enable it only after verifying that the site and all
+	// subdomains are served exclusively over HTTPS, since browsers cache the
+	// policy and it cannot be revoked before MaxAge expires.
 	// Default: 0 (disabled)
 	MaxAge int
 

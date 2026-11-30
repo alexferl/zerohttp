@@ -415,3 +415,44 @@ func TestSecurityHeaders_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 		})
 	}, "cannot set both ExcludedPaths and IncludedPaths")
 }
+
+func TestSecurityHeaders_HSTSOptIn(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	t.Run("no HSTS by default even over HTTPS", func(t *testing.T) {
+		req := zhtest.NewRequest(http.MethodGet, "/").Build()
+		req.TLS = &tls.ConnectionState{}
+		w := zhtest.TestMiddlewareWithHandler(New(), handler, req)
+
+		zhtest.AssertEmpty(t, w.Header().Get("Strict-Transport-Security"))
+	})
+
+	t.Run("plain http request gets no HSTS", func(t *testing.T) {
+		req := zhtest.NewRequest(http.MethodGet, "/").Build()
+		w := zhtest.TestMiddlewareWithHandler(New(), handler, req)
+
+		zhtest.AssertEmpty(t, w.Header().Get("Strict-Transport-Security"))
+	})
+
+	t.Run("enabled with MaxAge", func(t *testing.T) {
+		req := zhtest.NewRequest(http.MethodGet, "/").Build()
+		req.TLS = &tls.ConnectionState{}
+		w := zhtest.TestMiddlewareWithHandler(New(Config{
+			StrictTransportSecurity: StrictTransportSecurity{MaxAge: 31536000},
+		}), handler, req)
+
+		zhtest.AssertWith(t, w).Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+	})
+
+	t.Run("ExcludeSubdomains omits includeSubDomains", func(t *testing.T) {
+		req := zhtest.NewRequest(http.MethodGet, "/").Build()
+		req.TLS = &tls.ConnectionState{}
+		w := zhtest.TestMiddlewareWithHandler(New(Config{
+			StrictTransportSecurity: StrictTransportSecurity{MaxAge: 31536000, ExcludeSubdomains: true},
+		}), handler, req)
+
+		zhtest.AssertWith(t, w).Header("Strict-Transport-Security", "max-age=31536000")
+	})
+}

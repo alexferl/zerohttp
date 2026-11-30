@@ -206,6 +206,12 @@ func (s *Server) StartAutoTLS() error {
 
 	// Start HTTPS server with autocert
 	if s.tlsServer != nil {
+		// Apply the TLS options to HTTP/3 and WebTransport before configuring
+		// the HTTPS server, so all TLS servers share the same settings. The
+		// ECDSA-normalizing manager is passed along because any TLS config
+		// created here supplies the QUIC servers' GetCertificate hook, and
+		// it must not be the raw manager.
+		s.applyHTTP3TLSConfig(autocertManager)
 		// Configure TLS with autocert before starting the server goroutine so
 		// the configuration is complete before the listener accepts traffic
 		// and is visible to other goroutines without additional locking.
