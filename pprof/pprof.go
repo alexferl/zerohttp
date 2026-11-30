@@ -108,16 +108,16 @@ type AuthConfig struct {
 // Modify this to change system-wide defaults.
 var DefaultConfig = Config{
 	Prefix:             "/debug/pprof",
-	EnableIndex:        config.Bool(true),
-	EnableCmdline:      config.Bool(true),
-	EnableProfile:      config.Bool(true),
-	EnableSymbol:       config.Bool(true),
-	EnableTrace:        config.Bool(true),
-	EnableHeap:         config.Bool(true),
-	EnableGoroutine:    config.Bool(true),
-	EnableThreadCreate: config.Bool(true),
-	EnableBlock:        config.Bool(true),
-	EnableMutex:        config.Bool(true),
+	EnableIndex:        new(true),
+	EnableCmdline:      new(true),
+	EnableProfile:      new(true),
+	EnableSymbol:       new(true),
+	EnableTrace:        new(true),
+	EnableHeap:         new(true),
+	EnableGoroutine:    new(true),
+	EnableThreadCreate: new(true),
+	EnableBlock:        new(true),
+	EnableMutex:        new(true),
 	Auth:               nil,
 	AllowedIPs:         []string{"127.0.0.1/8", "::1/128"}, // localhost only by default
 }

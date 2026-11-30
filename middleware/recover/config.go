@@ -1,7 +1,5 @@
 package recover
 
-import "github.com/alexferl/zerohttp/config"
-
 // Config allows customization of panic recovery
 type Config struct {
 	// StackSize is the maximum size of the stack trace in bytes.
@@ -22,6 +20,6 @@ type Config struct {
 // DefaultConfig contains the default panic recovery configuration
 var DefaultConfig = Config{
 	StackSize:        4 << 10, // 4KB
-	EnableStackTrace: config.Bool(true),
+	EnableStackTrace: new(true),
 	RequestIDHeader:  "X-Request-Id",
 }

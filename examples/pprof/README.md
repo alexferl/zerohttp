@@ -86,8 +86,8 @@ pp := pprof.New(app, pprof.Config{
 ### Disable specific profiles
 ```go
 pp := pprof.New(app, pprof.Config{
-    EnableBlock: config.Bool(false),
-    EnableMutex: config.Bool(false),
+    EnableBlock: new(false),
+    EnableMutex: new(false),
 })
 ```
 

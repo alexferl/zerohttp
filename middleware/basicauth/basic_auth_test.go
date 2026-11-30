@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/metrics"
 	"github.com/alexferl/zerohttp/zhtest"
@@ -347,7 +346,7 @@ func TestBasicAuth_Metrics(t *testing.T) {
 
 	// Wrap with metrics middleware to provide registry in context
 	metricsMw := metrics.NewMiddleware(reg, metrics.Config{
-		Enabled:       config.Bool(true),
+		Enabled:       new(true),
 		PathLabelFunc: func(p string) string { return p },
 	})
 	wrapped := metricsMw(mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

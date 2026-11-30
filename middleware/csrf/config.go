@@ -2,8 +2,6 @@ package csrf
 
 import (
 	"net/http"
-
-	"github.com/alexferl/zerohttp/config"
 )
 
 // Config holds configuration for CSRF protection
@@ -77,7 +75,7 @@ var DefaultConfig = Config{
 	CookieMaxAge:    86400, // 24 hours
 	CookieDomain:    "",
 	CookiePath:      "/",
-	CookieSecure:    config.Bool(true),
+	CookieSecure:    new(true),
 	CookieSameSite:  http.SameSiteStrictMode,
 	TokenLookup:     "header:X-CSRF-Token",
 	ErrorHandler:    nil,

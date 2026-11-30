@@ -41,7 +41,7 @@ func TestServer_MetricsServerAddrDefault(t *testing.T) {
 	srv := New(Config{
 		Addr: mainAddr,
 		Metrics: metrics.Config{
-			Enabled: config.Bool(true), // Explicitly enable metrics
+			Enabled: new(true), // Explicitly enable metrics
 			// ServerAddr not set (nil) - should default to localhost:9090
 		},
 	})
@@ -56,7 +56,7 @@ func TestServer_MetricsServerAddrDefault(t *testing.T) {
 func TestServer_MetricsExplicitEmptyServerAddr(t *testing.T) {
 	srv := New(Config{
 		Metrics: metrics.Config{
-			Enabled:    config.Bool(true), // Explicitly enable metrics
+			Enabled:    new(true),         // Explicitly enable metrics
 			ServerAddr: config.String(""), // Explicitly empty - use main server
 		},
 	})
@@ -103,7 +103,7 @@ func TestServer_MetricsDedicatedServer(t *testing.T) {
 	srv := New(Config{
 		Addr: mainAddr,
 		Metrics: metrics.Config{
-			Enabled:    config.Bool(true), // Explicitly enable metrics
+			Enabled:    new(true), // Explicitly enable metrics
 			ServerAddr: config.String(metricsAddr),
 			Endpoint:   "/metrics",
 		},
@@ -151,7 +151,7 @@ func TestServer_MetricsDedicatedServer(t *testing.T) {
 func TestServer_MetricsAddr_NoServer(t *testing.T) {
 	srv := New(Config{
 		Metrics: metrics.Config{
-			Enabled: config.Bool(false),
+			Enabled: new(false),
 		},
 	})
 
@@ -176,7 +176,7 @@ func TestServer_MetricsDedicatedServerNotExposedOnMainServer(t *testing.T) {
 	srv := New(Config{
 		Addr: mainAddr,
 		Metrics: metrics.Config{
-			Enabled:    config.Bool(true), // Explicitly enable metrics
+			Enabled:    new(true), // Explicitly enable metrics
 			ServerAddr: config.String(metricsAddr),
 			Endpoint:   "/metrics",
 		},
@@ -286,7 +286,7 @@ func TestServer_RequestContextCancellation(t *testing.T) {
 func TestServer_MetricsRecordsErrors(t *testing.T) {
 	app := New(Config{
 		Metrics: metrics.Config{
-			Enabled:    config.Bool(true), // Explicitly enable metrics
+			Enabled:    new(true),         // Explicitly enable metrics
 			ServerAddr: config.String(""), // Empty to use main server for metrics
 		},
 	})
@@ -352,7 +352,7 @@ func TestServer_MetricsRecordsErrors(t *testing.T) {
 func TestServer_MetricsRecordsPanic(t *testing.T) {
 	app := New(Config{
 		Metrics: metrics.Config{
-			Enabled:    config.Bool(true), // Explicitly enable metrics
+			Enabled:    new(true),         // Explicitly enable metrics
 			ServerAddr: config.String(""), // Empty to use main server for metrics
 		},
 	})

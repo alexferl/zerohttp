@@ -9,7 +9,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/log"
 	"github.com/alexferl/zerohttp/middleware/requestlogger"
@@ -1400,7 +1399,7 @@ func TestShouldLogRequest(t *testing.T) {
 		r := NewRouter().(*defaultRouter)
 		r.SetConfig(Config{
 			RequestLogger: requestlogger.Config{
-				Enabled: config.Bool(true),
+				Enabled: new(true),
 			},
 		})
 
@@ -1411,7 +1410,7 @@ func TestShouldLogRequest(t *testing.T) {
 		r := NewRouter().(*defaultRouter)
 		r.SetConfig(Config{
 			RequestLogger: requestlogger.Config{
-				Enabled: config.Bool(false),
+				Enabled: new(false),
 			},
 		})
 
@@ -1423,7 +1422,7 @@ func TestShouldLogRequest(t *testing.T) {
 		r.SetConfig(Config{
 			DisableDefaultMiddlewares: true,
 			RequestLogger: requestlogger.Config{
-				Enabled: config.Bool(true), // even if Enabled is true
+				Enabled: new(true), // even if Enabled is true
 			},
 		})
 

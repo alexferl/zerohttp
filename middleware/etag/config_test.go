@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -43,7 +42,7 @@ func TestETagConfig_StructAssignment(t *testing.T) {
 
 	t.Run("weak assignment", func(t *testing.T) {
 		cfg := Config{
-			Weak: config.Bool(false),
+			Weak: new(false),
 		}
 		zhtest.AssertNotNil(t, cfg.Weak)
 		zhtest.AssertFalse(t, *cfg.Weak)
@@ -137,7 +136,7 @@ func TestETagConfig_MultipleFields(t *testing.T) {
 	includedPaths := []string{"/api/public"}
 	cfg := Config{
 		Algorithm:     MD5,
-		Weak:          config.Bool(false),
+		Weak:          new(false),
 		MaxBufferSize: 2 * 1024 * 1024,
 		ExcludedPaths: excludedPaths,
 		IncludedPaths: includedPaths,

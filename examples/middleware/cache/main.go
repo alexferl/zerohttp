@@ -7,7 +7,6 @@ import (
 	"time"
 
 	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/middleware/cache"
 )
@@ -28,8 +27,8 @@ func main() {
 		cache.New(cache.Config{
 			CacheControl: "public, max-age=30",
 			DefaultTTL:   30 * time.Second,
-			ETag:         config.Bool(true),
-			LastModified: config.Bool(true),
+			ETag:         new(true),
+			LastModified: new(true),
 		}),
 	)
 
@@ -48,7 +47,7 @@ func main() {
 		cache.New(cache.Config{
 			CacheControl: "private, max-age=60",
 			DefaultTTL:   time.Minute,
-			ETag:         config.Bool(true),
+			ETag:         new(true),
 			Vary:         []string{httpx.HeaderAccept, httpx.HeaderAcceptEncoding},
 		}),
 	)

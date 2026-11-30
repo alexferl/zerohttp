@@ -166,8 +166,8 @@ func TestNewWithAuth(t *testing.T) {
 
 func TestNewWithDisabledEndpoints(t *testing.T) {
 	cfg := DefaultConfig
-	cfg.EnableIndex = config.Bool(false)
-	cfg.EnableCmdline = config.Bool(false)
+	cfg.EnableIndex = new(false)
+	cfg.EnableCmdline = new(false)
 	app, _ := setupPProf(t, &cfg)
 
 	// Test disabled index endpoint

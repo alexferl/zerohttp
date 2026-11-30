@@ -9,7 +9,6 @@ import (
 	"time"
 
 	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/metrics"
 	"github.com/alexferl/zerohttp/middleware/circuitbreaker"
 )
@@ -23,7 +22,7 @@ func main() {
 	// for security. This prevents exposing metrics to the public internet.
 	app := zh.New(zh.Config{
 		Metrics: metrics.Config{
-			Enabled:       config.Bool(true),
+			Enabled:       new(true),
 			Endpoint:      "/metrics",
 			ExcludedPaths: []string{"/health", "/metrics"},
 			PathLabelFunc: func(p string) string {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 )
 
@@ -113,8 +112,8 @@ var DefaultConfig = Config{
 	DefaultTTL:    time.Minute,
 	MaxBodySize:   10 * 1024 * 1024,
 	MaxEntries:    10000,
-	ETag:          config.Bool(true),
-	LastModified:  config.Bool(true),
+	ETag:          new(true),
+	LastModified:  new(true),
 	Vary:          []string{httpx.HeaderAccept, httpx.HeaderAcceptEncoding, httpx.HeaderAcceptLanguage},
 	ExcludedPaths: []string{},
 	IncludedPaths: []string{},

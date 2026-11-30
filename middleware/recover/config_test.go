@@ -38,7 +38,7 @@ func TestRecoverConfig_StackSizeBoundaryValues(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := Config{
 				StackSize:        tt.stackSize,
-				EnableStackTrace: config.Bool(true),
+				EnableStackTrace: new(true),
 			}
 			zhtest.AssertEqual(t, tt.stackSize, cfg.StackSize)
 		})
@@ -68,7 +68,7 @@ func TestRecoverConfig_CommonStackSizes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := Config{
 				StackSize:        tt.stackSize,
-				EnableStackTrace: config.Bool(true),
+				EnableStackTrace: new(true),
 			}
 			zhtest.AssertEqual(t, tt.stackSize, cfg.StackSize)
 		})
@@ -85,15 +85,15 @@ func TestRecoverConfig_EdgeCases(t *testing.T) {
 	t.Run("boolean toggling", func(t *testing.T) {
 		cfg := Config{
 			StackSize:        4096,
-			EnableStackTrace: config.Bool(true),
+			EnableStackTrace: new(true),
 		}
 		// Start with true
 		zhtest.AssertTrue(t, *cfg.EnableStackTrace)
 		// Toggle to false
-		cfg.EnableStackTrace = config.Bool(false)
+		cfg.EnableStackTrace = new(false)
 		zhtest.AssertFalse(t, *cfg.EnableStackTrace)
 		// Toggle back to true
-		cfg.EnableStackTrace = config.Bool(true)
+		cfg.EnableStackTrace = new(true)
 		zhtest.AssertTrue(t, *cfg.EnableStackTrace)
 	})
 }
@@ -129,7 +129,7 @@ func TestRecoverConfig_StructAssignment(t *testing.T) {
 	t.Run("direct struct assignment", func(t *testing.T) {
 		cfg := Config{
 			StackSize:        8192,
-			EnableStackTrace: config.Bool(false),
+			EnableStackTrace: new(false),
 		}
 
 		zhtest.AssertEqual(t, int64(8192), cfg.StackSize)
@@ -141,7 +141,7 @@ func TestRecoverConfig_StructAssignment(t *testing.T) {
 
 		// Modify fields directly
 		cfg.StackSize = 16384
-		cfg.EnableStackTrace = config.Bool(false)
+		cfg.EnableStackTrace = new(false)
 
 		zhtest.AssertEqual(t, int64(16384), cfg.StackSize)
 		zhtest.AssertFalse(t, *cfg.EnableStackTrace)

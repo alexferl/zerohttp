@@ -3,7 +3,6 @@ package etag
 import (
 	"net/http"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 )
 
@@ -61,7 +60,7 @@ type Config struct {
 // DefaultConfig contains the default values for ETag configuration
 var DefaultConfig = Config{
 	Algorithm:     FNV,
-	Weak:          config.Bool(false),
+	Weak:          new(false),
 	MaxBufferSize: 1024 * 1024, // 1MB
 	SkipStatusCodes: map[int]struct{}{
 		http.StatusNoContent:           {},
