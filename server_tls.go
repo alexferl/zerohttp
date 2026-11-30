@@ -373,20 +373,20 @@ func (s *Server) ecdsaFallbackHello(hello *tls.ClientHelloInfo) *tls.ClientHello
 // ECDSA certificate and never request an RSA one.
 //
 // golang.org/x/crypto/acme/autocert picks the private key type in its
-// (unexported) supportsECDSA, which requires the hello to offer a TLS 1.0-1.2
-// ECDHE_ECDSA cipher suite and an ECDSA signature scheme and P-256 curve. TLS
-// 1.3 suites cannot be configured through tls.Config and are not matched by
-// that function, so a TLS 1.3-only client (HTTP/3 and QUIC clients are) would
-// be handed an RSA-2048 certificate. The same would happen for the synthetic
-// warm-up hello built by StartAutoTLS, which has no cipher suites at all.
+// (unexported) supportsECDSA, which requires the hello to advertise an ECDSA
+// signature scheme, the P-256 curve and a TLS 1.0-1.2 ECDHE_ECDSA cipher suite.
+// TLS 1.3 suites cannot be configured through tls.Config and are not matched
+// by that function, so a TLS 1.3-only client (HTTP/3 and QUIC clients are)
+// would be handed an RSA-2048 certificate. The same would happen for the
+// synthetic warm-up hello built by StartAutoTLS, which has no cipher suites.
 //
 // autocert keys certificates by the client's capabilities, so a single RSA-only
 // hello also makes every RSA-only client share a certificate this server would
 // otherwise never request. To keep all clients on ECDSA, ecdsaOnlyHello
 // normalizes every hello that autocert would otherwise judge unable to use
-// ECDSA: it keeps the signature schemes and curves and replaces the cipher
-// suite list with an ECDSA TLS 1.2 suite. A hello that already proves ECDSA
-// support is passed through untouched.
+// ECDSA: it adds the ECDSA P-256 signature scheme and curve when they are
+// missing and appends an ECDSA TLS 1.2 cipher suite. A hello that already
+// satisfies all three checks is passed through untouched.
 //
 // The rewrite only affects the manager's key type decision, not the handshake:
 // a TLS 1.3-only client never negotiates TLS 1.2, so the added suite is unused,
@@ -398,21 +398,25 @@ func ecdsaOnlyHello(hello *tls.ClientHelloInfo) *tls.ClientHelloInfo {
 	if hello == nil {
 		return nil
 	}
-	if isTLS13OnlyHello(hello) && canNegotiateECDSA(hello) {
-		// TLS 1.3-only or synthetic hello: appending the suite is enough.
-		return withECDSACipherSuite(hello)
+	sigOK := hello.SignatureSchemes == nil || hasECDSASignatureScheme(hello.SignatureSchemes)
+	curveOK := hello.SupportedCurves == nil || slices.Contains(hello.SupportedCurves, tls.CurveP256)
+	suiteOK := hasECDSACipherSuite(hello.CipherSuites)
+	if sigOK && curveOK && suiteOK {
+		return hello
 	}
-	if canNegotiateECDSA(hello) {
-		// A hello that already offers a TLS 1.2 ECDHE_ECDSA suite is handled by
-		// autocert's supportsECDSA as-is.
-		if hasECDSACipherSuite(hello.CipherSuites) {
-			return hello
-		}
-	}
-	// TLS 1.2-capable client that offers no ECDSA TLS 1.2 suite. Present an
-	// ECDSA TLS 1.2 hello regardless of what the client said.
 	clone := *hello
-	clone.CipherSuites = []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256}
+	if !sigOK {
+		clone.SignatureSchemes = append(append([]tls.SignatureScheme(nil), hello.SignatureSchemes...),
+			tls.ECDSAWithP256AndSHA256)
+	}
+	if !curveOK {
+		clone.SupportedCurves = append(append([]tls.CurveID(nil), hello.SupportedCurves...),
+			tls.CurveP256)
+	}
+	if !suiteOK {
+		clone.CipherSuites = append(append([]uint16(nil), hello.CipherSuites...),
+			tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256)
+	}
 	return &clone
 }
 
@@ -423,6 +427,23 @@ func withECDSACipherSuite(hello *tls.ClientHelloInfo) *tls.ClientHelloInfo {
 	clone.CipherSuites = append(append([]uint16(nil), hello.CipherSuites...),
 		tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256)
 	return &clone
+}
+
+// hasECDSASignatureScheme reports whether schemes contains a signature scheme
+// that acme/autocert's supportsECDSA accepts as evidence that the client can
+// verify an ECDSA certificate.
+func hasECDSASignatureScheme(schemes []tls.SignatureScheme) bool {
+	// TLS_ECDSA_WITH_SHA1 was only ever defined for TLS 1.0-1.2 and no
+	// longer has a named constant in crypto/tls.
+	const ecdsaWithSHA1 tls.SignatureScheme = 0x0203
+	for _, scheme := range schemes {
+		switch scheme {
+		case ecdsaWithSHA1, tls.ECDSAWithP256AndSHA256,
+			tls.ECDSAWithP384AndSHA384, tls.ECDSAWithP521AndSHA512:
+			return true
+		}
+	}
+	return false
 }
 
 // hasECDSACipherSuite reports whether suites contains a TLS 1.0-1.2
@@ -466,30 +487,12 @@ func isTLS13OnlyHello(hello *tls.ClientHelloInfo) bool {
 // looking at cipher suites. It mirrors the signature scheme and curve portions
 // of acme/autocert's supportsECDSA.
 func canNegotiateECDSA(hello *tls.ClientHelloInfo) bool {
-	if hello.SignatureSchemes != nil {
-		// TLS_ECDSA_WITH_SHA1 was only ever defined for TLS 1.0-1.2 and no
-		// longer has a named constant in crypto/tls.
-		const ecdsaWithSHA1 tls.SignatureScheme = 0x0203
-		ok := false
-		for _, scheme := range hello.SignatureSchemes {
-			switch scheme {
-			case ecdsaWithSHA1, tls.ECDSAWithP256AndSHA256,
-				tls.ECDSAWithP384AndSHA384, tls.ECDSAWithP521AndSHA512:
-				ok = true
-			}
-		}
-		if !ok {
-			return false
-		}
+	if hello.SignatureSchemes != nil && !hasECDSASignatureScheme(hello.SignatureSchemes) {
+		return false
 	}
-
-	if hello.SupportedCurves != nil {
-		ok := slices.Contains(hello.SupportedCurves, tls.CurveP256)
-		if !ok {
-			return false
-		}
+	if hello.SupportedCurves != nil && !slices.Contains(hello.SupportedCurves, tls.CurveP256) {
+		return false
 	}
-
 	return true
 }
 

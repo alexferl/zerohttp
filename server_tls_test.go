@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -563,10 +564,12 @@ func TestECDSAOnlyHello(t *testing.T) {
 		got := ecdsaOnlyHello(hello)
 
 		// autocert must never be asked for an RSA cert, so the hello is
-		// rewritten to advertise an ECDSA TLS 1.2 suite.
+		// rewritten to advertise an ECDSA signature scheme and TLS 1.2 suite.
 		zhtest.AssertTrue(t, got != hello)
+		zhtest.AssertTrue(t, canNegotiateECDSA(got))
 		zhtest.AssertTrue(t, hasECDSACipherSuite(got.CipherSuites))
 		// The original hello must not be mutated.
+		zhtest.AssertEqual(t, []tls.SignatureScheme{tls.PKCS1WithSHA256}, hello.SignatureSchemes)
 		zhtest.AssertEqual(t, []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}, hello.CipherSuites)
 	})
 
@@ -579,7 +582,11 @@ func TestECDSAOnlyHello(t *testing.T) {
 		}
 		got := ecdsaOnlyHello(hello)
 		zhtest.AssertTrue(t, got != hello)
+		zhtest.AssertTrue(t, canNegotiateECDSA(got))
+		zhtest.AssertTrue(t, hasECDSASignatureScheme(got.SignatureSchemes))
 		zhtest.AssertTrue(t, hasECDSACipherSuite(got.CipherSuites))
+		// The original hello must not be mutated.
+		zhtest.AssertEqual(t, []tls.SignatureScheme{tls.PSSWithSHA256}, hello.SignatureSchemes)
 	})
 
 	t.Run("TLS 1.3 client without P-256 is normalized", func(t *testing.T) {
@@ -591,7 +598,11 @@ func TestECDSAOnlyHello(t *testing.T) {
 		}
 		got := ecdsaOnlyHello(hello)
 		zhtest.AssertTrue(t, got != hello)
+		zhtest.AssertTrue(t, canNegotiateECDSA(got))
+		zhtest.AssertTrue(t, slices.Contains(got.SupportedCurves, tls.CurveP256))
 		zhtest.AssertTrue(t, hasECDSACipherSuite(got.CipherSuites))
+		// The original hello must not be mutated.
+		zhtest.AssertEqual(t, []tls.CurveID{tls.X25519}, hello.SupportedCurves)
 	})
 
 	t.Run("TLS 1.3 client with empty signature schemes is normalized", func(t *testing.T) {
@@ -604,6 +615,7 @@ func TestECDSAOnlyHello(t *testing.T) {
 		}
 		got := ecdsaOnlyHello(hello)
 		zhtest.AssertTrue(t, got != hello)
+		zhtest.AssertTrue(t, canNegotiateECDSA(got))
 		zhtest.AssertTrue(t, hasECDSACipherSuite(got.CipherSuites))
 	})
 }
