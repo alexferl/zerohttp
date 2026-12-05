@@ -8,7 +8,7 @@
 // Use the default configuration:
 //
 //	app := zh.New()
-//	healthcheck.Register(app)
+//	healthcheck.New(app)
 //
 // Endpoints:
 //   - GET /livez - Liveness probe (is the process running?)
@@ -19,26 +19,26 @@
 //
 // Provide custom health check logic:
 //
-//	config := healthcheck.Config{
+//	cfg := healthcheck.Config{
 //	    ReadinessHandler: func(w http.ResponseWriter, r *http.Request) error {
 //	        if !db.IsConnected() {
 //	            return zh.NewProblemDetail(http.StatusServiceUnavailable, "Database not ready").Render(w)
 //	        }
-//	        return zh.Render.Plain(w, http.StatusOK, "ready")
+//	        return zh.Render.Text(w, http.StatusOK, "ready")
 //	    },
 //	}
-//	healthcheck.Register(app, config)
+//	healthcheck.New(app, cfg)
 //
 // # Configuration
 //
 // Customize endpoints and handlers:
 //
-//	config := healthcheck.Config{
+//	cfg := healthcheck.Config{
 //	    LivenessEndpoint:  "/health",
 //	    ReadinessEndpoint: "/ready",
 //	    StartupEndpoint:   "/started",
 //	}
-//	healthcheck.Register(app, config)
+//	healthcheck.New(app, cfg)
 //
 // [Kubernetes]: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/
 package healthcheck

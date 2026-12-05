@@ -1,4 +1,5 @@
-// Package zerohttp provides WebTransport server support. See [Server.SetWebTransportServer].
+// This file provides WebTransport server support. See [Server.SetWebTransportServer].
+
 package zerohttp
 
 import "github.com/alexferl/zerohttp/extensions/webtransport"

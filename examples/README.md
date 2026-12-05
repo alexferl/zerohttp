@@ -63,7 +63,7 @@ Demonstrations of built-in and custom middleware.
 - [**`jwtauth/`**](middleware/jwtauth/) - JWT authentication
 - [**`jwtauth_golang_jwt/`**](middleware/jwtauth_golang_jwt/) - golang-jwt integration (has go.mod)
 - [**`jwtauth_lestrrat_jwx/`**](middleware/jwtauth_lestrrat_jwx/) - lestrrat-go/jwx integration (has go.mod)
-- [**`jwtauth_refresh/`**](middleware/jwtauth_refresh/) - JWT refresh token flow (has go.mod)
+- [**`jwtauth_refresh/`**](middleware/jwtauth_refresh/) - JWT refresh token flow
 - [**`mediatype/`**](middleware/mediatype/) - Media type negotiation for content versioning
 - [**`nocache/`**](middleware/nocache/) - Cache control headers
 - [**`ratelimit/`**](middleware/ratelimit/) - Rate limiting (in-memory)
@@ -93,7 +93,7 @@ Examples showing how to integrate with external protocols and features via confi
 - [**`http3_autocert/`**](extensions/http3_autocert/) - HTTP/3 with AutoTLS (has go.mod)
 - [**`websocket/`**](extensions/websocket/) - WebSocket support (has go.mod)
 - [**`webtransport/`**](extensions/webtransport/) - WebTransport protocol (has go.mod)
-- [**`webstransport_autocert/`**](extensions/webstransport_autocert/) - WebTransport with AutoTLS (has go.mod)
+- [**`webtransport_autocert/`**](extensions/webtransport_autocert/) - WebTransport with AutoTLS (has go.mod)
 
 ### `third_party/` - Third-Party Integrations
 
@@ -126,7 +126,7 @@ go run .
 
 ### Examples with third-party dependencies
 
-Examples that require external dependencies have their own `go.mod` files. These are located in `third_party/` and some in `extensions/` or `middleware/` subdirectories.
+Examples that require external dependencies have their own `go.mod` files. These are located in `third_party/`, `core/docker/`, `core/validation_goplayground/`, and some in `extensions/` or `middleware/` subdirectories.
 
 ```bash
 cd third_party/zerolog
@@ -134,10 +134,10 @@ go mod tidy
 go run .
 ```
 
-For middleware examples with external dependencies (like `jwt_auth_golang_jwt/`), they have their own `go.mod`:
+For middleware examples with external dependencies (like `jwtauth_golang_jwt/`), they have their own `go.mod`:
 
 ```bash
-cd middleware/jwt_auth_golang_jwt
+cd middleware/jwtauth_golang_jwt
 go mod tidy
 go run .
 ```

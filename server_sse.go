@@ -1,4 +1,5 @@
-// Package zerohttp provides SSE provider configuration. See [Server.SetSSEProvider] and [Server.SSEProvider].
+// This file provides SSE provider configuration. See [Server.SetSSEProvider] and [Server.SSEProvider].
+
 package zerohttp
 
 import "github.com/alexferl/zerohttp/sse"

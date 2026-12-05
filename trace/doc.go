@@ -9,7 +9,7 @@
 // No tracing is enabled by default. To enable tracing:
 //
 //	app := zh.New(zh.Config{
-//	    Tracer: myTracer,
+//	    Tracer: tracer.Config{TracerField: myTracer},
 //	})
 //	app.Use(tracer.New(myTracer))
 //
@@ -17,7 +17,7 @@
 //
 // Once tracing is enabled, access the current span from request context:
 //
-//	app.GET("/users/{id}", func(w http.ResponseWriter, r *http.Request) error {
+//	app.GET("/users/{id}", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 //	    span := trace.SpanFromContext(r.Context())
 //	    span.SetAttributes(
 //	        trace.String("user.id", userID),
@@ -31,7 +31,7 @@
 //	    }
 //
 //	    return zh.Render.JSON(w, http.StatusOK, user)
-//	})
+//	}))
 //
 // # Creating a Custom Tracer
 //
@@ -64,7 +64,7 @@
 //	    return ctx, &OTelSpan{span: otelSpan}
 //	}
 //
-// See examples/middleware/tracing_otel for a complete working example.
+// See examples/middleware/tracer_otel for a complete working example.
 //
 // [OpenTelemetry]: https://opentelemetry.io/
 // [Jaeger]: https://www.jaegertracing.io/

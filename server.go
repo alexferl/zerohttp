@@ -209,15 +209,15 @@ type Server struct {
 	webTransportServer webtransport.Server
 }
 
-// New creates and configures a new Server instance with the provided
+// New creates and configures a new Server instance with the provided Config.
 // It initializes the server with sensible defaults that can be overridden
-// using the provided
+// using the provided Config.
 //
 // The server includes:
 //   - HTTP and HTTPS support
 //   - Middleware integration
 //   - Structured logging
-//   - Automatic metrics collection (enabled by default)
+//   - Optional metrics collection (disabled by default)
 //   - Request binding and validation
 //
 // Example - Basic usage with defaults:
@@ -236,7 +236,7 @@ type Server struct {
 //	    },
 //	    Logger: myLogger,
 //	    Metrics: metrics.Config{
-//	        Enabled: new(false), // Disable metrics
+//	        Enabled: new(true), // Enable metrics
 //	    },
 //	})
 //
