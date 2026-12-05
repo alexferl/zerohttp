@@ -8,7 +8,11 @@ import (
 // It represents an RFC 9457 Problem Details response, a standardized format
 // for returning error details from HTTP APIs.
 //
-// Example usage:
+// Return it from a handler by wrapping it in a ProblemError:
+//
+//	return zh.NewProblemError(http.StatusNotFound, "User not found")
+//
+// Or render it directly:
 //
 //	return zh.NewProblemDetail(http.StatusNotFound, "User not found").Render(w)
 //

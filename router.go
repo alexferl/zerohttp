@@ -54,7 +54,8 @@ func init() {
 //   - Unknown fields return 422 Unprocessable Entity
 //   - Binding errors return 400 Bad Request
 //   - Request too large returns 413 Payload Too Large
-//   - ProblemDetail errors return their specified status code
+//   - Errors implementing [ProblemDetailer] (including *ProblemError) return
+//     their specified status code
 //   - All other errors return 500 Internal Server Error
 //
 // Example:
@@ -96,6 +97,22 @@ func (h HandlerFunc) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // handleHandlerError handles all handler errors.
 // Returns appropriate HTTP responses for different error types.
 func handleHandlerError(w http.ResponseWriter, err error) {
+	// Typed errors that carry their own Problem Details take precedence.
+	// This covers *ProblemDetail and *ProblemError returned directly, as well
+	// as custom error types implementing ProblemDetailer.
+	var pdErr ProblemDetailer
+	if errors.As(err, &pdErr) {
+		if pd := pdErr.ProblemDetail(); pd != nil && pd.Status >= 100 && pd.Status <= 599 {
+			if pd.Status >= http.StatusInternalServerError {
+				log.GetGlobalLogger().Error("Handler error", log.E(err))
+			}
+			if encErr := pd.Render(w); encErr != nil {
+				log.GetGlobalLogger().Error("Failed to encode problem detail response", log.E(encErr))
+			}
+			return
+		}
+	}
+
 	// Check for validation errors (422)
 	var verr validator.ValidationErrorer
 	if errors.As(err, &verr) {
