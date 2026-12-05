@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	zh "github.com/alexferl/zerohttp"
@@ -44,10 +45,10 @@ func main() {
 
 	// Custom file handler with file-based ETag
 	app.GET("/file/{name}", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-		// Extract filename from URL path
-		// Note: In real code, sanitize the filename to prevent directory traversal
-		fileName := r.URL.Path[len("/file/"):]
-		filePath := "./static/" + fileName
+		// Take the name from the route parameter and reduce it to its base name,
+		// so a value like "../../etc/passwd" cannot escape the static directory.
+		fileName := filepath.Base(r.PathValue("name"))
+		filePath := filepath.Join("./static", fileName)
 
 		file, err := os.Open(filePath)
 		if err != nil {
