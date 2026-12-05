@@ -1090,3 +1090,95 @@ func TestBindFilesToStruct_InvalidDestination(t *testing.T) {
 		})
 	}
 }
+
+func TestBinder_Path(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/users/42/posts/7", nil)
+	req.SetPathValue("id", "42")
+	req.SetPathValue("post_id", "7")
+	req.SetPathValue("slug", "hello")
+
+	var dst struct {
+		ID     int    `path:"id"`
+		PostID int    `path:"post_id"`
+		Slug   string `path:"slug"`
+	}
+	if err := BindPath(req, &dst); err != nil {
+		t.Fatalf("BindPath() error = %v", err)
+	}
+
+	zhtest.AssertEqual(t, 42, dst.ID)
+	zhtest.AssertEqual(t, 7, dst.PostID)
+	zhtest.AssertEqual(t, "hello", dst.Slug)
+}
+
+func TestBinder_Path_DefaultsAndPointers(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/users/9", nil)
+	req.SetPathValue("page_size", "9")
+	req.SetPathValue("name", "alex")
+
+	var dst struct {
+		PageSize int // snake_case default: "page_size"
+		Name     *string
+		Other    *string `path:"other"` // missing -> nil
+	}
+	if err := BindPath(req, &dst); err != nil {
+		t.Fatalf("BindPath() error = %v", err)
+	}
+
+	zhtest.AssertEqual(t, 9, dst.PageSize)
+	zhtest.AssertNotNil(t, dst.Name)
+	zhtest.AssertEqual(t, "alex", *dst.Name)
+	zhtest.AssertNil(t, dst.Other)
+}
+
+func TestBinder_Path_EmbeddedStruct(t *testing.T) {
+	type embedded struct {
+		OrgID int `path:"org_id"`
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.SetPathValue("id", "3")
+	req.SetPathValue("org_id", "8")
+
+	var dst struct {
+		ID int `path:"id"`
+		embedded
+	}
+	if err := BindPath(req, &dst); err != nil {
+		t.Fatalf("BindPath() error = %v", err)
+	}
+
+	zhtest.AssertEqual(t, 3, dst.ID)
+	zhtest.AssertEqual(t, 8, dst.OrgID)
+}
+
+func TestBinder_Path_Errors(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.SetPathValue("id", "not-an-int")
+
+	var dst struct {
+		ID int `path:"id"`
+	}
+	if err := BindPath(req, &dst); err == nil {
+		t.Fatal("expected error for invalid integer")
+	}
+
+	if err := BindPath(req, nil); err == nil {
+		t.Fatal("expected error for nil destination")
+	}
+
+	var notStruct int
+	if err := BindPath(req, &notStruct); err == nil {
+		t.Fatal("expected error for non-struct destination")
+	}
+
+	if err := BindPath(req, dst); err == nil {
+		t.Fatal("expected error for non-pointer destination")
+	}
+}
+
+func TestBinder_PathImplementsPathBinder(t *testing.T) {
+	if _, ok := Bind.(PathBinder); !ok {
+		t.Fatal("default binder does not implement PathBinder")
+	}
+}

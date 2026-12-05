@@ -1,6 +1,7 @@
 package zerohttp
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 )
@@ -37,7 +38,7 @@ func (r *defaultRouter) Routes() []Route {
 			routes = append(routes, Route{
 				Method:     method,
 				Pattern:    pattern,
-				Middleware: r.routeMiddleware[pattern][method],
+				Middleware: len(r.routeChain[pattern][method]),
 			})
 		}
 	}
@@ -89,6 +90,36 @@ func (r *defaultRouter) RoutePattern(method, path string) (string, bool) {
 	}
 
 	return best, best != ""
+}
+
+// RouteHandler returns the handler registered for the given method and
+// registered path pattern. The handler is the one passed at registration,
+// before any middleware is applied. Static file routes registered by Files,
+// FilesDir, Static, and StaticDir are included.
+//
+// It returns false when no route is registered for the method and pattern.
+func (r *defaultRouter) RouteHandler(method, pattern string) (http.Handler, bool) {
+	r.routesMu.RLock()
+	defer r.routesMu.RUnlock()
+
+	methods, ok := r.routeHandlers[pattern]
+	if !ok {
+		return nil, false
+	}
+	h, ok := methods[method]
+	return h, ok
+}
+
+// RouteMiddleware returns the middleware chain applied to the given method
+// and registered path pattern. The chain includes the router's global
+// middleware at registration time, followed by any route-specific middleware.
+//
+// It returns nil when no route is registered for the method and pattern.
+func (r *defaultRouter) RouteMiddleware(method, pattern string) []MiddlewareFunc {
+	r.routesMu.RLock()
+	defer r.routesMu.RUnlock()
+
+	return slices.Clone(r.routeChain[pattern][method])
 }
 
 // patternSpecificity scores a pattern by how specific it is. Literal segments

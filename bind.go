@@ -129,6 +129,79 @@ func (b *defaultBinder) Query(r *http.Request, dst any) error {
 	return bindValues(r.URL.Query(), dst, "query", false)
 }
 
+// PathBinder is an optional interface for binders that can bind path
+// parameters. It is separate from [Binder] so existing custom binders keep
+// working without changes.
+type PathBinder interface {
+	// Path binds path parameters from the request to the destination struct
+	// using `path` tags.
+	Path(r *http.Request, dst any) error
+}
+
+// Ensure defaultBinder implements PathBinder
+var _ PathBinder = (*defaultBinder)(nil)
+
+// BindPath binds path parameters from the request's matched route pattern to
+// the destination struct using `path` struct tags:
+//
+//	var params struct {
+//	    ID int `path:"id"`
+//	}
+//	if err := zh.BindPath(r, &params); err != nil {
+//	    return err
+//	}
+//
+// Fields without a `path` tag are matched using the snake_case conversion of
+// the field name. If [Bind] implements [PathBinder], its Path method is used.
+func BindPath(r *http.Request, dst any) error {
+	if pb, ok := Bind.(PathBinder); ok {
+		return pb.Path(r, dst)
+	}
+	return bindPath(r, dst)
+}
+
+// Path binds path parameters from the request to a destination struct.
+// Uses `path` struct tags for field mapping.
+func (b *defaultBinder) Path(r *http.Request, dst any) error {
+	return bindPath(r, dst)
+}
+
+func bindPath(r *http.Request, dst any) error {
+	v := reflect.ValueOf(dst)
+	if v.Kind() != reflect.Pointer || v.IsNil() {
+		return fmt.Errorf("destination must be a non-nil pointer")
+	}
+
+	v = v.Elem()
+	if v.Kind() != reflect.Struct {
+		return fmt.Errorf("destination must be a pointer to a struct")
+	}
+
+	t := v.Type()
+	info, err := bind.TypeRegistry.GetTypeInfo(t)
+	if err != nil {
+		return err
+	}
+
+	for _, bf := range info.GetBindableFields("path", false) {
+		value := r.PathValue(bf.Tag)
+		if value == "" {
+			continue
+		}
+
+		field := v.FieldByIndex(bf.Path.ToSlice())
+		if !field.IsValid() {
+			continue
+		}
+
+		if err := setFieldValue(field, []string{value}); err != nil {
+			return fmt.Errorf("field %s: %w", bf.Name, err)
+		}
+	}
+
+	return nil
+}
+
 // bindValues binds url.Values to a struct using the specified tag name.
 // The tagName parameter specifies which struct tag to use (e.g., "form", "query").
 // Uses the type registry to cache reflection information for improved performance.

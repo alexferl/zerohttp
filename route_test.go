@@ -3,6 +3,8 @@ package zerohttp
 import (
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/alexferl/zerohttp/config"
@@ -11,6 +13,16 @@ import (
 )
 
 func noopMiddleware(next http.Handler) http.Handler { return next }
+
+// tagMiddleware adds its name to the X-Trace header before calling next.
+func tagMiddleware(name string) MiddlewareFunc {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Add("X-Trace", name)
+			next.ServeHTTP(w, r)
+		})
+	}
+}
 
 func TestRouter_Routes(t *testing.T) {
 	router := NewRouter(noopMiddleware)
@@ -129,6 +141,61 @@ func TestRouter_Routes_Static(t *testing.T) {
 	pattern, ok = router.RoutePattern(http.MethodGet, "/index.html")
 	zhtest.AssertTrue(t, ok)
 	zhtest.AssertEqual(t, "/{path...}", pattern)
+
+	h, ok := router.RouteHandler(http.MethodGet, "/static/{path...}")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertTrue(t, h != nil)
+
+	h, ok = router.RouteHandler(http.MethodGet, "/")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertTrue(t, h != nil)
+
+	h, ok = router.RouteHandler(http.MethodGet, "/{path...}")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertTrue(t, h != nil)
+}
+
+func TestRouter_RouteHandler(t *testing.T) {
+	router := NewRouter()
+	h := testHandler("user")
+	router.GET("/users/{id}", h)
+
+	got, ok := router.RouteHandler(http.MethodGet, "/users/{id}")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, reflect.ValueOf(h).Pointer(), reflect.ValueOf(got).Pointer())
+
+	_, ok = router.RouteHandler(http.MethodGet, "/missing")
+	zhtest.AssertFalse(t, ok)
+
+	_, ok = router.RouteHandler(http.MethodPost, "/users/{id}")
+	zhtest.AssertFalse(t, ok)
+}
+
+func TestRouter_RouteMiddleware(t *testing.T) {
+	router := NewRouter(tagMiddleware("global"))
+	router.GET("/users/{id}", testHandler("user"), tagMiddleware("route"))
+
+	chain := router.RouteMiddleware(http.MethodGet, "/users/{id}")
+	zhtest.AssertEqual(t, 2, len(chain))
+
+	// Apply the chain the same way the router does: reverse, then wrap.
+	var h http.Handler = testHandler("handler")
+	for _, m := range slices.Backward(chain) {
+		h = m(h)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/users/42", nil))
+	zhtest.AssertEqual(t, []string{"global", "route"}, w.Header().Values("X-Trace"))
+
+	router.Group(func(g Router) {
+		g.Use(tagMiddleware("group"))
+		g.GET("/admin", testHandler("admin"))
+	})
+
+	groupChain := router.RouteMiddleware(http.MethodGet, "/admin")
+	zhtest.AssertEqual(t, 2, len(groupChain))
+
+	zhtest.AssertEqual(t, 0, len(router.RouteMiddleware(http.MethodGet, "/missing")))
 }
 
 func TestServer_MetricsUsesRoutePattern(t *testing.T) {

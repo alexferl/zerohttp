@@ -61,6 +61,12 @@
 //
 //	pattern, ok := app.RoutePattern(r.Method, r.URL.Path)
 //
+// The registered handler and the middleware chain applied to a route are
+// also available:
+//
+//	handler, ok := app.RouteHandler(http.MethodGet, "/users/{id}")
+//	chain := app.RouteMiddleware(http.MethodGet, "/users/{id}")
+//
 // The metrics middleware uses RoutePattern automatically when it runs on a
 // zerohttp server, so "/users/42" is recorded as "/users/{id}".
 //
@@ -190,6 +196,15 @@
 //
 //	// With default value
 //	category := zh.ParamOrDefault(r, "category", "all")
+//
+//	// Bind path parameters to a struct
+//	var params struct {
+//	    ID     int    `path:"id"`
+//	    Action string `path:"action"`
+//	}
+//	if err := zh.BindPath(r, &params); err != nil {
+//	    return err
+//	}
 //
 // # Individual Parameter Extraction
 //

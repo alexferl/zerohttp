@@ -81,6 +81,7 @@ type typeInfo struct {
 	formBindableFields  []bindableField // tag="form", allowFiles=false
 	formWithFilesFields []bindableField // tag="form", allowFiles=true
 	queryBindableFields []bindableField // tag="query", allowFiles=false
+	pathBindableFields  []bindableField // tag="path", allowFiles=false
 	FileBindableFields  []fileBindableField
 }
 
@@ -151,6 +152,10 @@ func (tr *typeRegistry) analyzeType(t reflect.Type) (*typeInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	info.pathBindableFields, err = info.computeBindableFields("path", false)
+	if err != nil {
+		return nil, err
+	}
 
 	fileFields, err := info.computeFileBindableFields()
 	if err != nil {
@@ -172,6 +177,8 @@ func (ti *typeInfo) GetBindableFields(tagName string, allowFiles bool) []bindabl
 		return ti.formBindableFields
 	case "query":
 		return ti.queryBindableFields
+	case "path":
+		return ti.pathBindableFields
 	default:
 		// Fallback for unknown tags - compute on the fly (shouldn't happen in practice)
 		// Return empty list on error rather than silently using partial results

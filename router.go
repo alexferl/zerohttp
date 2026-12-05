@@ -339,6 +339,20 @@ type Router interface {
 	// false when no route is registered for the method and path.
 	RoutePattern(method, path string) (string, bool)
 
+	// RouteHandler returns the handler registered for the given method and
+	// registered path pattern, e.g. "/users/{id}". Static file routes
+	// registered by Files, FilesDir, Static, and StaticDir are included.
+	//
+	// The handler is the one passed at registration, before any middleware
+	// is applied.
+	RouteHandler(method, pattern string) (http.Handler, bool)
+
+	// RouteMiddleware returns the middleware chain applied to the given method
+	// and registered path pattern. The chain includes the router's global
+	// middleware at registration time, followed by any route-specific
+	// middleware.
+	RouteMiddleware(method, pattern string) []MiddlewareFunc
+
 	// ServeHTTP implements the http.Handler interface, making the router compatible
 	// with Go's standard HTTP server and middleware ecosystem.
 	ServeHTTP(w http.ResponseWriter, req *http.Request)
@@ -395,9 +409,13 @@ type defaultRouter struct {
 	// This is used to distinguish between 404 Not Found and 405 Method Not Allowed
 	registeredRoutes map[string]map[string]bool // path -> method -> bool
 
-	// routeMiddleware tracks the number of middleware applied to each route
-	// (global chain plus route-specific middleware) at registration time.
-	routeMiddleware map[string]map[string]int // path -> method -> count
+	// routeHandlers stores the handler registered for each route, keyed by
+	// path pattern and method.
+	routeHandlers map[string]map[string]http.Handler // path -> method -> handler
+
+	// routeChain stores the middleware chain applied to each route (global
+	// chain plus route-specific middleware) at registration time.
+	routeChain map[string]map[string][]MiddlewareFunc // path -> method -> chain
 
 	// logger is the structured logger used by the server and its middleware
 	// for recording HTTP requests, errors, and server lifecycle events.
@@ -433,7 +451,8 @@ func NewRouter(mw ...MiddlewareFunc) Router {
 		methodNotAllowedHandler: defaultMethodNotAllowedHandler,
 		routesMu:                &sync.RWMutex{},
 		registeredRoutes:        make(map[string]map[string]bool),
-		routeMiddleware:         make(map[string]map[string]int),
+		routeHandlers:           make(map[string]map[string]http.Handler),
+		routeChain:              make(map[string]map[string][]MiddlewareFunc),
 		logger:                  logger,
 		config:                  cfg,
 	}
@@ -475,7 +494,8 @@ func (r *defaultRouter) Group(fn func(Router)) {
 		methodNotAllowedHandler: methodNotAllowedHandler,
 		routesMu:                r.routesMu,         // Share mutex with parent
 		registeredRoutes:        r.registeredRoutes, // Share map with parent
-		routeMiddleware:         r.routeMiddleware,  // Share map with parent
+		routeHandlers:           r.routeHandlers,    // Share map with parent
+		routeChain:              r.routeChain,       // Share map with parent
 		logger:                  r.logger,
 		config:                  r.config,
 	}
@@ -574,7 +594,7 @@ func (r *defaultRouter) Files(prefix string, embedFS embed.FS, dir string) {
 	if !strings.HasSuffix(prefix, "/") {
 		prefix += "/"
 	}
-	r.trackRoute(http.MethodGet, prefix+"{path...}", len(r.chain))
+	r.trackRoute(http.MethodGet, prefix+"{path...}", slices.Clone(r.chain), handler)
 	r.mux.Handle("GET "+prefix, r.wrap(handler, nil))
 }
 
@@ -585,13 +605,13 @@ func (r *defaultRouter) FilesDir(prefix, dir string) {
 	if !strings.HasSuffix(prefix, "/") {
 		prefix += "/"
 	}
-	r.trackRoute(http.MethodGet, prefix+"{path...}", len(r.chain))
+	r.trackRoute(http.MethodGet, prefix+"{path...}", slices.Clone(r.chain), handler)
 	r.mux.Handle("GET "+prefix, r.wrap(handler, nil))
 }
 
 // checkAndMarkRoot atomically verifies that GET / is not yet claimed
 // and claims it for Static/StaticDir. Panics with the caller's name on conflict.
-func (r *defaultRouter) checkAndMarkRoot(caller string) {
+func (r *defaultRouter) checkAndMarkRoot(caller string, h http.Handler) {
 	r.routesMu.Lock()
 	defer r.routesMu.Unlock()
 
@@ -602,10 +622,14 @@ func (r *defaultRouter) checkAndMarkRoot(caller string) {
 		r.registeredRoutes["/"] = make(map[string]bool)
 	}
 	r.registeredRoutes["/"][http.MethodGet] = true
-	if r.routeMiddleware["/"] == nil {
-		r.routeMiddleware["/"] = make(map[string]int)
+	if r.routeChain["/"] == nil {
+		r.routeChain["/"] = make(map[string][]MiddlewareFunc)
 	}
-	r.routeMiddleware["/"][http.MethodGet] = len(r.chain)
+	r.routeChain["/"][http.MethodGet] = slices.Clone(r.chain)
+	if r.routeHandlers["/"] == nil {
+		r.routeHandlers["/"] = make(map[string]http.Handler)
+	}
+	r.routeHandlers["/"][http.MethodGet] = h
 }
 
 // Static serves a static web application from embedded FS with fallback to index.html.
@@ -616,11 +640,11 @@ func (r *defaultRouter) Static(embedFS embed.FS, distDir string, fallback bool, 
 		panic(fmt.Errorf("failed to create sub-filesystem: %w", err))
 	}
 
-	r.checkAndMarkRoot("Static()")
-
 	handler := r.createStaticHandler(subFS, fallback, apiPrefix)
 
-	r.trackRoute(http.MethodGet, "/{path...}", len(r.chain))
+	r.checkAndMarkRoot("Static()", handler)
+
+	r.trackRoute(http.MethodGet, "/{path...}", slices.Clone(r.chain), handler)
 	r.mux.Handle("GET /{$}", r.wrap(handler, nil))
 	r.mux.Handle("GET /{path...}", r.wrap(handler, nil))
 }
@@ -631,11 +655,11 @@ func (r *defaultRouter) StaticDir(dir string, fallback bool, apiPrefix ...string
 	// Unlike fs.Sub in Static(), validation is deferred to Open calls.
 	filesystem := os.DirFS(dir)
 
-	r.checkAndMarkRoot("StaticDir()")
-
 	handler := r.createStaticHandler(filesystem, fallback, apiPrefix)
 
-	r.trackRoute(http.MethodGet, "/{path...}", len(r.chain))
+	r.checkAndMarkRoot("StaticDir()", handler)
+
+	r.trackRoute(http.MethodGet, "/{path...}", slices.Clone(r.chain), handler)
 	r.mux.Handle("GET /{$}", r.wrap(handler, nil))
 	r.mux.Handle("GET /{path...}", r.wrap(handler, nil))
 }
@@ -802,6 +826,10 @@ func (r *defaultRouter) wrap(fn http.Handler, mw []MiddlewareFunc) (out http.Han
 // handle is the internal method that registers a handler for a specific HTTP method and path.
 // It tracks registered routes for proper 404/405 handling and registers the handler with ServeMux.
 func (r *defaultRouter) handle(method, path string, fn http.Handler, mw []MiddlewareFunc) {
+	// Capture the effective middleware chain now so introspection reflects
+	// the chain that was applied to this route at registration time.
+	chain := append(slices.Clone(r.chain), mw...)
+
 	// Track the route and method for 404/405 determination
 	r.routesMu.Lock()
 	if r.registeredRoutes[path] == nil {
@@ -813,10 +841,14 @@ func (r *defaultRouter) handle(method, path string, fn http.Handler, mw []Middle
 		panic(fmt.Sprintf("zerohttp: route %s %s already registered", method, path))
 	}
 	r.registeredRoutes[path][method] = true
-	if r.routeMiddleware[path] == nil {
-		r.routeMiddleware[path] = make(map[string]int)
+	if r.routeHandlers[path] == nil {
+		r.routeHandlers[path] = make(map[string]http.Handler)
 	}
-	r.routeMiddleware[path][method] = len(r.chain) + len(mw)
+	r.routeHandlers[path][method] = fn
+	if r.routeChain[path] == nil {
+		r.routeChain[path] = make(map[string][]MiddlewareFunc)
+	}
+	r.routeChain[path][method] = chain
 	r.routesMu.Unlock()
 
 	// Special handling for root path to prevent catch-all behavior
@@ -828,10 +860,10 @@ func (r *defaultRouter) handle(method, path string, fn http.Handler, mw []Middle
 	}
 }
 
-// trackRoute records a route and its middleware count for introspection and
-// 404/405 determination. Static file handlers use it because they register
-// directly with the ServeMux instead of going through handle.
-func (r *defaultRouter) trackRoute(method, pattern string, middleware int) {
+// trackRoute records a route, its middleware chain, and its handler for
+// introspection and 404/405 determination. Static file handlers use it because
+// they register directly with the ServeMux instead of going through handle.
+func (r *defaultRouter) trackRoute(method, pattern string, chain []MiddlewareFunc, h http.Handler) {
 	r.routesMu.Lock()
 	defer r.routesMu.Unlock()
 
@@ -840,10 +872,17 @@ func (r *defaultRouter) trackRoute(method, pattern string, middleware int) {
 	}
 	r.registeredRoutes[pattern][method] = true
 
-	if r.routeMiddleware[pattern] == nil {
-		r.routeMiddleware[pattern] = make(map[string]int)
+	if r.routeChain[pattern] == nil {
+		r.routeChain[pattern] = make(map[string][]MiddlewareFunc)
 	}
-	r.routeMiddleware[pattern][method] = middleware
+	r.routeChain[pattern][method] = chain
+
+	if h != nil {
+		if r.routeHandlers[pattern] == nil {
+			r.routeHandlers[pattern] = make(map[string]http.Handler)
+		}
+		r.routeHandlers[pattern][method] = h
+	}
 }
 
 // shouldLogRequest returns true if request logging should be enabled.
