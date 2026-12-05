@@ -82,15 +82,23 @@ certificate starts returning 403 without restarting the server.
 The CRL signature is not verified by the middleware, so only point it at CRLs
 you trust and protect the file with filesystem permissions.
 
+## Server Certificate Reload
+
+`ReloadCertificates: new(true)` makes the server check `server.pem` and
+`server.key` on each TLS handshake. Replace both files atomically (write to a
+temporary file and rename) and new connections use the new certificate without
+a restart. A failed reload keeps serving the previous certificate.
+
 ## How It Works
 
 ```go
 app := zh.New(zh.Config{
     TLS: zh.TLSConfig{
-        CertFile:   "certs/server.pem",
-        KeyFile:    "certs/server.key",
-        ClientAuth: tls.RequireAndVerifyClientCert,
-        ClientCAs:  clientCAs,
+        CertFile:           "certs/server.pem",
+        KeyFile:            "certs/server.key",
+        ClientAuth:         tls.RequireAndVerifyClientCert,
+        ClientCAs:          clientCAs,
+        ReloadCertificates: new(true),
     },
 })
 

@@ -45,6 +45,16 @@
 //
 // Combine it with the middleware/mtls package to enforce the certificate,
 // check a CRL, and expose the client identity to handlers.
+//
+// Certificates can be reloaded when their files change, without a restart:
+//
+//	app := zerohttp.New(zerohttp.Config{
+//	    TLS: zerohttp.TLSConfig{
+//	        CertFile:           "server.crt",
+//	        KeyFile:            "server.key",
+//	        ReloadCertificates: new(true),
+//	    },
+//	})
 
 package zerohttp
 
@@ -216,6 +226,15 @@ type TLSConfig struct {
 	// servers that expose a TLS config.
 	// Default: nil
 	ClientCAs *x509.CertPool
+
+	// ReloadCertificates reloads CertFile and KeyFile when they change on
+	// disk, without restarting the server. The certificate is checked on each
+	// TLS handshake. Reload errors keep serving the previous certificate.
+	// Only file-based certificates are reloaded; AutoTLS manages its own
+	// rotation, and HTTP/3 and WebTransport servers keep loading certificates
+	// at startup.
+	// Default: false
+	ReloadCertificates *bool
 }
 
 type LifecycleConfig struct {
