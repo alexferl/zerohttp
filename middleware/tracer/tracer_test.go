@@ -312,3 +312,63 @@ func TestTrace_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 		})
 	})
 }
+
+func TestTrace_PropagatesTraceContext(t *testing.T) {
+	mock := &mockTracer{}
+	mw := New(mock)
+
+	const (
+		traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
+		spanID  = "00f067aa0ba902b7"
+	)
+
+	var (
+		got trace.TraceContext
+		ok  bool
+	)
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, ok = trace.TraceContextFromContext(r.Context())
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header.Set(httpx.HeaderTraceparent, "00-"+traceID+"-"+spanID+"-01")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	if !ok {
+		t.Fatal("trace context missing from request context")
+	}
+	if got.TraceID != traceID || got.SpanID != spanID || !got.Sampled() {
+		t.Fatalf("trace context = %+v", got)
+	}
+
+	attrs := make(map[string]any)
+	for _, attr := range mock.spans[0].attributes {
+		attrs[attr.Key] = attr.Value
+	}
+	if attrs["trace.id"] != traceID {
+		t.Fatalf("trace.id = %v", attrs["trace.id"])
+	}
+	if attrs["span.parent_id"] != spanID {
+		t.Fatalf("span.parent_id = %v", attrs["span.parent_id"])
+	}
+	if attrs["trace.sampled"] != true {
+		t.Fatalf("trace.sampled = %v", attrs["trace.sampled"])
+	}
+}
+
+func TestTrace_NoTraceContext(t *testing.T) {
+	mock := &mockTracer{}
+	mw := New(mock)
+
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := trace.TraceContextFromContext(r.Context()); ok {
+			t.Error("unexpected trace context")
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/test", nil))
+}

@@ -157,6 +157,8 @@ const (
 	HeaderXRateLimitWindow    = "X-RateLimit-Window"
 	HeaderXRealIP             = "X-Real-IP"
 	HeaderXRequestId          = "X-Request-Id"
+	HeaderTraceparent         = "Traceparent"
+	HeaderTracestate          = "Tracestate"
 	HeaderXRequestedWith      = "X-Requested-With"
 	HeaderXTimestamp          = "X-Timestamp"
 	HeaderXTotal              = "X-Total"

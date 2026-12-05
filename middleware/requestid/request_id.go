@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/alexferl/zerohttp/config"
 	zconfig "github.com/alexferl/zerohttp/internal/config"
+	"github.com/alexferl/zerohttp/trace"
 )
 
 // New creates a request ID middleware with the provided configuration
@@ -18,8 +20,16 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			requestID := r.Header.Get(c.Header)
 
+			if requestID == "" && config.BoolOrDefault(c.UseTraceID, true) {
+				if tc, ok := trace.Extract(r.Header); ok {
+					requestID = tc.TraceID
+				}
+			}
+
 			if requestID == "" {
 				requestID = c.Generator()
+			}
+			if r.Header.Get(c.Header) == "" {
 				r.Header.Set(c.Header, requestID)
 			}
 
