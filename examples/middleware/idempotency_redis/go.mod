@@ -1,6 +1,6 @@
 module github.com/alexferl/zerohttp/examples/idempotency_redis
 
-go 1.26.0
+go 1.27.0
 
 require (
 	github.com/alexferl/zerohttp v0.68.0
