@@ -13,6 +13,24 @@
 //	})
 //	app.Use(tracer.New(myTracer))
 //
+// # W3C Trace Context
+//
+// Parse incoming traceparent and tracestate headers, and inject them into
+// outgoing requests:
+//
+//	tc, ok := trace.Extract(r.Header)
+//	if ok {
+//	    outReq = outReq.WithContext(trace.ContextWithTraceContext(outReq.Context(), tc))
+//	    trace.Inject(outReq.Header, tc)
+//	}
+//
+// The tracer middleware extracts the trace context into the request context
+// and records the trace ID, parent span ID, and sampling flag on the span:
+//
+//	tc, ok := trace.TraceContextFromContext(r.Context())
+//
+// Use [NewTraceContext] to create a context for a new root trace.
+//
 // # Accessing Spans in Handlers
 //
 // Once tracing is enabled, access the current span from request context:

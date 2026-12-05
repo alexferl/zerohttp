@@ -190,3 +190,54 @@ func (h *testHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.requestID = Get(r.Context())
 	w.WriteHeader(http.StatusOK)
 }
+
+const testTraceID = "4bf92f3577b34da6a3ce929d0e0e4736"
+
+func TestRequestID_TraceContext(t *testing.T) {
+	handler := &testHandler{}
+	req := zhtest.NewRequest(http.MethodGet, "/").
+		WithHeader(httpx.HeaderTraceparent, "00-"+testTraceID+"-00f067aa0ba902b7-01").
+		Build()
+	w := zhtest.TestMiddlewareWithHandler(New(), handler, req)
+
+	zhtest.AssertEqual(t, testTraceID, handler.requestID)
+	zhtest.AssertEqual(t, testTraceID, handler.request.Header.Get(httpx.HeaderXRequestId))
+	zhtest.AssertEqual(t, testTraceID, w.Header().Get(httpx.HeaderXRequestId))
+}
+
+func TestRequestID_TraceContextDisabled(t *testing.T) {
+	handler := &testHandler{}
+	req := zhtest.NewRequest(http.MethodGet, "/").
+		WithHeader(httpx.HeaderTraceparent, "00-"+testTraceID+"-00f067aa0ba902b7-01").
+		Build()
+	w := zhtest.TestMiddlewareWithHandler(New(Config{
+		UseTraceID: new(false),
+		Generator:  func() string { return "generated-id" },
+	}), handler, req)
+
+	zhtest.AssertEqual(t, "generated-id", handler.requestID)
+	zhtest.AssertEqual(t, "generated-id", w.Header().Get(httpx.HeaderXRequestId))
+}
+
+func TestRequestID_HeaderWinsOverTraceContext(t *testing.T) {
+	handler := &testHandler{}
+	existingID := "existing-id"
+	req := zhtest.NewRequest(http.MethodGet, "/").
+		WithHeader(httpx.HeaderXRequestId, existingID).
+		WithHeader(httpx.HeaderTraceparent, "00-"+testTraceID+"-00f067aa0ba902b7-01").
+		Build()
+	zhtest.TestMiddlewareWithHandler(New(), handler, req)
+
+	zhtest.AssertEqual(t, existingID, handler.requestID)
+}
+
+func TestGenerateRequestID_ValidTraceID(t *testing.T) {
+	id := GenerateRequestID()
+	zhtest.AssertEqual(t, 32, len(id))
+
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			t.Fatalf("invalid hex character %q in %q", c, id)
+		}
+	}
+}

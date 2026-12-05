@@ -7,20 +7,25 @@
 //
 //	import "github.com/alexferl/zerohttp/middleware/requestid"
 //
-//	// Use defaults (generates UUID)
+//	// Use defaults
 //	app.Use(requestid.New())
 //
 //	// Custom configuration
 //	app.Use(requestid.New(requestid.Config{
-//	    HeaderName:     "X-Request-ID",
-//	    Generator:      func() string { return myCustomID() },
-//	    AllowFromHeader: true, // Accept client-provided IDs
+//	    Header:    "X-Request-ID",
+//	    Generator: func() string { return myCustomID() },
 //	}))
+//
+// # W3C Trace Context
+//
+// When the request carries a valid W3C traceparent header and no request ID
+// header, the trace ID is used as the request ID so logs correlate with the
+// trace. Disable this with UseTraceID: new(false).
 //
 // # Accessing the Request ID
 //
 // Retrieve the ID in handlers:
 //
-//	id := requestid.Get(r)
+//	id := requestid.Get(r.Context())
 //	log.Printf("Request ID: %s", id)
 package requestid

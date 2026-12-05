@@ -1,8 +1,8 @@
 package requestid
 
 import (
-	"crypto/rand"
 	"encoding/hex"
+	"uuid"
 )
 
 // contextKey is the context key type for request ID.
@@ -25,6 +25,12 @@ type Config struct {
 	// ContextKey is the key to store the request ID in context.
 	// Default: package-provided ContextKey
 	ContextKey any
+
+	// UseTraceID uses the trace ID from a valid W3C traceparent header as the
+	// request ID when no request ID header is present.
+	// Use a pointer to distinguish between "not set" and "explicitly false".
+	// Default: true
+	UseTraceID *bool
 }
 
 // DefaultConfig contains the default configuration for request ID generation.
@@ -32,12 +38,13 @@ var DefaultConfig = Config{
 	Header:     "X-Request-Id",
 	Generator:  GenerateRequestID,
 	ContextKey: ContextKey,
+	UseTraceID: new(true),
 }
 
-// GenerateRequestID creates a unique request ID using crypto/rand.
-// Returns a 32-character hex string with 128 bits of entropy.
+// GenerateRequestID creates a unique request ID using a version 4 UUID.
+// Returns a 32-character hex string with 122 bits of entropy, which is also a
+// valid W3C trace ID.
 func GenerateRequestID() string {
-	bytes := make([]byte, 16)
-	_, _ = rand.Read(bytes)
-	return hex.EncodeToString(bytes)
+	id := uuid.NewV4()
+	return hex.EncodeToString(id[:])
 }

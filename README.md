@@ -34,7 +34,7 @@ A lightweight, secure-by-default HTTP framework for Go. Built on `net/http` with
 go get github.com/alexferl/zerohttp
 ```
 
-Requires Go 1.26 or later.
+Requires Go 1.27 or later.
 
 ## Quick Start
 

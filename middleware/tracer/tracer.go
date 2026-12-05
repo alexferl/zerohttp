@@ -33,7 +33,14 @@ func New(tracer trace.Tracer, cfg ...Config) func(http.Handler) http.Handler {
 			}
 
 			spanName := wrapper.GetSpanName(r)
-			ctx, span := tracer.Start(r.Context(), spanName,
+
+			ctx := r.Context()
+			tc, hasTraceContext := trace.Extract(r.Header)
+			if hasTraceContext {
+				ctx = trace.ContextWithTraceContext(ctx, tc)
+			}
+
+			ctx, span := tracer.Start(ctx, spanName,
 				trace.WithAttributes(
 					trace.String("http.method", r.Method),
 					trace.String("http.target", r.URL.Path),
@@ -42,6 +49,19 @@ func New(tracer trace.Tracer, cfg ...Config) func(http.Handler) http.Handler {
 				),
 			)
 			defer span.End()
+
+			if hasTraceContext {
+				// Keep the trace context available even if the tracer replaced
+				// the context it was given.
+				if _, ok := trace.TraceContextFromContext(ctx); !ok {
+					ctx = trace.ContextWithTraceContext(ctx, tc)
+				}
+				span.SetAttributes(
+					trace.String("trace.id", tc.TraceID),
+					trace.String("span.parent_id", tc.SpanID),
+					trace.Bool("trace.sampled", tc.Sampled()),
+				)
+			}
 
 			if r.ContentLength > 0 {
 				span.SetAttributes(trace.Int64("http.request_content_length", r.ContentLength))
