@@ -83,4 +83,5 @@ func (s *Server) SetHTTP3Server(server http3.Server) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.http3Server = server
+	s.altSvcHeader = buildAltSvcHeader(server, s.altSvc, s.tlsOptions.Addr)
 }

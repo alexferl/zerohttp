@@ -505,6 +505,11 @@
 //	app.SetHTTP3Server(h3Server)
 //	app.StartTLS("cert.pem", "key.pem") // HTTP/3 starts automatically
 //
+// HTTPS responses advertise the HTTP/3 server automatically with an Alt-Svc
+// header. The port is derived from TLS.Addr; set Extensions.HTTP3AltSvc.Port
+// when the HTTP/3 server listens on a different port, or disable it with
+// Extensions.HTTP3AltSvc.Enabled = new(false).
+//
 // # Server-Sent Events
 //
 // Real-time unidirectional streaming:

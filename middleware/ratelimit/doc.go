@@ -42,4 +42,24 @@
 //	app.Use(ratelimit.New(ratelimit.Config{
 //	    Store: myRedisRateLimitStore,
 //	}))
+//
+// # Headers
+//
+// Standard RateLimit-* headers are sent by default:
+//
+//	RateLimit-Limit: 100
+//	RateLimit-Remaining: 95
+//	RateLimit-Reset: 45
+//	RateLimit-Policy: "default";q=100;w=60
+//
+// Select a different style with HeaderStyle:
+//
+//	// Legacy X-RateLimit-* headers
+//	ratelimit.New(ratelimit.Config{HeaderStyle: ratelimit.HeaderStyleLegacy})
+//
+//	// Both header sets
+//	ratelimit.New(ratelimit.Config{HeaderStyle: ratelimit.HeaderStyleBoth})
+//
+// RateLimit-Reset is the number of seconds until the quota resets, while the
+// legacy X-RateLimit-Reset is a Unix timestamp.
 package ratelimit

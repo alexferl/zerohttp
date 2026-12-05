@@ -192,6 +192,14 @@ type Server struct {
 	// If nil, HTTP/3 server will not be started.
 	http3Server http3.Server
 
+	// altSvc holds the Alt-Svc configuration for HTTP/3.
+	altSvc HTTP3AltSvcConfig
+
+	// altSvcHeader is the Alt-Svc header value sent on HTTPS responses.
+	// It is empty when advertising is disabled or no HTTP/3 server is set.
+	// Guarded by mu.
+	altSvcHeader string
+
 	// sseProvider is an optional SSE provider for handling Server-Sent Events connections.
 	// Users can inject their own implementation or use the built-in stdlib provider.
 	// If nil, SSE is not available but users can still handle SSE manually in their handlers.
@@ -283,6 +291,8 @@ func New(cfg ...Config) *Server {
 			c.Extensions.AutocertRSALegacyFallback, false),
 		tlsOptions:         c.TLS,
 		http3Server:        c.Extensions.HTTP3Server,
+		altSvc:             c.Extensions.HTTP3AltSvc,
+		altSvcHeader:       buildAltSvcHeader(c.Extensions.HTTP3Server, c.Extensions.HTTP3AltSvc, c.TLS.Addr),
 		webTransportServer: c.Extensions.WebTransportServer,
 		webSocketUpgrader:  c.Extensions.WebSocketUpgrader,
 		sseProvider:        c.Extensions.SSEProvider,
@@ -1069,7 +1079,11 @@ func setupServerHandlers(s *Server, router Router) {
 	}
 
 	if s.tlsServer != nil {
-		s.tlsServer.Handler = router
+		var handler http.Handler = router
+		if config.BoolOrDefault(s.altSvc.Enabled, true) {
+			handler = s.withAltSvc(router)
+		}
+		s.tlsServer.Handler = handler
 		s.tlsServer.BaseContext = func(net.Listener) context.Context {
 			return s.baseCtx
 		}

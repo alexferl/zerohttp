@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"math"
 	"net"
 	"net/http"
 	"strconv"
@@ -28,6 +29,12 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 	if c.KeyExtractor == nil {
 		c.KeyExtractor = IPKeyExtractor()
+	}
+
+	switch c.HeaderStyle {
+	case HeaderStyleLegacy, HeaderStyleStandard, HeaderStyleBoth:
+	default:
+		c.HeaderStyle = HeaderStyleStandard
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "RateLimit")
@@ -60,10 +67,15 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			isSSE := r.Header.Get(httpx.HeaderAccept) == httpx.MIMETextEventStream
 
 			if config.BoolOrDefault(c.IncludeHeaders, true) && !isSSE {
-				w.Header().Set(httpx.HeaderXRateLimitLimit, strconv.Itoa(c.Rate))
-				w.Header().Set(httpx.HeaderXRateLimitRemaining, strconv.Itoa(remaining))
-				w.Header().Set(httpx.HeaderXRateLimitReset, strconv.FormatInt(resetTime.Unix(), 10))
-				w.Header().Set(httpx.HeaderXRateLimitWindow, c.Window.String())
+				switch c.HeaderStyle {
+				case HeaderStyleStandard:
+					setStandardHeaders(w, c, remaining, resetTime)
+				case HeaderStyleBoth:
+					setLegacyHeaders(w, c, remaining, resetTime)
+					setStandardHeaders(w, c, remaining, resetTime)
+				default:
+					setLegacyHeaders(w, c, remaining, resetTime)
+				}
 			}
 
 			reg.Gauge("ratelimit_remaining", "key").WithLabelValues(key).Set(float64(remaining))
@@ -186,4 +198,43 @@ func CompositeKeyExtractor(extractors ...KeyExtractor) KeyExtractor {
 		}
 		return ""
 	}
+}
+
+func setLegacyHeaders(w http.ResponseWriter, c Config, remaining int, resetTime time.Time) {
+	w.Header().Set(httpx.HeaderXRateLimitLimit, strconv.Itoa(c.Rate))
+	w.Header().Set(httpx.HeaderXRateLimitRemaining, strconv.Itoa(remaining))
+	w.Header().Set(httpx.HeaderXRateLimitReset, strconv.FormatInt(resetTime.Unix(), 10))
+	w.Header().Set(httpx.HeaderXRateLimitWindow, c.Window.String())
+}
+
+func setStandardHeaders(w http.ResponseWriter, c Config, remaining int, resetTime time.Time) {
+	w.Header().Set(httpx.HeaderRateLimitLimit, strconv.Itoa(c.Rate))
+	w.Header().Set(httpx.HeaderRateLimitRemaining, strconv.Itoa(remaining))
+	w.Header().Set(httpx.HeaderRateLimitReset, strconv.FormatInt(resetSeconds(resetTime), 10))
+	w.Header().Set(httpx.HeaderRateLimitPolicy, policyValue(c.PolicyName, c.Rate, c.Window))
+}
+
+func resetSeconds(resetTime time.Time) int64 {
+	seconds := int64(math.Ceil(time.Until(resetTime).Seconds()))
+	if seconds < 0 {
+		return 0
+	}
+	return seconds
+}
+
+func policyValue(name string, rate int, window time.Duration) string {
+	if name == "" {
+		name = "default"
+	}
+
+	seconds := int64(math.Ceil(window.Seconds()))
+	if seconds < 1 {
+		seconds = 1
+	}
+
+	return `"` + escapePolicyName(name) + `";q=` + strconv.Itoa(rate) + `;w=` + strconv.FormatInt(seconds, 10)
+}
+
+func escapePolicyName(name string) string {
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(name)
 }

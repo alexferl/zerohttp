@@ -6,7 +6,8 @@ This example demonstrates zerohttp's rate limiting middleware with various confi
 
 - Token bucket and sliding window algorithms
 - Per-client rate limiting with custom key extractors
-- Rate limit headers (X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset)
+- Standard RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, and RateLimit-Policy headers
+- Optional legacy X-RateLimit-* headers
 - Path exclusions for health checks
 - Configurable in-memory store
 
@@ -26,6 +27,7 @@ The server starts on `http://localhost:8080`.
 | `GET /api/strict`      | 10 req/second      | Strict sliding window limiter   |
 | `GET /api/user`        | 5 req/min per user | Per-user rate limiting          |
 | `GET /api/high-volume` | 1000 req/min       | High-volume endpoint            |
+| `GET /api/legacy`      | 5 req/min          | Legacy X-RateLimit-* headers    |
 | `GET /health`          | Excluded           | Health check (no rate limit)    |
 
 ## Test Commands
@@ -59,10 +61,30 @@ curl -i http://localhost:8080/api/default
 
 Response includes:
 ```
-X-RateLimit-Limit: 100
-X-RateLimit-Remaining: 95
-X-RateLimit-Reset: 1704067200
+RateLimit-Limit: 100
+RateLimit-Remaining: 95
+RateLimit-Reset: 45
+RateLimit-Policy: "default";q=100;w=60
 ```
+
+`RateLimit-Reset` is the number of seconds until the quota resets. The strict
+endpoint uses `HeaderStyleBoth` and includes both header sets.
+
+### Legacy headers
+```bash
+curl -i http://localhost:8080/api/legacy
+```
+
+Response includes:
+```
+X-RateLimit-Limit: 5
+X-RateLimit-Remaining: 4
+X-RateLimit-Reset: 1704067200
+X-RateLimit-Window: 1m0s
+```
+
+Legacy `X-RateLimit-Reset` is a Unix timestamp, while standard
+`RateLimit-Reset` is a delta in seconds.
 
 ### Health check (excluded from rate limiting)
 ```bash
