@@ -57,6 +57,7 @@ Demonstrations of built-in and custom middleware.
 - [**`csrf/`**](middleware/csrf/) - CSRF protection
 - [**`custom/`**](middleware/custom/) - Writing custom middleware
 - [**`deprecation/`**](middleware/deprecation/) - Deprecation and Sunset headers
+- [**`digest/`**](middleware/digest/) - Content-Digest and Repr-Digest headers
 - [**`etag/`**](middleware/etag/) - ETag generation
 - [**`hmacauth/`**](middleware/hmacauth/) - HMAC request signing
 - [**`hostvalidation/`**](middleware/host/) - Host header validation
