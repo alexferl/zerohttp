@@ -56,6 +56,7 @@ Demonstrations of built-in and custom middleware.
 - [**`cors/`**](middleware/cors/) - CORS handling
 - [**`csrf/`**](middleware/csrf/) - CSRF protection
 - [**`custom/`**](middleware/custom/) - Writing custom middleware
+- [**`deprecation/`**](middleware/deprecation/) - Deprecation and Sunset headers
 - [**`etag/`**](middleware/etag/) - ETag generation
 - [**`hmacauth/`**](middleware/hmacauth/) - HMAC request signing
 - [**`hostvalidation/`**](middleware/host/) - Host header validation
@@ -67,6 +68,7 @@ Demonstrations of built-in and custom middleware.
 - [**`jwtauth_refresh/`**](middleware/jwtauth_refresh/) - JWT refresh token flow
 - [**`mediatype/`**](middleware/mediatype/) - Media type negotiation for content versioning
 - [**`nocache/`**](middleware/nocache/) - Cache control headers
+- [**`prefer/`**](middleware/prefer/) - RFC 7240 Prefer header parsing
 - [**`ratelimit/`**](middleware/ratelimit/) - Rate limiting (in-memory)
 - [**`ratelimit_redis/`**](middleware/ratelimit_redis/) - Redis-backed rate limiting (has go.mod)
 - [**`realip/`**](middleware/realip/) - Real IP extraction
@@ -77,6 +79,7 @@ Demonstrations of built-in and custom middleware.
 - [**`reverseproxy/`**](middleware/reverseproxy/) - Reverse proxy setup
 - [**`securityheaders/`**](middleware/securityheaders/) - Security headers
 - [**`securityheaders_nonce/`**](middleware/securityheaders_nonce/) - CSP with nonces
+- [**`servertiming/`**](middleware/servertiming/) - Server-Timing response metrics
 - [**`setheader/`**](middleware/setheader/) - Header manipulation
 - [**`timeout/`**](middleware/timeout/) - Request timeouts
 - [**`tracer/`**](middleware/tracer/) - Distributed tracing
@@ -108,6 +111,7 @@ Complete examples with their own `go.mod` files, demonstrating integration with 
 
 ### Other Examples
 
+- [**`earlyhints/`**](earlyhints/) - HTTP 103 Early Hints
 - [**`healthcheck/`**](healthcheck/) - Health check endpoints
 - [**`metrics/`**](metrics/) - Prometheus metrics endpoint
 - [**`pagination/`**](pagination/) - Pagination with response headers

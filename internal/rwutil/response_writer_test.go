@@ -1,6 +1,7 @@
 package rwutil
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -8,6 +9,29 @@ import (
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/zhtest"
 )
+
+// informationalRecorder records every status code, including 1xx responses.
+type informationalRecorder struct {
+	header http.Header
+	codes  []int
+	body   bytes.Buffer
+}
+
+func newInformationalRecorder() *informationalRecorder {
+	return &informationalRecorder{header: make(http.Header)}
+}
+
+func (w *informationalRecorder) Header() http.Header {
+	return w.header
+}
+
+func (w *informationalRecorder) WriteHeader(code int) {
+	w.codes = append(w.codes, code)
+}
+
+func (w *informationalRecorder) Write(p []byte) (int, error) {
+	return w.body.Write(p)
+}
 
 // flusherRecorder is a test ResponseWriter that implements http.Flusher
 type flusherRecorder struct {
@@ -169,4 +193,26 @@ func TestResponseWriter_Flush_SupportsSSE(t *testing.T) {
 
 	zhtest.AssertTrue(t, rec.flushed)
 	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+}
+
+func TestIsInformational(t *testing.T) {
+	zhtest.AssertTrue(t, IsInformational(http.StatusEarlyHints))
+	zhtest.AssertTrue(t, IsInformational(100))
+	zhtest.AssertFalse(t, IsInformational(http.StatusSwitchingProtocols))
+	zhtest.AssertFalse(t, IsInformational(http.StatusOK))
+	zhtest.AssertFalse(t, IsInformational(99))
+	zhtest.AssertFalse(t, IsInformational(200))
+}
+
+func TestResponseWriter_Informational(t *testing.T) {
+	rec := newInformationalRecorder()
+	rw := NewResponseWriter(rec)
+
+	rw.Header().Set(httpx.HeaderLink, "</styles.css>; rel=preload")
+	rw.WriteHeader(http.StatusEarlyHints)
+	rw.WriteHeader(http.StatusOK)
+
+	zhtest.AssertEqual(t, []int{http.StatusEarlyHints, http.StatusOK}, rec.codes)
+	zhtest.AssertEqual(t, http.StatusOK, rw.StatusCode())
+	zhtest.AssertTrue(t, rw.HeaderWritten())
 }

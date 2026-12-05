@@ -1,0 +1,44 @@
+package servertiming
+
+import "net/http"
+
+// Config allows customization of Server-Timing middleware behavior.
+type Config struct {
+	// IncludeTotal adds a "total" metric measuring the time spent in the
+	// handler chain. Use a pointer to distinguish between "not set" and
+	// "explicitly set to false".
+	// Default: true
+	IncludeTotal *bool
+
+	// MaxBufferSize is the maximum response body size to buffer so the
+	// Server-Timing header can be written after the handler returns.
+	// Responses larger than this are sent without a Server-Timing header.
+	// A negative value buffers without limit.
+	// Default: 1MB
+	MaxBufferSize int64
+
+	// ExcludedPaths contains paths to skip timing.
+	// Supports exact matches, prefixes (ending with /), and wildcards (ending with *).
+	// Cannot be used with IncludedPaths - setting both will panic.
+	// Default: []
+	ExcludedPaths []string
+
+	// IncludedPaths contains paths where timing is explicitly applied.
+	// If set, timing only applies to paths matching these patterns.
+	// Cannot be used with ExcludedPaths - setting both will panic.
+	// Default: []
+	IncludedPaths []string
+
+	// ExcludedFunc is a custom function to determine if timing should be
+	// skipped for a request.
+	ExcludedFunc func(r *http.Request) bool
+}
+
+// DefaultConfig contains the default values for Server-Timing configuration.
+var DefaultConfig = Config{
+	IncludeTotal:  new(true),
+	MaxBufferSize: 1024 * 1024, // 1MB
+	ExcludedPaths: []string{},
+	IncludedPaths: []string{},
+	ExcludedFunc:  nil,
+}

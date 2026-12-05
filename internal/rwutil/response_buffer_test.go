@@ -357,3 +357,19 @@ func BenchmarkResponseBuffer_Write(b *testing.B) {
 		}
 	})
 }
+
+func TestResponseBuffer_Informational(t *testing.T) {
+	rec := newInformationalRecorder()
+	buf := NewResponseBuffer(rec, 1024)
+
+	buf.WriteHeader(http.StatusEarlyHints)
+	zhtest.AssertEqual(t, []int{http.StatusEarlyHints}, rec.codes)
+	zhtest.AssertFalse(t, buf.HasWritten)
+
+	_, _ = buf.Write([]byte("hello"))
+	zhtest.AssertEmpty(t, rec.body.String())
+
+	buf.Commit()
+	zhtest.AssertEqual(t, []int{http.StatusEarlyHints, http.StatusOK}, rec.codes)
+	zhtest.AssertEqual(t, "hello", rec.body.String())
+}

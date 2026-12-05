@@ -19,9 +19,21 @@ func NewResponseWriter(w http.ResponseWriter) *ResponseWriter {
 	}
 }
 
+// IsInformational reports whether code is a 1xx informational status other
+// than 101 Switching Protocols. Informational responses are sent immediately
+// and do not commit the final response.
+func IsInformational(code int) bool {
+	return code >= 100 && code <= 199 && code != http.StatusSwitchingProtocols
+}
+
 // WriteHeader captures the status code and forwards to the underlying ResponseWriter.
-// It ensures the header is only written once.
+// It ensures the header is only written once. Informational responses are
+// forwarded immediately and do not commit the final response.
 func (rw *ResponseWriter) WriteHeader(code int) {
+	if IsInformational(code) {
+		rw.ResponseWriter.WriteHeader(code)
+		return
+	}
 	if rw.headerWritten {
 		return // Prevent multiple WriteHeader calls
 	}
