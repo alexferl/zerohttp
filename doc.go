@@ -352,8 +352,11 @@
 //
 // zerohttp converts errors to RFC 9457 Problem Details responses:
 //
-//	// Return custom problem detail
-//	return zh.NewProblemDetail(http.StatusNotFound, "User not found").Render(w)
+//	// Return an error that carries a problem detail
+//	return zh.NewProblemError(http.StatusNotFound, "User not found")
+//
+//	// Or a custom error implementing ProblemDetailer
+//	return &NotFoundError{Resource: "user"}
 //
 //	// Return validation errors (422 Unprocessable Entity)
 //	return zh.Validate.Struct(&req)
