@@ -48,8 +48,9 @@ type Locker interface {
 }
 
 // Inspector is an optional interface for Storage implementations that support
-// TTL introspection. Not used by current middleware adapters, but available
-// for custom Store implementations that need stale-while-revalidate behavior.
+// TTL introspection. The cache middleware tracks freshness in the stored
+// record instead, so Inspector is not required for stale-while-revalidate.
+// It is available for custom middleware that needs TTL information.
 type Inspector interface {
 	// TTL returns the remaining time-to-live for a key.
 	// Returns 0 if the key does not exist or has no TTL.

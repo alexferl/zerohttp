@@ -1,7 +1,8 @@
 // Package cache provides HTTP caching middleware with ETag and conditional request support.
 //
 // The cache middleware automatically generates ETags, handles conditional requests
-// (If-None-Match, If-Modified-Since), and manages Cache-Control headers.
+// (If-None-Match, If-Modified-Since), and manages Cache-Control headers. It also
+// supports stale-while-revalidate and coalesces concurrent misses.
 //
 // # Usage
 //
@@ -13,9 +14,33 @@
 //	// Custom configuration
 //	app.Use(cache.New(cache.Config{
 //	    MaxEntries: 10000,
-//	    TTL:        5 * time.Minute,
+//	    DefaultTTL: 5 * time.Minute,
 //	    StatusCodes: []int{200, 201, 404},
 //	}))
+//
+// # Stale-While-Revalidate
+//
+// Set StaleTTL to keep serving a cached response after DefaultTTL while it is
+// refreshed in the background:
+//
+//	app.Use(cache.New(cache.Config{
+//	    DefaultTTL: time.Minute,
+//	    StaleTTL:   5 * time.Minute,
+//	}))
+//
+// Stale responses are marked with "X-Cache: STALE", and the Cache-Control
+// header advertises stale-while-revalidate. Only one background refresh runs
+// per key.
+//
+// # Singleflight
+//
+// Concurrent misses for the same key are coalesced so only one request reaches
+// the origin; the rest replay the fetched response. It is enabled by default
+// and can be disabled with Singleflight: new(false).
+//
+// Non-cacheable responses are never shared: requests waiting on the origin
+// execute the handler themselves. Coalescing uses the same key as the cache,
+// so configure Vary for responses that depend on request headers.
 //
 // # Custom Store
 //

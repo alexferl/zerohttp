@@ -206,8 +206,9 @@ const (
 
 	TransferEncodingChunked = "chunked"
 
-	XCacheHit  = "HIT"
-	XCacheMiss = "MISS"
+	XCacheHit   = "HIT"
+	XCacheMiss  = "MISS"
+	XCacheStale = "STALE"
 )
 
 const (

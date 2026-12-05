@@ -189,3 +189,21 @@ func TestStorageAdapter_CustomCodec(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, 999, gotRec.StatusCode)
 }
+
+func TestStorageAdapter_StoredAt(t *testing.T) {
+	ctx := context.Background()
+	adapter := NewStorageAdapter(newMockStorage())
+
+	storedAt := time.Now().UTC()
+	record := Record{
+		StatusCode: 200,
+		Body:       []byte("hello"),
+		StoredAt:   storedAt,
+	}
+	zhtest.AssertNoError(t, adapter.Set(ctx, "key", record, time.Minute))
+
+	got, found, err := adapter.Get(ctx, "key")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, found)
+	zhtest.AssertTrue(t, storedAt.Equal(got.StoredAt))
+}
