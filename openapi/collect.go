@@ -16,6 +16,11 @@ type Config struct {
 	Servers      []Server
 	Tags         []Tag
 	ExternalDocs *ExternalDocumentation
+
+	// Security declares security schemes and the middleware that implements
+	// each one. Collect adds the schemes to the document and marks operations
+	// whose routes use the middleware as requiring them.
+	Security []Security
 }
 
 // Collect builds an OpenAPI document from the typed handlers registered on r.
@@ -37,6 +42,15 @@ func Collect(r zh.Router, cfg Config) (*Document, error) {
 	doc.ExternalDocs = cfg.ExternalDocs
 
 	b := &builder{set: NewSchemaSet()}
+	security := newSecurityIndex(cfg.Security)
+
+	if len(cfg.Security) > 0 {
+		doc.Components.SecuritySchemes = make(map[string]*SecurityScheme, len(cfg.Security))
+		for _, s := range cfg.Security {
+			scheme := s.Scheme
+			doc.Components.SecuritySchemes[s.Name] = &scheme
+		}
+	}
 
 	for _, route := range r.Routes() {
 		handler, ok := r.RouteHandler(route.Method, route.Pattern)
@@ -47,6 +61,7 @@ func Collect(r zh.Router, cfg Config) (*Document, error) {
 		if !ok {
 			continue
 		}
+		info := provider.openAPIOperation()
 
 		path := pathTemplate(route.Pattern)
 		item := doc.Paths[path]
@@ -55,10 +70,14 @@ func Collect(r zh.Router, cfg Config) (*Document, error) {
 			doc.Paths[path] = item
 		}
 
-		op, err := b.operation(provider.openAPIOperation(), route.Method, route.Pattern)
+		op, err := b.operation(info, route.Method, route.Pattern)
 		if err != nil {
 			return nil, fmt.Errorf("%s %s: %w", route.Method, route.Pattern, err)
 		}
+		op.Security = security.requirements(
+			info.Endpoint.Security,
+			r.RouteMiddleware(route.Method, route.Pattern),
+		)
 		setPathOperation(item, route.Method, op)
 	}
 
@@ -138,13 +157,6 @@ func (b *builder) operation(info operationInfo, method, pattern string) (*Operat
 		}
 	}
 	op.Responses = responses
-
-	if info.Endpoint.Security != nil {
-		op.Security = make([]SecurityRequirement, 0, len(info.Endpoint.Security))
-		for _, name := range info.Endpoint.Security {
-			op.Security = append(op.Security, SecurityRequirement{name: {}})
-		}
-	}
 
 	return op, nil
 }

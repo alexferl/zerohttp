@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -226,10 +227,8 @@ func (s *SchemaSet) pointerSchema(t reflect.Type) (*Schema, error) {
 		// An untyped schema already permits null.
 		return &out, nil
 	}
-	for _, typ := range out.Type {
-		if typ == TypeNull {
-			return &out, nil
-		}
+	if slices.Contains(out.Type, TypeNull) {
+		return &out, nil
 	}
 	out.Type = append(append(Type{}, out.Type...), TypeNull)
 	return &out, nil
@@ -365,8 +364,6 @@ func (s *SchemaSet) addFields(schema *Schema, t reflect.Type, visited map[reflec
 	var required []string
 
 	for field := range t.Fields() {
-		field := field
-
 		name, opts := parseJSONTag(field.Tag.Get("json"))
 		if name == "-" {
 			continue
