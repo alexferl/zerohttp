@@ -31,12 +31,33 @@ const (
 )
 
 // MarshalJSON encodes a single type as a string and multiple types as an
-// array.
+// array. It uses a value receiver so non-addressable Type values still encode
+// correctly; UnmarshalJSON must use a pointer receiver because it mutates.
 func (t Type) MarshalJSON() ([]byte, error) {
 	if len(t) == 1 {
 		return json.Marshal(t[0])
 	}
 	return json.Marshal([]string(t))
+}
+
+// UnmarshalJSON accepts both the string and array forms. A null value decodes
+// to a nil Type.
+func (t *Type) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*t = nil
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		*t = Type{s}
+		return nil
+	}
+	var a []string
+	if err := json.Unmarshal(data, &a); err != nil {
+		return err
+	}
+	*t = Type(a)
+	return nil
 }
 
 // Schema is a JSON Schema 2020-12 schema, the dialect used by OpenAPI 3.1.
