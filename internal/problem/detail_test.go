@@ -294,6 +294,41 @@ func TestAcceptsJSON(t *testing.T) {
 	}
 }
 
+func TestDetail_Error(t *testing.T) {
+	t.Run("detail", func(t *testing.T) {
+		d := NewDetail(http.StatusNotFound, "not found")
+		zhtest.AssertEqual(t, "not found", d.Error())
+	})
+
+	t.Run("title", func(t *testing.T) {
+		d := NewDetail(http.StatusNotFound, "")
+		zhtest.AssertEqual(t, "Not Found", d.Error())
+	})
+
+	t.Run("status text", func(t *testing.T) {
+		d := &Detail{Status: http.StatusInternalServerError}
+		zhtest.AssertEqual(t, "Internal Server Error", d.Error())
+	})
+
+	t.Run("fallback", func(t *testing.T) {
+		d := &Detail{}
+		zhtest.AssertEqual(t, "problem detail", d.Error())
+	})
+
+	t.Run("nil", func(t *testing.T) {
+		var d *Detail
+		zhtest.AssertEqual(t, "problem detail", d.Error())
+	})
+}
+
+func TestDetail_ProblemDetail(t *testing.T) {
+	d := NewDetail(http.StatusBadRequest, "bad")
+	zhtest.AssertEqual(t, d, d.ProblemDetail())
+
+	var nilDetail *Detail
+	zhtest.AssertNil(t, nilDetail.ProblemDetail())
+}
+
 func equalValues(a, b any) bool {
 	if slice, ok := b.([]string); ok {
 		aSlice, ok := a.([]any)
