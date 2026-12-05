@@ -2095,8 +2095,8 @@ func TestSetCookie(t *testing.T) {
 		Cookie: CookieConfig{
 			Name:     "auth_token",
 			Path:     "/api",
-			Secure:   true,
-			HttpOnly: true,
+			Secure:   new(true),
+			HttpOnly: new(true),
 			SameSite: http.SameSiteStrictMode,
 		},
 	}
@@ -2126,6 +2126,43 @@ func TestSetCookie_Defaults(t *testing.T) {
 	cookie := rr.Result().Cookies()[0]
 	zhtest.AssertEqual(t, "/", cookie.Path)
 	zhtest.AssertEqual(t, int(30*time.Minute.Seconds()), cookie.MaxAge)
+	// Secure and HttpOnly must be on unless explicitly disabled.
+	zhtest.AssertEqual(t, true, cookie.Secure)
+	zhtest.AssertEqual(t, true, cookie.HttpOnly)
+}
+
+func TestSetCookie_ExplicitInsecure(t *testing.T) {
+	cfg := Config{
+		Cookie: CookieConfig{
+			Secure:   new(false),
+			HttpOnly: new(false),
+		},
+	}
+
+	rr := httptest.NewRecorder()
+	SetCookie(rr, "my-jwt-token", cfg)
+
+	cookie := rr.Result().Cookies()[0]
+	zhtest.AssertEqual(t, false, cookie.Secure)
+	zhtest.AssertEqual(t, false, cookie.HttpOnly)
+}
+
+// A partial CookieConfig must not clear the Secure/HttpOnly defaults. Regression
+// test for a merge that copied zero-value bools over DefaultCookieConfig.
+func TestCookieConfig_PartialMergeKeepsSecureDefaults(t *testing.T) {
+	cfg := Config{
+		Cookie: CookieConfig{
+			Enabled: true,
+			Path:    "/",
+		},
+	}
+
+	rr := httptest.NewRecorder()
+	SetCookie(rr, "my-jwt-token", cfg)
+
+	cookie := rr.Result().Cookies()[0]
+	zhtest.AssertEqual(t, true, cookie.Secure)
+	zhtest.AssertEqual(t, true, cookie.HttpOnly)
 }
 
 func TestSetCookie_DefaultTTL(t *testing.T) {
@@ -2145,8 +2182,8 @@ func TestSetRefreshCookie(t *testing.T) {
 		Cookie: CookieConfig{
 			RefreshName: "refresh_token",
 			RefreshPath: "/auth",
-			Secure:      true,
-			HttpOnly:    true,
+			Secure:      new(true),
+			HttpOnly:    new(true),
 			SameSite:    http.SameSiteStrictMode,
 		},
 	}
@@ -2194,8 +2231,8 @@ func TestDeleteCookie(t *testing.T) {
 		Cookie: CookieConfig{
 			Name:     "auth_token",
 			Path:     "/api",
-			Secure:   true,
-			HttpOnly: true,
+			Secure:   new(true),
+			HttpOnly: new(true),
 		},
 	}
 
@@ -2383,8 +2420,8 @@ func TestRefreshTokenHandler_WithCookieEnabled(t *testing.T) {
 			Path:        "/",
 			RefreshPath: "/auth",
 			RefreshName: "refresh_token",
-			Secure:      true,
-			HttpOnly:    true,
+			Secure:      new(true),
+			HttpOnly:    new(true),
 		},
 	}
 
@@ -2471,8 +2508,8 @@ func TestLogoutTokenHandler_WithCookieEnabled(t *testing.T) {
 			Path:        "/",
 			RefreshPath: "/auth",
 			RefreshName: "refresh_token",
-			Secure:      true,
-			HttpOnly:    true,
+			Secure:      new(true),
+			HttpOnly:    new(true),
 		},
 	}
 
