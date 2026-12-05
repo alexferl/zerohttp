@@ -105,7 +105,7 @@ func TestHandler_ReturnedError(t *testing.T) {
 	router.GET("/fail", Handler[NoBody, testUserResp](
 		Endpoint{},
 		func(w http.ResponseWriter, r *http.Request, req *NoBody) (*testUserResp, error) {
-			return nil, zh.NewProblemError(http.StatusNotFound, "not found")
+			return nil, zh.NewProblemDetail(http.StatusNotFound, "not found")
 		},
 	))
 

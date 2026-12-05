@@ -84,7 +84,7 @@ func (s *UserStore) get(id int) (*User, error) {
 
 	user, ok := s.users[id]
 	if !ok {
-		return nil, zh.NewProblemError(http.StatusNotFound, "user not found")
+		return nil, zh.NewProblemDetail(http.StatusNotFound, "user not found")
 	}
 	return &user, nil
 }
@@ -94,7 +94,7 @@ func (s *UserStore) delete(id int) error {
 	defer s.mu.Unlock()
 
 	if _, ok := s.users[id]; !ok {
-		return zh.NewProblemError(http.StatusNotFound, "user not found")
+		return zh.NewProblemDetail(http.StatusNotFound, "user not found")
 	}
 	delete(s.users, id)
 	return nil

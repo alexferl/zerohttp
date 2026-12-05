@@ -125,7 +125,7 @@ app.GET("/users/{id}", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Reques
     user, err := db.GetUser(id)
     if err != nil {
         // Returned errors become RFC 9457 responses automatically.
-        return zh.NewProblemError(http.StatusNotFound, "user not found")
+        return zh.NewProblemDetail(http.StatusNotFound, "user not found")
     }
     return zh.R.JSON(w, http.StatusOK, user)
 }))

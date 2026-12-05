@@ -23,7 +23,7 @@ func TestNewDetail(t *testing.T) {
 func TestDetail_Set(t *testing.T) {
 	detail := NewDetail(400, "Bad request")
 
-	result := detail.Set("field", "email").Set("code", "INVALID")
+	result := detail.With("field", "email").With("code", "INVALID")
 
 	zhtest.AssertEqual(t, detail, result)
 	zhtest.AssertEqual(t, 2, len(detail.Extensions))
@@ -128,7 +128,7 @@ func TestDetail_Set_ExtensionsInitialization(t *testing.T) {
 
 	zhtest.AssertNil(t, p.Extensions)
 
-	result := p.Set("key", "value")
+	result := p.With("key", "value")
 
 	zhtest.AssertNotNil(t, p.Extensions)
 	val, ok := p.Extensions["key"]
@@ -136,7 +136,8 @@ func TestDetail_Set_ExtensionsInitialization(t *testing.T) {
 	zhtest.AssertEqual(t, "value", val)
 	zhtest.AssertEqual(t, p, result)
 
-	p.Set("another", 123).Set("third", true)
+	p.Set("another", 123)
+	p.Set("third", true)
 
 	zhtest.AssertEqual(t, 3, len(p.Extensions))
 	zhtest.AssertEqual(t, 123, p.Extensions["another"])
