@@ -1,0 +1,156 @@
+package zerohttp
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/alexferl/zerohttp/config"
+	"github.com/alexferl/zerohttp/metrics"
+	"github.com/alexferl/zerohttp/zhtest"
+)
+
+func noopMiddleware(next http.Handler) http.Handler { return next }
+
+func TestRouter_Routes(t *testing.T) {
+	router := NewRouter(noopMiddleware)
+	router.GET("/users/{id}", testHandler("user"))
+	router.POST("/users", testHandler("create"), noopMiddleware)
+	router.GET("/files/{path...}", testHandler("file"))
+	router.GET("/", testHandler("home"))
+
+	router.Group(func(g Router) {
+		g.Use(noopMiddleware)
+		g.DELETE("/users/{id}", testHandler("delete"))
+	})
+
+	want := []Route{
+		{Method: http.MethodGet, Pattern: "/", Middleware: 1},
+		{Method: http.MethodGet, Pattern: "/files/{path...}", Middleware: 1},
+		{Method: http.MethodPost, Pattern: "/users", Middleware: 2},
+		{Method: http.MethodDelete, Pattern: "/users/{id}", Middleware: 2},
+		{Method: http.MethodGet, Pattern: "/users/{id}", Middleware: 1},
+	}
+
+	got := router.Routes()
+	zhtest.AssertEqual(t, len(want), len(got))
+	for i := range want {
+		zhtest.AssertEqual(t, want[i], got[i])
+	}
+}
+
+func TestRouter_Routes_Empty(t *testing.T) {
+	router := NewRouter()
+
+	zhtest.AssertEqual(t, 0, len(router.Routes()))
+
+	_, ok := router.RoutePattern(http.MethodGet, "/")
+	zhtest.AssertFalse(t, ok)
+}
+
+func TestRouter_RoutePattern(t *testing.T) {
+	router := NewRouter()
+	router.GET("/", testHandler("home"))
+	router.GET("/users/me", testHandler("me"))
+	router.GET("/users/{id}", testHandler("user"))
+	router.POST("/users", testHandler("create"))
+	router.GET("/files/{path...}", testHandler("file"))
+
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		want   string
+		wantOK bool
+	}{
+		{"root", http.MethodGet, "/", "/", true},
+		{"static exact", http.MethodGet, "/users/me", "/users/me", true},
+		{"static collection", http.MethodPost, "/users", "/users", true},
+		{"parameterized", http.MethodGet, "/users/42", "/users/{id}", true},
+		{"wildcard", http.MethodGet, "/files/a/b/c", "/files/{path...}", true},
+		{"wrong method", http.MethodDelete, "/users/42", "", false},
+		{"unknown path", http.MethodGet, "/missing", "", false},
+		{"method not registered on static path", http.MethodGet, "/users", "", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := router.RoutePattern(tt.method, tt.path)
+			zhtest.AssertEqual(t, tt.wantOK, ok)
+			zhtest.AssertEqual(t, tt.want, got)
+		})
+	}
+}
+
+func TestRouter_RoutePattern_MostSpecific(t *testing.T) {
+	router := NewRouter()
+	router.GET("/users/{id...}", testHandler("wildcard"))
+	router.GET("/users/{id}", testHandler("parameter"))
+
+	got, ok := router.RoutePattern(http.MethodGet, "/users/42")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, "/users/{id}", got)
+}
+
+func TestRouter_RoutePattern_Group(t *testing.T) {
+	router := NewRouter()
+	router.Group(func(g Router) {
+		g.GET("/admin/{section}", testHandler("admin"))
+	})
+
+	got, ok := router.RoutePattern(http.MethodGet, "/admin/users")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, "/admin/{section}", got)
+}
+
+func TestRouter_Routes_Static(t *testing.T) {
+	dir := t.TempDir()
+
+	router := NewRouter()
+	router.FilesDir("/static", dir)
+	router.StaticDir(dir, true)
+
+	want := []Route{
+		{Method: http.MethodGet, Pattern: "/", Middleware: 0},
+		{Method: http.MethodGet, Pattern: "/static/{path...}", Middleware: 0},
+		{Method: http.MethodGet, Pattern: "/{path...}", Middleware: 0},
+	}
+
+	got := router.Routes()
+	zhtest.AssertEqual(t, len(want), len(got))
+	for i := range want {
+		zhtest.AssertEqual(t, want[i], got[i])
+	}
+
+	pattern, ok := router.RoutePattern(http.MethodGet, "/static/app.js")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, "/static/{path...}", pattern)
+
+	pattern, ok = router.RoutePattern(http.MethodGet, "/index.html")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, "/{path...}", pattern)
+}
+
+func TestServer_MetricsUsesRoutePattern(t *testing.T) {
+	app := New(Config{
+		Metrics: metrics.Config{
+			Enabled:    new(true),
+			ServerAddr: config.String(""),
+		},
+	})
+
+	app.GET("/users/{id}", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		return R.JSON(w, http.StatusOK, M{"id": Param(r, "id")})
+	}))
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/users/42", nil))
+	zhtest.AssertEqual(t, http.StatusOK, w.Code)
+
+	w = httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+
+	body := w.Body.String()
+	zhtest.AssertContains(t, body, `path="/users/{id}"`)
+	zhtest.AssertNotContains(t, body, `path="/users/42"`)
+}

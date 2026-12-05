@@ -60,6 +60,7 @@ type Middleware struct {
 	SizeBuckets     []float64
 	ExcludedPaths   map[string]struct{}
 	PathLabelFunc   func(string) string
+	RoutePattern    func(method, path string) (string, bool)
 	CustomLabels    func(r *http.Request) map[string]string
 	customLabelKeys []string
 	mu              sync.Mutex
@@ -91,6 +92,7 @@ func NewMiddleware(reg Registry, cfg ...Config) func(http.Handler) http.Handler 
 		SizeBuckets:     c.SizeBuckets,
 		ExcludedPaths:   excludePaths,
 		PathLabelFunc:   c.PathLabelFunc,
+		RoutePattern:    c.RoutePattern,
 		CustomLabels:    c.CustomLabels,
 	}
 
@@ -112,6 +114,11 @@ func NewMiddleware(reg Registry, cfg ...Config) func(http.Handler) http.Handler 
 			}
 
 			path := mm.PathLabelFunc(r.URL.Path)
+			if mm.RoutePattern != nil {
+				if pattern, ok := mm.RoutePattern(r.Method, r.URL.Path); ok {
+					path = pattern
+				}
+			}
 			method := r.Method
 
 			var customLabelValues []string

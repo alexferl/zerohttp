@@ -50,6 +50,12 @@ type Config struct {
 	// Default: identity function (path used as-is)
 	PathLabelFunc func(path string) string
 
+	// RoutePattern resolves a concrete request path to its registered route
+	// pattern, e.g. "/users/{id}" for "/users/42". When set, it takes
+	// precedence over PathLabelFunc.
+	// Default: nil
+	RoutePattern func(method, path string) (string, bool)
+
 	// CustomLabels allows adding user-defined labels to all metrics.
 	// Called per-request to extract dynamic labels.
 	// Default: nil

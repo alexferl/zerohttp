@@ -327,6 +327,18 @@ type Router interface {
 	// ServeMux returns the underlying http.ServeMux for advanced usage or integration.
 	ServeMux() *http.ServeMux
 
+	// Routes returns a snapshot of all registered routes, including those
+	// registered by nested groups. The result is sorted by pattern and method.
+	Routes() []Route
+
+	// RoutePattern returns the registered path pattern that matches the given
+	// method and concrete path, e.g. "/users/{id}" for GET /users/42.
+	//
+	// It is intended for low-cardinality labels in metrics and logs. When
+	// several patterns match, the most specific one is returned. It returns
+	// false when no route is registered for the method and path.
+	RoutePattern(method, path string) (string, bool)
+
 	// ServeHTTP implements the http.Handler interface, making the router compatible
 	// with Go's standard HTTP server and middleware ecosystem.
 	ServeHTTP(w http.ResponseWriter, req *http.Request)
@@ -383,6 +395,10 @@ type defaultRouter struct {
 	// This is used to distinguish between 404 Not Found and 405 Method Not Allowed
 	registeredRoutes map[string]map[string]bool // path -> method -> bool
 
+	// routeMiddleware tracks the number of middleware applied to each route
+	// (global chain plus route-specific middleware) at registration time.
+	routeMiddleware map[string]map[string]int // path -> method -> count
+
 	// logger is the structured logger used by the server and its middleware
 	// for recording HTTP requests, errors, and server lifecycle events.
 	logger log.Logger
@@ -417,6 +433,7 @@ func NewRouter(mw ...MiddlewareFunc) Router {
 		methodNotAllowedHandler: defaultMethodNotAllowedHandler,
 		routesMu:                &sync.RWMutex{},
 		registeredRoutes:        make(map[string]map[string]bool),
+		routeMiddleware:         make(map[string]map[string]int),
 		logger:                  logger,
 		config:                  cfg,
 	}
@@ -458,6 +475,7 @@ func (r *defaultRouter) Group(fn func(Router)) {
 		methodNotAllowedHandler: methodNotAllowedHandler,
 		routesMu:                r.routesMu,         // Share mutex with parent
 		registeredRoutes:        r.registeredRoutes, // Share map with parent
+		routeMiddleware:         r.routeMiddleware,  // Share map with parent
 		logger:                  r.logger,
 		config:                  r.config,
 	}
@@ -556,6 +574,7 @@ func (r *defaultRouter) Files(prefix string, embedFS embed.FS, dir string) {
 	if !strings.HasSuffix(prefix, "/") {
 		prefix += "/"
 	}
+	r.trackRoute(http.MethodGet, prefix+"{path...}", len(r.chain))
 	r.mux.Handle("GET "+prefix, r.wrap(handler, nil))
 }
 
@@ -566,6 +585,7 @@ func (r *defaultRouter) FilesDir(prefix, dir string) {
 	if !strings.HasSuffix(prefix, "/") {
 		prefix += "/"
 	}
+	r.trackRoute(http.MethodGet, prefix+"{path...}", len(r.chain))
 	r.mux.Handle("GET "+prefix, r.wrap(handler, nil))
 }
 
@@ -582,6 +602,10 @@ func (r *defaultRouter) checkAndMarkRoot(caller string) {
 		r.registeredRoutes["/"] = make(map[string]bool)
 	}
 	r.registeredRoutes["/"][http.MethodGet] = true
+	if r.routeMiddleware["/"] == nil {
+		r.routeMiddleware["/"] = make(map[string]int)
+	}
+	r.routeMiddleware["/"][http.MethodGet] = len(r.chain)
 }
 
 // Static serves a static web application from embedded FS with fallback to index.html.
@@ -596,6 +620,7 @@ func (r *defaultRouter) Static(embedFS embed.FS, distDir string, fallback bool, 
 
 	handler := r.createStaticHandler(subFS, fallback, apiPrefix)
 
+	r.trackRoute(http.MethodGet, "/{path...}", len(r.chain))
 	r.mux.Handle("GET /{$}", r.wrap(handler, nil))
 	r.mux.Handle("GET /{path...}", r.wrap(handler, nil))
 }
@@ -610,6 +635,7 @@ func (r *defaultRouter) StaticDir(dir string, fallback bool, apiPrefix ...string
 
 	handler := r.createStaticHandler(filesystem, fallback, apiPrefix)
 
+	r.trackRoute(http.MethodGet, "/{path...}", len(r.chain))
 	r.mux.Handle("GET /{$}", r.wrap(handler, nil))
 	r.mux.Handle("GET /{path...}", r.wrap(handler, nil))
 }
@@ -787,6 +813,10 @@ func (r *defaultRouter) handle(method, path string, fn http.Handler, mw []Middle
 		panic(fmt.Sprintf("zerohttp: route %s %s already registered", method, path))
 	}
 	r.registeredRoutes[path][method] = true
+	if r.routeMiddleware[path] == nil {
+		r.routeMiddleware[path] = make(map[string]int)
+	}
+	r.routeMiddleware[path][method] = len(r.chain) + len(mw)
 	r.routesMu.Unlock()
 
 	// Special handling for root path to prevent catch-all behavior
@@ -796,6 +826,24 @@ func (r *defaultRouter) handle(method, path string, fn http.Handler, mw []Middle
 	} else {
 		r.mux.Handle(method+" "+path, r.wrap(fn, mw))
 	}
+}
+
+// trackRoute records a route and its middleware count for introspection and
+// 404/405 determination. Static file handlers use it because they register
+// directly with the ServeMux instead of going through handle.
+func (r *defaultRouter) trackRoute(method, pattern string, middleware int) {
+	r.routesMu.Lock()
+	defer r.routesMu.Unlock()
+
+	if r.registeredRoutes[pattern] == nil {
+		r.registeredRoutes[pattern] = make(map[string]bool)
+	}
+	r.registeredRoutes[pattern][method] = true
+
+	if r.routeMiddleware[pattern] == nil {
+		r.routeMiddleware[pattern] = make(map[string]int)
+	}
+	r.routeMiddleware[pattern][method] = middleware
 }
 
 // shouldLogRequest returns true if request logging should be enabled.
@@ -911,52 +959,38 @@ func (r *defaultRouter) findMatchingRoute(path string) (map[string]bool, bool) {
 }
 
 // matchPattern checks if a path matches a route pattern.
-// It handles parameterized segments like {name} and wildcards like {...}
+// It handles parameterized segments like {name} and trailing wildcards like
+// {name...} and {...}.
 func matchPattern(pattern, path string) bool {
 	// Split pattern and path into segments
 	patternParts := strings.Split(strings.Trim(pattern, "/"), "/")
 	pathParts := strings.Split(strings.Trim(path, "/"), "/")
 
-	// Different number of segments means no match (unless pattern ends with wildcard)
-	if len(patternParts) != len(pathParts) {
-		// Check for wildcard at end
-		if len(patternParts) > 0 && patternParts[len(patternParts)-1] == "..." {
-			// Wildcard matches everything, check prefix
-			if len(pathParts) >= len(patternParts)-1 {
-				patternParts = patternParts[:len(patternParts)-1]
-				pathParts = pathParts[:len(patternParts)]
-			} else {
+	// A trailing wildcard matches the rest of the path, including no segments.
+	if len(patternParts) > 0 {
+		last := patternParts[len(patternParts)-1]
+		if last == "..." || (strings.HasPrefix(last, "{") && strings.HasSuffix(last, "...}")) {
+			if len(pathParts) < len(patternParts)-1 {
 				return false
 			}
-		} else {
-			return false
+			patternParts = patternParts[:len(patternParts)-1]
+			pathParts = pathParts[:len(patternParts)]
 		}
 	}
 
-	// Compare each segment
-	for i, p := range patternParts {
-		if i >= len(pathParts) {
-			return false
-		}
+	// Different number of segments means no match.
+	if len(patternParts) != len(pathParts) {
+		return false
+	}
 
-		// Parameterized segment like {name} or {name...}
+	// Compare each segment.
+	for i, p := range patternParts {
+		// Parameterized segment like {name}, it matches any value.
 		if strings.HasPrefix(p, "{") && strings.HasSuffix(p, "}") {
-			// This is a parameter, it matches any value
 			continue
 		}
 
-		// Parameterized segment with wildcard like {name...}
-		if strings.HasPrefix(p, "{") && strings.HasSuffix(p, "...}") {
-			// This matches the rest of the path
-			return true
-		}
-
-		// Wildcard segment
-		if p == "..." {
-			return true
-		}
-
-		// Exact match required
+		// Exact match required.
 		if p != pathParts[i] {
 			return false
 		}
