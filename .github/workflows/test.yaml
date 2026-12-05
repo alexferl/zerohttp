@@ -36,3 +36,23 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           file: coverage.txt
           format: golang
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch Repository
+        uses: actions/checkout@v7
+
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+
+      - name: Fuzz Bind JSON
+        run: go test -run=^$ -fuzz=FuzzBindJSON -fuzztime=15s .
+
+      - name: Fuzz Router
+        run: go test -run=^$ -fuzz=FuzzRouter -fuzztime=15s .
+
+      - name: Fuzz Multipart
+        run: go test -run=^$ -fuzz=FuzzMultipart -fuzztime=15s .
