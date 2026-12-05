@@ -31,12 +31,27 @@
 //	        CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
 //	    },
 //	})
+//
+// Mutual TLS requires client certificates during the handshake:
+//
+//	app := zerohttp.New(zerohttp.Config{
+//	    TLS: zerohttp.TLSConfig{
+//	        CertFile:   "server.crt",
+//	        KeyFile:    "server.key",
+//	        ClientAuth: tls.RequireAndVerifyClientCert,
+//	        ClientCAs:  clientCAs,
+//	    },
+//	})
+//
+// Combine it with the middleware/mtls package to enforce the certificate,
+// check a CRL, and expose the client identity to handlers.
 
 package zerohttp
 
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"net"
 	"net/http"
 	"reflect"
@@ -187,6 +202,20 @@ type TLSConfig struct {
 	// Nil means ["h2", "http/1.1"]. Applied to the TLS server's tls.Config.
 	// Default: nil (h2 and http/1.1)
 	NextProtos []string
+
+	// ClientAuth determines the server's policy for TLS client authentication.
+	// Use tls.RequireAndVerifyClientCert with ClientCAs to enable mutual TLS.
+	// Applied to the HTTPS server's tls.Config, and to HTTP/3 and WebTransport
+	// servers that expose a TLS config.
+	// Default: tls.NoClientCert
+	ClientAuth tls.ClientAuthType
+
+	// ClientCAs defines the root CA certificates used to verify client
+	// certificates. Required when ClientAuth verifies client certificates.
+	// Applied to the HTTPS server's tls.Config, and to HTTP/3 and WebTransport
+	// servers that expose a TLS config.
+	// Default: nil
+	ClientCAs *x509.CertPool
 }
 
 type LifecycleConfig struct {

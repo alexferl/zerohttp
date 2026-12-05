@@ -39,6 +39,7 @@
 //   - [github.com/alexferl/zerohttp/middleware/securityheaders] - Security headers (CSP, HSTS, X-Frame-Options, etc.)
 //   - [github.com/alexferl/zerohttp/middleware/requestbodysize] - Request body size limiting
 //   - [github.com/alexferl/zerohttp/middleware/host] - Host header validation
+//   - [github.com/alexferl/zerohttp/middleware/mtls] - Mutual TLS client certificate verification
 //
 // Traffic Management:
 //   - [github.com/alexferl/zerohttp/middleware/ratelimit] - Token bucket or sliding window rate limiting

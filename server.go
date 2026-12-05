@@ -899,7 +899,8 @@ func createTLSServer(c Config, logger log.Logger) *http.Server {
 func applyTLSConfig(cfg TLSConfig, srv *http.Server) {
 	if srv.TLSConfig == nil {
 		if cfg.MinVersion == 0 && cfg.MaxVersion == 0 && cfg.CipherSuites == nil &&
-			cfg.CurvePreferences == nil && !cfg.SessionTicketsDisabled && cfg.NextProtos == nil {
+			cfg.CurvePreferences == nil && !cfg.SessionTicketsDisabled && cfg.NextProtos == nil &&
+			cfg.ClientAuth == tls.NoClientCert && cfg.ClientCAs == nil {
 			return
 		}
 		srv.TLSConfig = &tls.Config{
@@ -932,6 +933,12 @@ func applyTLSOptions(cfg *TLSConfig, tc *tls.Config) {
 	}
 	if cfg.NextProtos != nil {
 		tc.NextProtos = cfg.NextProtos
+	}
+	if cfg.ClientAuth != tls.NoClientCert {
+		tc.ClientAuth = cfg.ClientAuth
+	}
+	if cfg.ClientCAs != nil {
+		tc.ClientCAs = cfg.ClientCAs
 	}
 }
 
