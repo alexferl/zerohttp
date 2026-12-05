@@ -23,6 +23,7 @@ A lightweight, secure-by-default HTTP framework for Go. Built on `net/http` with
 - **Problem Details** - RFC 9457 compliant error responses
 - **Middleware** - CORS, rate limiting, auth, circuit breaker, and more
 - **Route introspection** - List routes and label requests by route pattern
+- **OpenAPI 3.1** - Generate a spec from typed handlers and your bind/validate structs
 - **Metrics** - Optional Prometheus-compatible metrics on a dedicated server
 - **Lifecycle hooks** - Pre/post startup and shutdown hooks
 - **Pluggable** - Bring your own validator, tracer, HTTP/3, WebSocket, SSE
@@ -128,6 +129,30 @@ app.GET("/users/{id}", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Reques
     return zh.R.JSON(w, http.StatusOK, user)
 }))
 ```
+
+### OpenAPI 3.1
+
+Typed handlers declare their request and response types, and the spec is generated from them:
+
+```go
+type CreateUserRequest struct {
+    Name string `json:"name" validate:"required,min=2"`
+}
+
+app.POST("/users", openapi.Handler[CreateUserRequest, User](
+    openapi.Endpoint{Summary: "Create a user", Status: http.StatusCreated},
+    func(w http.ResponseWriter, r *http.Request, req *CreateUserRequest) (*User, error) {
+        return createUser(req)
+    },
+))
+
+doc, _ := openapi.Collect(app, openapi.Config{
+    Info: openapi.Info{Title: "Users API", Version: "1.0.0"},
+})
+app.GET("/openapi.json", doc.Handler())
+```
+
+JSON only: no UI, no YAML. Schemas are derived from the same structs and `validate` tags used for binding. See [`examples/core/openapi`](examples/core/openapi).
 
 ### Response Helpers
 

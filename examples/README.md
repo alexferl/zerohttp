@@ -23,6 +23,7 @@ Basic functionality that doesn't require external dependencies beyond the standa
 - [**`hello_world/`**](core/hello_world/) - Simplest possible server
 - [**`lifecycle/`**](core/lifecycle/) - Server lifecycle hooks
 - [**`logger/`**](core/logger/) - Log level filtering
+- [**`openapi/`**](core/openapi/) - OpenAPI 3.1 document generated from typed handlers
 - [**`problem_detail/`**](core/problem_detail/) - RFC 7807 Problem Detail responses
 - [**`rendering/`**](core/rendering/) - Response rendering methods (JSON, HTML, text, blob, stream)
 - [**`request_tracing/`**](core/request_tracing/) - Request ID propagation for tracing
