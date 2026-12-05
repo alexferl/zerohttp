@@ -23,7 +23,7 @@ func TestNewDetail(t *testing.T) {
 func TestDetail_Set(t *testing.T) {
 	detail := NewDetail(400, "Bad request")
 
-	result := detail.Set("field", "email").Set("code", "INVALID")
+	result := detail.With("field", "email").With("code", "INVALID")
 
 	zhtest.AssertEqual(t, detail, result)
 	zhtest.AssertEqual(t, 2, len(detail.Extensions))
@@ -128,7 +128,7 @@ func TestDetail_Set_ExtensionsInitialization(t *testing.T) {
 
 	zhtest.AssertNil(t, p.Extensions)
 
-	result := p.Set("key", "value")
+	result := p.With("key", "value")
 
 	zhtest.AssertNotNil(t, p.Extensions)
 	val, ok := p.Extensions["key"]
@@ -136,7 +136,8 @@ func TestDetail_Set_ExtensionsInitialization(t *testing.T) {
 	zhtest.AssertEqual(t, "value", val)
 	zhtest.AssertEqual(t, p, result)
 
-	p.Set("another", 123).Set("third", true)
+	p.Set("another", 123)
+	p.Set("third", true)
 
 	zhtest.AssertEqual(t, 3, len(p.Extensions))
 	zhtest.AssertEqual(t, 123, p.Extensions["another"])
@@ -291,6 +292,41 @@ func TestAcceptsJSON(t *testing.T) {
 			zhtest.AssertEqual(t, tt.want, AcceptsJSON(req))
 		})
 	}
+}
+
+func TestDetail_Error(t *testing.T) {
+	t.Run("detail", func(t *testing.T) {
+		d := NewDetail(http.StatusNotFound, "not found")
+		zhtest.AssertEqual(t, "not found", d.Error())
+	})
+
+	t.Run("title", func(t *testing.T) {
+		d := NewDetail(http.StatusNotFound, "")
+		zhtest.AssertEqual(t, "Not Found", d.Error())
+	})
+
+	t.Run("status text", func(t *testing.T) {
+		d := &Detail{Status: http.StatusInternalServerError}
+		zhtest.AssertEqual(t, "Internal Server Error", d.Error())
+	})
+
+	t.Run("fallback", func(t *testing.T) {
+		d := &Detail{}
+		zhtest.AssertEqual(t, "problem detail", d.Error())
+	})
+
+	t.Run("nil", func(t *testing.T) {
+		var d *Detail
+		zhtest.AssertEqual(t, "problem detail", d.Error())
+	})
+}
+
+func TestDetail_ProblemDetail(t *testing.T) {
+	d := NewDetail(http.StatusBadRequest, "bad")
+	zhtest.AssertEqual(t, d, d.ProblemDetail())
+
+	var nilDetail *Detail
+	zhtest.AssertNil(t, nilDetail.ProblemDetail())
 }
 
 func equalValues(a, b any) bool {

@@ -11,7 +11,7 @@ import (
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
-// customProblemError implements ProblemDetailer without using ProblemError.
+// customProblemError implements ProblemDetailer without using ProblemDetail.
 type customProblemError struct{}
 
 func (e *customProblemError) Error() string { return "short and stout" }
@@ -28,14 +28,14 @@ func TestHandleHandlerError_ProblemDetail(t *testing.T) {
 		wantDetail string
 	}{
 		{
-			name:       "problem error",
-			err:        NewProblemError(http.StatusConflict, "User already exists"),
+			name:       "problem detail",
+			err:        NewProblemDetail(http.StatusConflict, "User already exists"),
 			wantStatus: http.StatusConflict,
 			wantDetail: "User already exists",
 		},
 		{
-			name:       "wrapped problem error",
-			err:        fmt.Errorf("lookup failed: %w", NewProblemError(http.StatusForbidden, "Forbidden")),
+			name:       "wrapped problem detail",
+			err:        fmt.Errorf("lookup failed: %w", NewProblemDetail(http.StatusForbidden, "Forbidden")),
 			wantStatus: http.StatusForbidden,
 			wantDetail: "Forbidden",
 		},
@@ -63,48 +63,48 @@ func TestHandleHandlerError_ProblemDetail(t *testing.T) {
 
 func TestHandleHandlerError_ProblemDetailInvalidStatus(t *testing.T) {
 	w := httptest.NewRecorder()
-	handleHandlerError(w, &ProblemError{Problem: NewProblemDetail(0, "bad status")})
+	handleHandlerError(w, NewProblemDetail(0, "bad status"))
 
 	zhtest.AssertWith(t, w).
 		Status(http.StatusInternalServerError).
 		JSONPathEqual("detail", "An unexpected error occurred")
 }
 
-func TestProblemError(t *testing.T) {
+func TestProblemDetail_Error(t *testing.T) {
 	t.Run("error string uses detail", func(t *testing.T) {
-		zhtest.AssertEqual(t, "User not found", NewProblemError(http.StatusNotFound, "User not found").Error())
+		zhtest.AssertEqual(t, "User not found", NewProblemDetail(http.StatusNotFound, "User not found").Error())
 	})
 
 	t.Run("error string falls back to title", func(t *testing.T) {
-		err := &ProblemError{Problem: NewProblemDetail(http.StatusNotFound, "")}
+		err := NewProblemDetail(http.StatusNotFound, "")
 		zhtest.AssertEqual(t, "Not Found", err.Error())
 	})
 
 	t.Run("set adds extension", func(t *testing.T) {
-		err := NewProblemError(http.StatusBadRequest, "bad").Set("code", "E1")
-		zhtest.AssertEqual(t, "E1", err.Problem.Extensions["code"])
+		err := NewProblemDetail(http.StatusBadRequest, "bad").With("code", "E1")
+		zhtest.AssertEqual(t, "E1", err.Extensions["code"])
 	})
 
-	t.Run("nil problem", func(t *testing.T) {
-		var err *ProblemError
-		zhtest.AssertEqual(t, "problem detail error", err.Error())
+	t.Run("nil detail", func(t *testing.T) {
+		var err *ProblemDetail
+		zhtest.AssertEqual(t, "problem detail", err.Error())
 		zhtest.AssertNil(t, err.ProblemDetail())
 	})
 }
 
 func TestIsProblemDetailError(t *testing.T) {
-	zhtest.AssertTrue(t, IsProblemDetailError(NewProblemError(http.StatusBadRequest, "bad")))
-	zhtest.AssertTrue(t, IsProblemDetailError(fmt.Errorf("wrapped: %w", NewProblemError(http.StatusConflict, "conflict"))))
+	zhtest.AssertTrue(t, IsProblemDetailError(NewProblemDetail(http.StatusBadRequest, "bad")))
+	zhtest.AssertTrue(t, IsProblemDetailError(fmt.Errorf("wrapped: %w", NewProblemDetail(http.StatusConflict, "conflict"))))
 	zhtest.AssertFalse(t, IsProblemDetailError(errors.New("plain error")))
 }
 
 func TestRouter_TypedErrors(t *testing.T) {
 	router := NewRouter()
 	router.GET("/missing", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-		return NewProblemError(http.StatusNotFound, "missing")
+		return NewProblemDetail(http.StatusNotFound, "missing")
 	}))
 	router.GET("/conflict", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-		return NewProblemError(http.StatusConflict, "already exists").Set("resource", "user")
+		return NewProblemDetail(http.StatusConflict, "already exists").With("resource", "user")
 	}))
 
 	t.Run("problem detail", func(t *testing.T) {
@@ -118,7 +118,7 @@ func TestRouter_TypedErrors(t *testing.T) {
 			JSONPathEqual("detail", "missing")
 	})
 
-	t.Run("problem error with extension", func(t *testing.T) {
+	t.Run("problem detail with extension", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/conflict", nil)
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)

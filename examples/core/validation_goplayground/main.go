@@ -69,7 +69,7 @@ func createUserHandler(w http.ResponseWriter, r *http.Request) error {
 				errors[e.Field()] = fmt.Sprintf("failed %s validation", e.Tag())
 			}
 			return zh.NewProblemDetail(http.StatusUnprocessableEntity, "Validation failed").
-				Set("errors", errors).
+				With("errors", errors).
 				Render(w)
 		}
 		return err

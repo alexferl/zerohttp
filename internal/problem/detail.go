@@ -67,13 +67,42 @@ func (p *Detail) MarshalJSON() ([]byte, error) {
 	return json.Marshal(result)
 }
 
-// Set adds an extension field to the problem detail and returns the Detail
-// for method chaining. Extension fields are included as top-level JSON properties.
-func (p *Detail) Set(key string, value any) *Detail {
+// Set adds an extension field to the problem detail. Extension fields are
+// included as top-level JSON properties.
+func (p *Detail) Set(key string, value any) {
 	if p.Extensions == nil {
 		p.Extensions = make(map[string]any)
 	}
 	p.Extensions[key] = value
+}
+
+// With adds an extension field and returns the Detail for method chaining.
+func (p *Detail) With(key string, value any) *Detail {
+	p.Set(key, value)
+	return p
+}
+
+// Error implements the error interface so a Detail can be returned from a
+// handler as an error. The detail message is preferred, then the title, then
+// the HTTP status text.
+func (p *Detail) Error() string {
+	if p == nil {
+		return "problem detail"
+	}
+	if p.Detail != "" {
+		return p.Detail
+	}
+	if p.Title != "" {
+		return p.Title
+	}
+	if text := http.StatusText(p.Status); text != "" {
+		return text
+	}
+	return "problem detail"
+}
+
+// ProblemDetail returns the detail itself, implementing ProblemDetailer.
+func (p *Detail) ProblemDetail() *Detail {
 	return p
 }
 

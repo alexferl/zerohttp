@@ -54,7 +54,7 @@ func init() {
 //   - Unknown fields return 422 Unprocessable Entity
 //   - Binding errors return 400 Bad Request
 //   - Request too large returns 413 Payload Too Large
-//   - Errors implementing [ProblemDetailer] (including *ProblemError) return
+//   - Errors implementing [ProblemDetailer] (including *ProblemDetail) return
 //     their specified status code
 //   - All other errors return 500 Internal Server Error
 //
@@ -98,8 +98,8 @@ func (h HandlerFunc) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // Returns appropriate HTTP responses for different error types.
 func handleHandlerError(w http.ResponseWriter, err error) {
 	// Typed errors that carry their own Problem Details take precedence.
-	// This covers *ProblemDetail and *ProblemError returned directly, as well
-	// as custom error types implementing ProblemDetailer.
+	// This covers *ProblemDetail returned directly, as well as custom error
+	// types implementing ProblemDetailer.
 	var pdErr ProblemDetailer
 	if errors.As(err, &pdErr) {
 		if pd := pdErr.ProblemDetail(); pd != nil && pd.Status >= 100 && pd.Status <= 599 {
