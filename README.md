@@ -22,7 +22,7 @@ A lightweight, secure-by-default HTTP framework for Go. Built on `net/http` with
 - **Validation** - Built-in struct validation with 40+ validators
 - **Problem Details** - RFC 9457 compliant error responses
 - **Middleware** - CORS, rate limiting, auth, circuit breaker, and more
-- **Metrics** - Prometheus-compatible metrics at `/metrics`
+- **Metrics** - Optional Prometheus-compatible metrics on a dedicated server
 - **Lifecycle hooks** - Pre/post startup and shutdown hooks
 - **Pluggable** - Bring your own validator, tracer, HTTP/3, WebSocket, SSE
 

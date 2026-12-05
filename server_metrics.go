@@ -1,4 +1,5 @@
-// Package zerohttp provides metrics server support. See [Server.Metrics] and [Server.MetricsAddr].
+// This file provides metrics server support. See [Server.Metrics] and [Server.MetricsAddr].
+
 package zerohttp
 
 import (

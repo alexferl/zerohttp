@@ -9,8 +9,8 @@ import (
 // Config allows customization of metrics behavior.
 type Config struct {
 	// Enabled determines if metrics are collected.
-	// nil = use default (enabled), true = enabled, false = disabled
-	// Default: nil (enabled)
+	// nil = use default (disabled), true = enabled, false = disabled
+	// Default: nil (disabled)
 	Enabled *bool
 
 	// Endpoint is the path where metrics are exposed.

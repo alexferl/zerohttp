@@ -6,9 +6,12 @@
 //
 // # Quick Start
 //
-// Metrics are enabled by default and exposed at /metrics:
+// Metrics are opt-in. Enable them explicitly; they are then exposed at /metrics
+// on a separate server bound to localhost:9090 by default:
 //
-//	app := zh.New() // Metrics automatically available at /metrics
+//	app := zh.New(zh.Config{
+//	    Metrics: metrics.Config{Enabled: new(true)},
+//	})
 //
 //	// Access metrics in handlers
 //	app.GET("/orders", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
@@ -43,7 +46,7 @@
 //
 //	app := zh.New(zh.Config{
 //	    Metrics: metrics.Config{
-//	        Enabled:      true,
+//	        Enabled:      new(true),
 //	        Endpoint:     "/metrics",
 //	        ExcludedPaths: []string{"/health", "/readyz"},
 //	        CustomLabels: func(r *http.Request) map[string]string {

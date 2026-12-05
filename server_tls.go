@@ -1,4 +1,5 @@
-// Package zerohttp provides TLS and HTTPS server support. See [Server.ListenAndServeTLS] and [Server.StartAutoTLS].
+// This file provides TLS and HTTPS server support. See [Server.ListenAndServeTLS] and [Server.StartAutoTLS].
+
 package zerohttp
 
 import (

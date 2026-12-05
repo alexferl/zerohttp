@@ -1,4 +1,4 @@
-// Package zerohttp provides configuration structs for zerohttp servers.
+// This file provides configuration structs for zerohttp servers.
 //
 // The main [Config] struct holds server configuration including address,
 // TLS settings, lifecycle hooks, and middleware configuration.
@@ -31,6 +31,7 @@
 //	        CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
 //	    },
 //	})
+
 package zerohttp
 
 import (
@@ -106,7 +107,7 @@ type Config struct {
 	Metrics metrics.Config
 
 	// Tracer holds the configuration for the tracing middleware.
-	// Default: DefaultTracerConfig
+	// Default: tracer.DefaultConfig
 	Tracer tracer.Config
 
 	// Validator is an optional struct validator for validating request data.
@@ -358,7 +359,7 @@ type ShutdownHookConfig struct {
 //	    // Custom registration or no-op
 //	}
 //
-//	app := zerohttp.New(zh.ConfigValidator: &myValidator{v: validator.New()}})
+//	app := zerohttp.New(zerohttp.Config{Validator: &myValidator{v: validator.New()}})
 type Validator interface {
 	// Struct validates a struct using `validate` struct tags.
 	// It returns an error containing all validation failures, or nil if valid.

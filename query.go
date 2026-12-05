@@ -1,4 +1,4 @@
-// Package zerohttp provides query parameter extraction with type conversion.
+// This file provides query parameter extraction with type conversion.
 //
 // The Query extractor provides type-safe access to URL query parameters:
 //
@@ -22,6 +22,7 @@
 //	if err := zh.Bind.Query(r, &req); err != nil {
 //	    return err
 //	}
+
 package zerohttp
 
 import (

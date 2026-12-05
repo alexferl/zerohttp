@@ -312,7 +312,7 @@
 // Validate.Struct returns a ValidationErrors map keyed by field name:
 //
 //	if err := zh.Validate.Struct(&user); err != nil {
-//	    var ve zh.ValidationErrors
+//	    var ve validator.ValidationErrors
 //	    if errors.As(err, &ve) {
 //	        errs := ve.FieldErrors("Email")
 //	        for _, e := range errs {
@@ -320,7 +320,8 @@
 //	        }
 //
 //	        if ve.HasErrors() {
-//	            pd := zh.NewValidationProblemDetail("Validation failed", ve)
+//	            pd := zh.NewProblemDetail(http.StatusUnprocessableEntity, "Validation failed")
+//	            pd.Set("errors", ve.ValidationErrors())
 //	            pd.Render(w)
 //	        }
 //	    }
@@ -378,13 +379,15 @@
 //
 // # Metrics
 //
-// Prometheus-compatible metrics are automatically collected:
+// Prometheus-compatible metrics are opt-in and must be enabled explicitly:
 //
-//	// Metrics exposed at /metrics by default
-//	app := zh.New() // No configuration needed
+//	// Enable metrics and expose them at /metrics
+//	app := zh.New(zh.Config{
+//	    Metrics: metrics.Config{Enabled: new(true)},
+//	})
 //
 //	// Access registry in handlers
-//	reg := metrics.GetRegistry(r.Context())
+//	reg := metrics.SafeRegistry(metrics.GetRegistry(r.Context()))
 //	counter := reg.Counter("orders_total", "status")
 //	counter.WithLabelValues("completed").Inc()
 //
@@ -397,7 +400,7 @@
 //
 //	app := zh.New(zh.Config{
 //	    Validator: myValidator,
-//	    Tracer:    myTracer,
+//	    Tracer:    tracer.Config{TracerField: myTracer},
 //	    Extensions: zh.ExtensionsConfig{
 //	        AutocertManager:    myCertManager,
 //	        HTTP3Server:        myH3Server,
@@ -432,7 +435,7 @@
 //
 // Integrate your preferred tracing solution:
 //
-//	app := zh.New(zh.Config{Tracer: myTracer})
+//	app := zh.New(zh.Config{Tracer: tracer.Config{TracerField: myTracer}})
 //	app.Use(tracer.New(myTracer))
 //
 //	// In handlers
@@ -480,7 +483,7 @@
 //	    },
 //	})
 //
-//	app.GET("/events", func(w http.ResponseWriter, r *http.Request) error {
+//	app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 //	    provider := app.SSEProvider()
 //	    stream, err := provider.New(w, r)
 //	    if err != nil {
@@ -493,7 +496,7 @@
 //	        time.Sleep(1 * time.Second)
 //	    }
 //	    return nil
-//	})
+//	}))
 //
 // # WebSocket
 //
@@ -505,7 +508,7 @@
 //	    },
 //	})
 //
-//	app.GET("/ws", func(w http.ResponseWriter, r *http.Request) error {
+//	app.GET("/ws", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 //	    ws, err := app.WebSocketUpgrader().Upgrade(w, r)
 //	    if err != nil {
 //	        return err
@@ -513,7 +516,7 @@
 //	    defer ws.Close()
 //	    // Handle connection...
 //	    return nil
-//	})
+//	}))
 //
 // # WebTransport
 //

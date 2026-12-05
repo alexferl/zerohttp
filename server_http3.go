@@ -1,4 +1,5 @@
-// Package zerohttp provides HTTP/3 server support. See [Server.ListenAndServeHTTP3].
+// This file provides HTTP/3 server support. See [Server.ListenAndServeHTTP3].
+
 package zerohttp
 
 import (
