@@ -41,6 +41,11 @@ type Record struct {
 	ETag         string
 	LastModified time.Time
 	VaryHeaders  map[string]string
+
+	// StoredAt is when the record was written to the cache. It is used to
+	// decide whether the response is fresh or stale. A zero value means the
+	// record predates stale-while-revalidate and is treated as fresh.
+	StoredAt time.Time
 }
 
 // Config configures the HTTP cache middleware.
@@ -52,6 +57,18 @@ type Config struct {
 	// DefaultTTL is the default cache duration.
 	// Default: 1m
 	DefaultTTL time.Duration
+
+	// StaleTTL is how long after DefaultTTL a cached response may still be
+	// served while it is refreshed in the background. Set to 0 to disable
+	// stale-while-revalidate.
+	// Default: 0
+	StaleTTL time.Duration
+
+	// Singleflight coalesces concurrent cache misses for the same key so
+	// only one request reaches the origin. Use a pointer to distinguish
+	// between "not set" and "explicitly false".
+	// Default: true
+	Singleflight *bool
 
 	// MaxBodySize is the maximum response body size to cache (in bytes).
 	// Responses larger than this are not cached.
@@ -110,6 +127,8 @@ type Config struct {
 var DefaultConfig = Config{
 	CacheControl:  "private, max-age=60",
 	DefaultTTL:    time.Minute,
+	StaleTTL:      0,
+	Singleflight:  new(true),
 	MaxBodySize:   10 * 1024 * 1024,
 	MaxEntries:    10000,
 	ETag:          new(true),
