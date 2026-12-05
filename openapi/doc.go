@@ -4,9 +4,38 @@
 // JSON only: there is no UI and no YAML output. Serve the generated document
 // with [Document.Handler] and point whatever client you prefer at it.
 //
+// # Typed Handlers
+//
+// [Handler] registers an endpoint whose request and response types are used
+// to build the operation:
+//
+//	app.POST("/users", openapi.Handler[CreateUserRequest, User](
+//	    openapi.Endpoint{Summary: "Create a user", Status: http.StatusCreated},
+//	    func(w http.ResponseWriter, r *http.Request, req *CreateUserRequest) (*User, error) {
+//	        return createUser(req)
+//	    },
+//	))
+//
+// The handler binds path parameters (path tags), query parameters (query
+// tags), and a JSON request body (json tags), validates the request, and
+// renders the response. Use [NoBody] and [NoContent] when either side has no
+// payload.
+//
+// [Collect] walks the registered routes and builds the document:
+//
+//	doc, err := openapi.Collect(app, openapi.Config{
+//	    Info: openapi.Info{Title: "Users API", Version: "1.0.0"},
+//	})
+//	if err != nil {
+//	    return err
+//	}
+//	app.GET("/openapi.json", doc.Handler())
+//
+// Routes registered with a plain http.Handler are ignored.
+//
 // # Document
 //
-// Build a document directly:
+// Build a document directly when you need full control:
 //
 //	set := openapi.NewSchemaSet()
 //	schema, err := set.Schema(reflect.TypeOf(CreateUserRequest{}))

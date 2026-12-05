@@ -1,0 +1,291 @@
+package openapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	zh "github.com/alexferl/zerohttp"
+)
+
+type testUserReq struct {
+	ID      int    `path:"id" json:"-" validate:"required,gte=1"`
+	Verbose bool   `query:"verbose" json:"-"`
+	Name    string `json:"name" validate:"required,min=2"`
+}
+
+type testUserResp struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
+type testIDReq struct {
+	ID int `path:"id" json:"-" validate:"required,gte=1"`
+}
+
+type testOptionalReq struct {
+	ID   int    `path:"id" json:"-"`
+	Name string `json:"name"`
+}
+
+type testQueryReq struct {
+	ID      int  `path:"id" json:"-"`
+	Verbose bool `query:"verbose" json:"-"`
+}
+
+func TestHandler_BindsAndRenders(t *testing.T) {
+	router := zh.NewRouter()
+	router.POST("/users/{id}", Handler[testUserReq, testUserResp](
+		Endpoint{Status: http.StatusCreated},
+		func(w http.ResponseWriter, r *http.Request, req *testUserReq) (*testUserResp, error) {
+			return &testUserResp{ID: req.ID, Name: req.Name}, nil
+		},
+	))
+
+	req := httptest.NewRequest(http.MethodPost, "/users/42?verbose=true", strings.NewReader(`{"name":"alex"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var got testUserResp
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if got.ID != 42 || got.Name != "alex" {
+		t.Fatalf("response = %+v", got)
+	}
+}
+
+func TestHandler_ValidationError(t *testing.T) {
+	router := zh.NewRouter()
+	router.POST("/users/{id}", Handler[testUserReq, testUserResp](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *testUserReq) (*testUserResp, error) {
+			return &testUserResp{}, nil
+		},
+	))
+
+	req := httptest.NewRequest(http.MethodPost, "/users/1", strings.NewReader(`{"name":"x"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandler_BindError(t *testing.T) {
+	router := zh.NewRouter()
+	router.POST("/users/{id}", Handler[testUserReq, testUserResp](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *testUserReq) (*testUserResp, error) {
+			return &testUserResp{}, nil
+		},
+	))
+
+	req := httptest.NewRequest(http.MethodPost, "/users/1", strings.NewReader(`{invalid`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandler_ReturnedError(t *testing.T) {
+	router := zh.NewRouter()
+	router.GET("/fail", Handler[NoBody, testUserResp](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *NoBody) (*testUserResp, error) {
+			return nil, zh.NewProblemError(http.StatusNotFound, "not found")
+		},
+	))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/fail", nil))
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Type"); got != "application/problem+json" {
+		t.Fatalf("Content-Type = %q", got)
+	}
+}
+
+func TestHandler_NoContent(t *testing.T) {
+	router := zh.NewRouter()
+	router.DELETE("/users/{id}", Handler[testIDReq, NoContent](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *testIDReq) (*NoContent, error) {
+			return &NoContent{}, nil
+		},
+	))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/users/7", nil))
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if rec.Body.Len() != 0 {
+		t.Fatalf("body = %q, want empty", rec.Body.String())
+	}
+}
+
+func TestHandler_EmptyBody(t *testing.T) {
+	router := zh.NewRouter()
+	router.POST("/ping", Handler[NoBody, map[string]string](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *NoBody) (*map[string]string, error) {
+			resp := map[string]string{"pong": "ok"}
+			return &resp, nil
+		},
+	))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/ping", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"pong":"ok"}` {
+		t.Fatalf("body = %s", got)
+	}
+}
+
+func TestHandler_DefaultStatus(t *testing.T) {
+	router := zh.NewRouter()
+	router.GET("/users/{id}", Handler[testIDReq, testUserResp](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *testIDReq) (*testUserResp, error) {
+			return &testUserResp{ID: req.ID}, nil
+		},
+	))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/users/3", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
+func TestHandler_UnknownField(t *testing.T) {
+	router := zh.NewRouter()
+	router.POST("/users/{id}", Handler[testUserReq, testUserResp](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *testUserReq) (*testUserResp, error) {
+			return &testUserResp{}, nil
+		},
+	))
+
+	req := httptest.NewRequest(http.MethodPost, "/users/1", strings.NewReader(`{"name":"alex","extra":1}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandler_NonStructRequest(t *testing.T) {
+	router := zh.NewRouter()
+	router.POST("/echo", Handler[map[string]any, map[string]any](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *map[string]any) (*map[string]any, error) {
+			return req, nil
+		},
+	))
+
+	req := httptest.NewRequest(http.MethodPost, "/echo", strings.NewReader(`{"a":"b"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"a":"b"}` {
+		t.Fatalf("body = %s", got)
+	}
+}
+
+func TestHandler_ChunkedEmptyBody(t *testing.T) {
+	router := zh.NewRouter()
+	router.POST("/users/{id}", Handler[testOptionalReq, testUserResp](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *testOptionalReq) (*testUserResp, error) {
+			return &testUserResp{ID: req.ID, Name: req.Name}, nil
+		},
+	))
+
+	req := httptest.NewRequest(http.MethodPost, "/users/1", strings.NewReader(""))
+	req.ContentLength = -1
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandler_EmptyStructRequest(t *testing.T) {
+	router := zh.NewRouter()
+	router.POST("/empty", Handler[struct{}, testUserResp](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *struct{}) (*testUserResp, error) {
+			return &testUserResp{}, nil
+		},
+	))
+
+	req := httptest.NewRequest(http.MethodPost, "/empty", strings.NewReader(`{"ignored":true}`))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandler_BindPathError(t *testing.T) {
+	router := zh.NewRouter()
+	router.GET("/users/{id}", Handler[testIDReq, testUserResp](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *testIDReq) (*testUserResp, error) {
+			return &testUserResp{}, nil
+		},
+	))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/users/not-an-int", nil))
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandler_BindQueryError(t *testing.T) {
+	router := zh.NewRouter()
+	router.GET("/users/{id}", Handler[testQueryReq, testUserResp](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *testQueryReq) (*testUserResp, error) {
+			return &testUserResp{}, nil
+		},
+	))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/users/1?verbose=notabool", nil))
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
