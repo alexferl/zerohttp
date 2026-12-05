@@ -33,6 +33,25 @@
 //
 // Routes registered with a plain http.Handler are ignored.
 //
+// # Security
+//
+// Declare security schemes together with the middleware that implements them.
+// Collect infers which operations require a scheme from each route's
+// middleware chain:
+//
+//	auth := jwtauth.New(jwtauth.Config{...})
+//	app.Use(auth)
+//
+//	doc, err := openapi.Collect(app, openapi.Config{
+//	    Info: openapi.Info{Title: "Users API", Version: "1.0.0"},
+//	    Security: []openapi.Security{
+//	        openapi.HTTPBearer("bearerAuth", auth),
+//	    },
+//	})
+//
+// Matching compares middleware values, so wrapping a middleware hides it from
+// inference. Set Endpoint.Security to override inference for an operation.
+//
 // # Document
 //
 // Build a document directly when you need full control:
