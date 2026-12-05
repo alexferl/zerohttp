@@ -2,6 +2,8 @@ package zerohttp
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"net/http"
 	"reflect"
@@ -144,4 +146,44 @@ func TestSSEProvider(t *testing.T) {
 	cfg.Extensions.SSEProvider = mockProvider
 
 	zhtest.AssertNotNil(t, cfg.Extensions.SSEProvider)
+}
+
+func TestApplyTLSOptions_ClientAuth(t *testing.T) {
+	pool := x509.NewCertPool()
+	tc := &tls.Config{}
+
+	applyTLSOptions(&TLSConfig{
+		ClientAuth: tls.RequireAndVerifyClientCert,
+		ClientCAs:  pool,
+	}, tc)
+
+	zhtest.AssertEqual(t, tls.RequireAndVerifyClientCert, tc.ClientAuth)
+	zhtest.AssertTrue(t, tc.ClientCAs == pool)
+}
+
+func TestApplyTLSConfig_ClientAuthCreatesConfig(t *testing.T) {
+	srv := &http.Server{}
+
+	applyTLSConfig(TLSConfig{ClientAuth: tls.RequireAnyClientCert}, srv)
+
+	zhtest.AssertNotNil(t, srv.TLSConfig)
+	zhtest.AssertEqual(t, tls.RequireAnyClientCert, srv.TLSConfig.ClientAuth)
+}
+
+func TestApplyTLSConfig_ClientCAsCreatesConfig(t *testing.T) {
+	pool := x509.NewCertPool()
+	srv := &http.Server{}
+
+	applyTLSConfig(TLSConfig{ClientCAs: pool}, srv)
+
+	zhtest.AssertNotNil(t, srv.TLSConfig)
+	zhtest.AssertTrue(t, srv.TLSConfig.ClientCAs == pool)
+}
+
+func TestApplyTLSConfig_NoOptions(t *testing.T) {
+	srv := &http.Server{}
+
+	applyTLSConfig(TLSConfig{}, srv)
+
+	zhtest.AssertNil(t, srv.TLSConfig)
 }

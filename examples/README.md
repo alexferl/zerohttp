@@ -68,6 +68,7 @@ Demonstrations of built-in and custom middleware.
 - [**`jwtauth_lestrrat_jwx/`**](middleware/jwtauth_lestrrat_jwx/) - lestrrat-go/jwx integration (has go.mod)
 - [**`jwtauth_refresh/`**](middleware/jwtauth_refresh/) - JWT refresh token flow
 - [**`mediatype/`**](middleware/mediatype/) - Media type negotiation for content versioning
+- [**`mtls/`**](middleware/mtls/) - Mutual TLS with client certificate verification and CRL checks
 - [**`nocache/`**](middleware/nocache/) - Cache control headers
 - [**`prefer/`**](middleware/prefer/) - RFC 7240 Prefer header parsing
 - [**`ratelimit/`**](middleware/ratelimit/) - Rate limiting (in-memory)
