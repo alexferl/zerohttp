@@ -114,6 +114,15 @@ func (s *SchemaSet) Schemas() map[string]*Schema {
 	return s.schemas
 }
 
+// AddComponent registers a named component schema and returns a reference to
+// it. It is intended for shared schemas that are not derived from Go types.
+// Registering the same name again replaces the schema.
+func (s *SchemaSet) AddComponent(name string, schema *Schema) *Schema {
+	s.byName[name] = nil
+	s.schemas[name] = schema
+	return &Schema{Ref: Ref(name)}
+}
+
 // Schema returns the JSON Schema for t. Named struct types are registered as
 // components and returned as a $ref; anonymous structs are inlined.
 func (s *SchemaSet) Schema(t reflect.Type) (*Schema, error) {
