@@ -59,6 +59,7 @@
 //   - [github.com/alexferl/zerohttp/middleware/contentencoding] - Content-Encoding negotiation
 //   - [github.com/alexferl/zerohttp/middleware/contentcharset] - Content-Type charset validation
 //   - [github.com/alexferl/zerohttp/middleware/mediatype] - Media type negotiation with wildcard and suffix support
+//   - [github.com/alexferl/zerohttp/middleware/digest] - Content-Digest and Repr-Digest (RFC 9530)
 //
 // Caching:
 //   - [github.com/alexferl/zerohttp/middleware/cache] - HTTP caching with ETag and Last-Modified

@@ -1,0 +1,93 @@
+package digest
+
+import (
+	"net/http"
+
+	"github.com/alexferl/zerohttp/httpx"
+)
+
+// Algorithm is a digest algorithm name from the HTTP Digest Algorithm registry.
+type Algorithm string
+
+const (
+	// SHA256 is the SHA-256 algorithm. It is the default.
+	SHA256 Algorithm = "sha-256"
+
+	// SHA512 is the SHA-512 algorithm.
+	SHA512 Algorithm = "sha-512"
+)
+
+// Field selects which digest header to send.
+type Field string
+
+const (
+	// ContentDigest is a digest of the content as sent, after content codings.
+	ContentDigest Field = "Content-Digest"
+
+	// ReprDigest is a digest of the selected representation, before content
+	// codings.
+	ReprDigest Field = "Repr-Digest"
+)
+
+// Config allows customization of digest middleware behavior.
+type Config struct {
+	// Algorithms is the ordered list of digest algorithms to compute.
+	// Unknown algorithms are ignored.
+	// Default: [SHA256]
+	Algorithms []Algorithm
+
+	// Fields is the ordered list of digest headers to send.
+	// Unknown fields are ignored.
+	// Default: [ContentDigest, ReprDigest]
+	Fields []Field
+
+	// MaxBufferSize is the maximum response body size to buffer so the digest
+	// can be computed before the response is written. Responses larger than
+	// this are sent without digest headers.
+	// A negative value buffers without limit.
+	// Default: 1MB
+	MaxBufferSize int64
+
+	// SkipStatusCodes contains status codes that should not have digest
+	// headers generated.
+	// Default: 204, 304
+	SkipStatusCodes map[int]struct{}
+
+	// SkipContentTypes contains content types that should not have digest
+	// headers generated. Content type parameters are ignored.
+	// Default: [text/event-stream]
+	SkipContentTypes map[string]struct{}
+
+	// ExcludedPaths contains paths to skip digest generation.
+	// Supports exact matches, prefixes (ending with /), and wildcards (ending with *).
+	// Cannot be used with IncludedPaths - setting both will panic.
+	// Default: []
+	ExcludedPaths []string
+
+	// IncludedPaths contains paths where digest generation is explicitly applied.
+	// If set, digests are only generated for paths matching these patterns.
+	// Cannot be used with ExcludedPaths - setting both will panic.
+	// Default: []
+	IncludedPaths []string
+
+	// ExcludedFunc is a custom function to determine if digest generation
+	// should be skipped for a request.
+	ExcludedFunc func(r *http.Request) bool
+}
+
+// DefaultConfig contains the default values for digest configuration.
+var DefaultConfig = Config{
+	Algorithms:    []Algorithm{SHA256},
+	Fields:        []Field{ContentDigest, ReprDigest},
+	MaxBufferSize: 1024 * 1024, // 1MB
+	SkipStatusCodes: map[int]struct{}{
+		http.StatusNoContent:   {},
+		http.StatusNotModified: {},
+	},
+	SkipContentTypes: map[string]struct{}{
+		httpx.MIMETextEventStream: {}, // SSE streaming
+	},
+	ExcludedPaths: []string{},
+	IncludedPaths: []string{},
+	ExcludedFunc:  nil,
+}
