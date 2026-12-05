@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 )
 
@@ -126,7 +127,34 @@ func TestType_JSON(t *testing.T) {
 			if string(data) != tt.want {
 				t.Fatalf("Marshal = %s, want %s", data, tt.want)
 			}
+
+			var got Type
+			if err := json.Unmarshal(data, &got); err != nil {
+				t.Fatalf("Unmarshal error = %v", err)
+			}
+			if !slices.Equal(got, tt.typ) {
+				t.Fatalf("Unmarshal = %v, want %v", got, tt.typ)
+			}
 		})
+	}
+}
+
+func TestType_UnmarshalJSON_Invalid(t *testing.T) {
+	var typ Type
+	if err := json.Unmarshal([]byte(`123`), &typ); err == nil {
+		t.Fatal("expected error unmarshaling a number")
+	}
+}
+
+func TestType_MarshalJSON_NonAddressable(t *testing.T) {
+	// A Schema value passed to json.Marshal is not addressable. The value
+	// receiver on Type ensures the field still encodes as a string.
+	data, err := json.Marshal(Schema{Type: Type{TypeString}})
+	if err != nil {
+		t.Fatalf("Marshal error = %v", err)
+	}
+	if string(data) != `{"type":"string"}` {
+		t.Fatalf("Marshal = %s, want {\"type\":\"string\"}", data)
 	}
 }
 
