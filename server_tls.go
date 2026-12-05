@@ -42,16 +42,11 @@ func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
 	// Load certificates if provided
 	if certFile != "" && keyFile != "" {
 		s.logger.Debug("Loading TLS certificates", log.F("cert", certFile), log.F("key", keyFile))
-		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
-		if err != nil {
+		if err := s.loadTLSCertificate(certFile, keyFile); err != nil {
 			s.mu.Unlock()
 			s.logger.Error("Failed to load TLS certificates", log.E(err))
 			return fmt.Errorf("failed to load certificates: %w", err)
 		}
-		if s.tlsServer.TLSConfig == nil {
-			s.tlsServer.TLSConfig = &tls.Config{}
-		}
-		s.tlsServer.TLSConfig.Certificates = []tls.Certificate{cert}
 	}
 
 	var err error

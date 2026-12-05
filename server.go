@@ -400,12 +400,10 @@ func (s *Server) Start() error {
 		// Load cert/key if paths are specified
 		if s.certFile != "" && s.keyFile != "" &&
 			(len(s.tlsServer.TLSConfig.Certificates) == 0 && s.tlsServer.TLSConfig.GetCertificate == nil) {
-			cert, err := tls.LoadX509KeyPair(s.certFile, s.keyFile)
-			if err != nil {
+			if err := s.loadTLSCertificate(s.certFile, s.keyFile); err != nil {
 				s.logger.Error("Failed to load TLS certificate", log.E(err))
 				return fmt.Errorf("failed to load certificate files: %w", err)
 			}
-			s.tlsServer.TLSConfig.Certificates = []tls.Certificate{cert}
 		}
 	}
 

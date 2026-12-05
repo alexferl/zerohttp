@@ -33,6 +33,9 @@ func main() {
 			// Require a client certificate and verify it against the CA.
 			ClientAuth: tls.RequireAndVerifyClientCert,
 			ClientCAs:  clientCAs,
+
+			// Reload the server certificate when the files change.
+			ReloadCertificates: new(true),
 		},
 	})
 
