@@ -143,11 +143,13 @@ type CookieConfig struct {
 
 	// Secure indicates if the cookie should only be sent over HTTPS.
 	// Default: true (recommended for production)
-	Secure bool
+	// Use a pointer to distinguish between "not set" and "explicitly set to false".
+	Secure *bool
 
 	// HttpOnly indicates if the cookie should be inaccessible to JavaScript.
 	// Default: true (highly recommended for security)
-	HttpOnly bool
+	// Use a pointer to distinguish between "not set" and "explicitly set to false".
+	HttpOnly *bool
 
 	// SameSite sets the SameSite attribute for the cookie.
 	// Valid values: "Strict", "Lax", "None".
@@ -170,8 +172,8 @@ type CookieConfig struct {
 var DefaultCookieConfig = CookieConfig{
 	Name:        "access_token",
 	Path:        "/",
-	Secure:      true,
-	HttpOnly:    true,
+	Secure:      new(true),
+	HttpOnly:    new(true),
 	SameSite:    http.SameSiteStrictMode,
 	RefreshPath: "/auth",
 	RefreshName: "refresh_token",

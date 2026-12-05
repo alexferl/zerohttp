@@ -119,9 +119,11 @@ func main() {
 			Enabled:     true,
 			Path:        "/",
 			RefreshPath: "/auth",
-			Secure:      false, // Set to true in production (HTTPS only)
-			HttpOnly:    true,  // Prevents JavaScript access
-			SameSite:    http.SameSiteStrictMode,
+			// Secure and HttpOnly default to true. Secure is disabled here
+			// only because this example runs over plain HTTP locally.
+			Secure:   new(false),
+			HttpOnly: new(true), // Prevents JavaScript access
+			SameSite: http.SameSiteStrictMode,
 		},
 	}
 
