@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -172,10 +173,33 @@ func TestRateLimitHeaders(t *testing.T) {
 
 	zhtest.AssertWith(t, w).
 		Status(http.StatusOK).
+		Header("RateLimit-Limit", "5").
+		HeaderExists("RateLimit-Remaining").
+		HeaderExists("RateLimit-Reset").
+		Header("RateLimit-Policy", `"default";q=5;w=60`).
+		HeaderNotExists("X-RateLimit-Limit")
+}
+
+func TestRateLimitLegacyHeaders(t *testing.T) {
+	middleware := New(Config{
+		Rate:           5,
+		Window:         time.Minute,
+		Algorithm:      TokenBucket,
+		IncludeHeaders: new(true),
+		HeaderStyle:    HeaderStyleLegacy,
+	})
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
+	req := zhtest.NewRequest(http.MethodGet, "/test").Build()
+	req.RemoteAddr = "127.0.0.1:12345"
+	w := zhtest.Serve(handler, req)
+
+	zhtest.AssertWith(t, w).
+		Status(http.StatusOK).
 		Header("X-RateLimit-Limit", "5").
 		HeaderExists("X-RateLimit-Remaining").
 		HeaderExists("X-RateLimit-Reset").
-		Header("X-RateLimit-Window", "1m0s")
+		Header("X-RateLimit-Window", "1m0s").
+		HeaderNotExists("RateLimit-Limit")
 }
 
 func TestRateLimitNoHeaders(t *testing.T) {
@@ -191,7 +215,15 @@ func TestRateLimitNoHeaders(t *testing.T) {
 	w := zhtest.Serve(handler, req)
 
 	zhtest.AssertWith(t, w).Status(http.StatusOK)
-	for _, hdr := range []string{"X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"} {
+	for _, hdr := range []string{
+		"X-RateLimit-Limit",
+		"X-RateLimit-Remaining",
+		"X-RateLimit-Reset",
+		"RateLimit-Limit",
+		"RateLimit-Remaining",
+		"RateLimit-Reset",
+		"RateLimit-Policy",
+	} {
 		zhtest.AssertWith(t, w).HeaderNotExists(hdr)
 	}
 }
@@ -662,4 +694,106 @@ func TestRateLimit_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 			IncludedPaths: []string{"/api"},
 		})
 	})
+}
+
+func TestRateLimitStandardHeaders(t *testing.T) {
+	middleware := New(Config{
+		Rate:           5,
+		Window:         time.Minute,
+		IncludeHeaders: new(true),
+		HeaderStyle:    HeaderStyleStandard,
+	})
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := zhtest.NewRequest(http.MethodGet, "/test").Build()
+	req.RemoteAddr = "127.0.0.1:12345"
+	w := zhtest.Serve(handler, req)
+
+	zhtest.AssertWith(t, w).
+		Status(http.StatusOK).
+		Header(httpx.HeaderRateLimitLimit, "5").
+		HeaderExists(httpx.HeaderRateLimitRemaining).
+		HeaderExists(httpx.HeaderRateLimitReset).
+		Header(httpx.HeaderRateLimitPolicy, `"default";q=5;w=60`).
+		HeaderNotExists(httpx.HeaderXRateLimitLimit)
+
+	reset, err := strconv.Atoi(w.Header().Get(httpx.HeaderRateLimitReset))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, reset >= 0 && reset <= 60)
+}
+
+func TestRateLimitBothHeaderStyles(t *testing.T) {
+	middleware := New(Config{
+		Rate:           5,
+		Window:         time.Minute,
+		IncludeHeaders: new(true),
+		HeaderStyle:    HeaderStyleBoth,
+	})
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := zhtest.NewRequest(http.MethodGet, "/test").Build()
+	req.RemoteAddr = "127.0.0.1:12345"
+	w := zhtest.Serve(handler, req)
+
+	zhtest.AssertWith(t, w).
+		Header(httpx.HeaderXRateLimitLimit, "5").
+		Header(httpx.HeaderRateLimitLimit, "5").
+		Header(httpx.HeaderRateLimitPolicy, `"default";q=5;w=60`)
+}
+
+func TestRateLimitStandardHeadersDisabled(t *testing.T) {
+	middleware := New(Config{
+		Rate:           5,
+		Window:         time.Minute,
+		IncludeHeaders: new(false),
+		HeaderStyle:    HeaderStyleStandard,
+	})
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := zhtest.NewRequest(http.MethodGet, "/test").Build()
+	req.RemoteAddr = "127.0.0.1:12345"
+	w := zhtest.Serve(handler, req)
+
+	for _, header := range []string{
+		httpx.HeaderRateLimitLimit,
+		httpx.HeaderRateLimitRemaining,
+		httpx.HeaderRateLimitReset,
+		httpx.HeaderRateLimitPolicy,
+		httpx.HeaderXRateLimitLimit,
+	} {
+		zhtest.AssertWith(t, w).HeaderNotExists(header)
+	}
+}
+
+func TestRateLimitUnknownHeaderStyleFallsBackToStandard(t *testing.T) {
+	middleware := New(Config{
+		Rate:           5,
+		Window:         time.Minute,
+		IncludeHeaders: new(true),
+		HeaderStyle:    "unknown",
+	})
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := zhtest.NewRequest(http.MethodGet, "/test").Build()
+	req.RemoteAddr = "127.0.0.1:12345"
+	w := zhtest.Serve(handler, req)
+
+	zhtest.AssertWith(t, w).
+		HeaderExists(httpx.HeaderRateLimitLimit).
+		HeaderNotExists(httpx.HeaderXRateLimitLimit)
+}
+
+func TestPolicyValue(t *testing.T) {
+	zhtest.AssertEqual(t, `"default";q=100;w=60`, policyValue("", 100, time.Minute))
+	zhtest.AssertEqual(t, `"api";q=10;w=1`, policyValue("api", 10, 0))
+	zhtest.AssertEqual(t, `"my \"policy\"";q=1;w=60`, policyValue(`my "policy"`, 1, time.Minute))
+}
+
+func TestResetSeconds(t *testing.T) {
+	zhtest.AssertEqual(t, int64(0), resetSeconds(time.Now().Add(-time.Second)))
+	zhtest.AssertTrue(t, resetSeconds(time.Now().Add(time.Minute)) > 0)
 }

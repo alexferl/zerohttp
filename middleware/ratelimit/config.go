@@ -29,6 +29,20 @@ const (
 	FixedWindow Algorithm = "fixed_window"
 )
 
+// HeaderStyle selects which rate limit headers are sent.
+type HeaderStyle string
+
+const (
+	// HeaderStyleLegacy sends X-RateLimit-* headers.
+	HeaderStyleLegacy HeaderStyle = "legacy"
+
+	// HeaderStyleStandard sends RateLimit-* headers from the IETF draft.
+	HeaderStyleStandard HeaderStyle = "standard"
+
+	// HeaderStyleBoth sends both legacy and standard headers.
+	HeaderStyleBoth HeaderStyle = "both"
+)
+
 // KeyExtractor defines a function to extract rate limit key from request
 type KeyExtractor func(*http.Request) string
 
@@ -58,10 +72,20 @@ type Config struct {
 	// Default: "Rate limit exceeded"
 	Message string
 
-	// IncludeHeaders adds rate limit headers (X-RateLimit-Limit, X-RateLimit-Remaining, etc.)
-	// to responses. Use a pointer to distinguish between "not set" and "explicitly false".
+	// IncludeHeaders adds rate limit headers to responses.
+	// Use a pointer to distinguish between "not set" and "explicitly false".
 	// Default: true
 	IncludeHeaders *bool
+
+	// HeaderStyle selects which rate limit headers are sent when
+	// IncludeHeaders is true. Unknown values fall back to
+	// HeaderStyleStandard.
+	// Default: HeaderStyleStandard
+	HeaderStyle HeaderStyle
+
+	// PolicyName is the policy name used in the RateLimit-Policy header.
+	// Default: "default"
+	PolicyName string
 
 	// ExcludedPaths contains paths to skip rate limiting.
 	// Supports exact matches, prefixes (ending with /), and wildcards (ending with *).
@@ -97,6 +121,8 @@ var DefaultConfig = Config{
 	StatusCode:     http.StatusTooManyRequests,
 	Message:        "Rate limit exceeded",
 	IncludeHeaders: new(true),
+	HeaderStyle:    HeaderStyleStandard,
+	PolicyName:     "default",
 	ExcludedPaths:  []string{},
 	IncludedPaths:  []string{},
 }

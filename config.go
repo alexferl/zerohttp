@@ -40,6 +40,7 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"time"
 
 	"github.com/alexferl/zerohttp/extensions/autocert"
 	"github.com/alexferl/zerohttp/extensions/http3"
@@ -221,8 +222,26 @@ type LifecycleConfig struct {
 	PostShutdownHooks []ShutdownHookConfig
 }
 
-type ExtensionsConfig struct {
-	// AutocertManager is an optional autocert manager for automatic certificate management (AutoTLS).
+// HTTP3AltSvcConfig configures the automatic Alt-Svc header that advertises
+// an HTTP/3 server on HTTPS responses.
+type HTTP3AltSvcConfig struct {
+	// Enabled controls whether the Alt-Svc header is added. It only has an
+	// effect when Extensions.HTTP3Server is configured. Use a pointer to
+	// distinguish between "not set" and "explicitly false".
+	// Default: true
+	Enabled *bool
+
+	// Port is the UDP port of the HTTP/3 server. A leading colon is ignored.
+	// When empty, the port from TLS.Addr is used, falling back to 443.
+	// Default: "" (derived)
+	Port string
+
+	// MaxAge is how long the Alt-Svc entry is valid.
+	// Default: 24h
+	MaxAge time.Duration
+}
+
+type ExtensionsConfig struct { // AutocertManager is an optional autocert manager for automatic certificate management (AutoTLS).
 	// Users can inject their own implementation (e.g., golang.org/x/crypto/acme/autocert.Manager)
 	// by implementing the AutocertManager interface.
 	// Default: nil (AutoTLS not enabled unless set)
@@ -248,6 +267,11 @@ type ExtensionsConfig struct {
 	// crypto/tls does not implement it.
 	// Default: nil (HTTP/3 not enabled unless set)
 	HTTP3Server http3.Server
+
+	// HTTP3AltSvc configures the automatic Alt-Svc header that advertises
+	// Extensions.HTTP3Server on HTTPS responses.
+	// Default: enabled with a 24h max age
+	HTTP3AltSvc HTTP3AltSvcConfig
 
 	// SSEProvider is an optional handler for Server-Sent Events connections.
 	// Users can set their own provider (e.g., wrapping a custom SSE library).
@@ -289,6 +313,12 @@ var DefaultConfig = Config{
 	Metrics:                   metrics.DefaultConfig,
 	Logger:                    nil, // means use DefaultLogger
 	Server:                    nil,
+	Extensions: ExtensionsConfig{
+		HTTP3AltSvc: HTTP3AltSvcConfig{
+			Enabled: new(true),
+			MaxAge:  defaultAltSvcMaxAge,
+		},
+	},
 }
 
 // ============================================================================
