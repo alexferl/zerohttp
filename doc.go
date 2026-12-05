@@ -50,6 +50,20 @@
 //	    api.GET("/admin/dashboard", dashboardHandler)
 //	})
 //
+// # Route Introspection
+//
+// List registered routes and resolve concrete paths to their patterns. The
+// pattern is useful for low-cardinality labels in metrics and logs:
+//
+//	for _, route := range app.Routes() {
+//	    fmt.Println(route.Method, route.Pattern)
+//	}
+//
+//	pattern, ok := app.RoutePattern(r.Method, r.URL.Path)
+//
+// The metrics middleware uses RoutePattern automatically when it runs on a
+// zerohttp server, so "/users/42" is recorded as "/users/{id}".
+//
 // # Handlers
 //
 // Handlers return errors for cleaner error handling. Errors are automatically

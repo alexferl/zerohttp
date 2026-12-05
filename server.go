@@ -1035,7 +1035,13 @@ func setupMiddleware(s *Server, c Config, registry metrics.Registry) {
 	// Add metrics middleware first so it will be innermost after reverse,
 	// running inside Recover and able to capture status codes written by other middleware
 	if registry != nil {
-		middlewares = append(middlewares, metrics.NewMiddleware(registry, c.Metrics))
+		metricsCfg := c.Metrics
+		if metricsCfg.RoutePattern == nil {
+			// Label requests by their registered route pattern so dynamic
+			// paths (e.g. /users/42) do not create high-cardinality labels.
+			metricsCfg.RoutePattern = s.RoutePattern
+		}
+		middlewares = append(middlewares, metrics.NewMiddleware(registry, metricsCfg))
 	}
 
 	if c.DisableDefaultMiddlewares {

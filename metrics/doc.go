@@ -64,6 +64,13 @@
 //	reg := metrics.SafeRegistry(metrics.GetRegistry(r.Context()))
 //	// Works even if metrics are disabled - becomes a no-op
 //
+// # Path Labels
+//
+// When the middleware runs on a zerohttp server, paths are labeled by their
+// registered route pattern (e.g. "/users/{id}" for "/users/42"), keeping label
+// cardinality low. Set [Config.RoutePattern] to override the resolver, or
+// [Config.PathLabelFunc] when no route matches.
+//
 // # Built-in HTTP Metrics
 //
 // The following metrics are collected automatically:
