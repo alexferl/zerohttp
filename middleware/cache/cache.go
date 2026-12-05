@@ -109,7 +109,7 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Log error and continue to handler on cache fetch failure
 		// (fail open - better to serve fresh content than error)
-		log.GetGlobalLogger().Error("Cache store get failed", log.E(err), log.F("key", key))
+		log.GetGlobalLogger().Error("Cache store get failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
 	} else if found {
 		switch m.freshness(record) {
 		case freshnessFresh:
@@ -279,7 +279,7 @@ func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, 
 		if err := m.store.Set(context.WithoutCancel(r.Context()), key, record, ttl); err != nil {
 			// Log error but don't fail the request
 			// (better to serve the response than fail because cache is unavailable)
-			log.GetGlobalLogger().Error("Cache store set failed", log.E(err), log.F("key", key))
+			log.GetGlobalLogger().Error("Cache store set failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
 		}
 
 		result = fetchResult{record: record, cacheable: true}
