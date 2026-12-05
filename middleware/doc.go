@@ -51,6 +51,7 @@
 //   - [github.com/alexferl/zerohttp/middleware/requestid] - Request ID generation and propagation
 //   - [github.com/alexferl/zerohttp/middleware/realip] - Client IP extraction from proxy headers
 //   - [github.com/alexferl/zerohttp/middleware/tracer] - Distributed tracing support
+//   - [github.com/alexferl/zerohttp/middleware/servertiming] - Server-Timing response metrics
 //
 // Content:
 //   - [github.com/alexferl/zerohttp/middleware/compress] - Gzip/Brotli/Zstd compression with configurable levels
@@ -68,6 +69,8 @@
 //   - [github.com/alexferl/zerohttp/middleware/recover] - Panic recovery middleware
 //   - [github.com/alexferl/zerohttp/middleware/trailingslash] - Trailing slash normalization
 //   - [github.com/alexferl/zerohttp/middleware/setheader] - Custom response header injection
+//   - [github.com/alexferl/zerohttp/middleware/deprecation] - Deprecation and Sunset headers
+//   - [github.com/alexferl/zerohttp/middleware/prefer] - RFC 7240 Prefer header parsing
 //   - [github.com/alexferl/zerohttp/middleware/idempotency] - Idempotent request handling
 //   - [github.com/alexferl/zerohttp/middleware/value] - Context value injection
 //

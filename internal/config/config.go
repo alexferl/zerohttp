@@ -110,6 +110,12 @@ func mergeValue(dst, src reflect.Value) {
 		if dst.NumField() != src.NumField() {
 			panic("config.Merge: dst and src struct field counts differ")
 		}
+		// Structs without exported fields (for example time.Time) cannot be
+		// merged field-by-field, so copy them as a whole.
+		if !hasExportedField(src.Type()) {
+			dst.Set(src)
+			return
+		}
 		for i := 0; i < src.NumField(); i++ {
 			field := src.Type().Field(i)
 			if !field.IsExported() {
@@ -123,4 +129,13 @@ func mergeValue(dst, src reflect.Value) {
 			mergeValue(dstField, srcField)
 		}
 	}
+}
+
+func hasExportedField(t reflect.Type) bool {
+	for i := 0; i < t.NumField(); i++ {
+		if t.Field(i).IsExported() {
+			return true
+		}
+	}
+	return false
 }

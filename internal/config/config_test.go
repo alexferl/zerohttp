@@ -3,6 +3,7 @@ package config
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/alexferl/zerohttp/zhtest"
 )
@@ -623,4 +624,16 @@ func TestMergeValueDirectly(t *testing.T) {
 			mergeValue(dstVal, srcVal)
 		})
 	})
+}
+
+func TestMerge_StructWithoutExportedFields(t *testing.T) {
+	type cfg struct {
+		At time.Time
+	}
+
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	dst := cfg{}
+	Merge(&dst, cfg{At: at})
+
+	zhtest.AssertTrue(t, dst.At.Equal(at))
 }

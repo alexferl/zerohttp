@@ -43,7 +43,13 @@ func (b *ResponseBuffer) Reset(w http.ResponseWriter) {
 
 // WriteHeader captures the status code.
 // Does NOT forward to underlying writer - caller decides when to commit.
+// Informational responses are forwarded immediately and do not commit the
+// final response.
 func (b *ResponseBuffer) WriteHeader(status int) {
+	if IsInformational(status) {
+		b.ResponseWriter.WriteHeader(status)
+		return
+	}
 	if b.HasWritten {
 		return
 	}

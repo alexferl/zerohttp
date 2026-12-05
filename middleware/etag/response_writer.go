@@ -86,6 +86,10 @@ func (ew *etagResponseWriter) release() {
 // writeHeaderLocked captures the status code and checks if New generation should be skipped.
 // Caller must hold ew.mu.
 func (ew *etagResponseWriter) writeHeaderLocked(status int) {
+	if rwutil.IsInformational(status) {
+		ew.ResponseWriter.WriteHeader(status)
+		return
+	}
 	if ew.HasWritten {
 		return
 	}
