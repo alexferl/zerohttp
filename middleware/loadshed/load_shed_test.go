@@ -1,0 +1,657 @@
+package loadshed
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/alexferl/zerohttp/httpx"
+	"github.com/alexferl/zerohttp/zhtest"
+)
+
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func newFakeClock() *fakeClock {
+	return &fakeClock{now: time.Unix(1000, 0)}
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+func newTestLimiter(cfg Config, clock *fakeClock, randFloat func() float64) *limiter {
+	if randFloat == nil {
+		randFloat = func() float64 { return 0.5 }
+	}
+	return newLimiter(normalizeConfig(cfg), clock.Now, randFloat)
+}
+
+func acquireN(l *limiter, n int) []admission {
+	adms := make([]admission, 0, n)
+	for range n {
+		adm, ok := l.acquire(true)
+		if !ok {
+			break
+		}
+		adms = append(adms, adm)
+	}
+	return adms
+}
+
+// fill acquires slots until the limiter sheds, which marks it saturated.
+func fill(l *limiter) []admission {
+	var adms []admission
+	for {
+		adm, ok := l.acquire(true)
+		if !ok {
+			return adms
+		}
+		adms = append(adms, adm)
+	}
+}
+
+func releaseAll(l *limiter, adms []admission, rtt time.Duration, success bool) {
+	for _, adm := range adms {
+		l.release(rtt, true, adm, success)
+	}
+}
+
+// advanceAndObserve moves past the short window and records one sample, which
+// triggers an evaluation.
+func advanceAndObserve(l *limiter, clock *fakeClock, rtt time.Duration, success bool) {
+	clock.Advance(l.cfg.Window)
+	releaseAll(l, acquireN(l, 1), rtt, success)
+}
+
+func aimdConfig() Config {
+	return Config{
+		MinLimit:          1,
+		MaxLimit:          100,
+		InitialLimit:      10,
+		TargetLatency:     100 * time.Millisecond,
+		Window:            time.Second,
+		LongWindow:        10 * time.Second,
+		IncreaseThreshold: 1,
+		DecreaseThreshold: 2,
+		MinSamples:        1,
+		MaxSamples:        64,
+		IncreaseStep:      1,
+		DecreaseFactor:    0.5,
+		MaxProbes:         0,
+	}
+}
+
+func TestLimiter_AIMD(t *testing.T) {
+	t.Run("increase", func(t *testing.T) {
+		cfg := aimdConfig()
+		cfg.InitialLimit = 2
+		clock := newFakeClock()
+		l := newTestLimiter(cfg, clock, nil)
+
+		releaseAll(l, acquireN(l, 1), 100*time.Millisecond, true)
+		advanceAndObserve(l, clock, 100*time.Millisecond, true)
+
+		zhtest.AssertEqual(t, 3, l.Limit())
+	})
+
+	t.Run("hold when slow but not saturated", func(t *testing.T) {
+		clock := newFakeClock()
+		l := newTestLimiter(aimdConfig(), clock, nil)
+
+		releaseAll(l, acquireN(l, 8), 500*time.Millisecond, true)
+		advanceAndObserve(l, clock, 500*time.Millisecond, true)
+
+		zhtest.AssertEqual(t, 10, l.Limit())
+	})
+
+	t.Run("decrease when saturated", func(t *testing.T) {
+		clock := newFakeClock()
+		l := newTestLimiter(aimdConfig(), clock, nil)
+
+		releaseAll(l, fill(l), 500*time.Millisecond, true)
+		advanceAndObserve(l, clock, 500*time.Millisecond, true)
+
+		zhtest.AssertEqual(t, 5, l.Limit())
+	})
+
+	t.Run("increase clamps to max", func(t *testing.T) {
+		cfg := aimdConfig()
+		cfg.InitialLimit = 4
+		cfg.MaxLimit = 5
+		cfg.IncreaseStep = 10
+		clock := newFakeClock()
+		l := newTestLimiter(cfg, clock, nil)
+
+		releaseAll(l, acquireN(l, 1), 100*time.Millisecond, true)
+		advanceAndObserve(l, clock, 100*time.Millisecond, true)
+
+		zhtest.AssertEqual(t, 5, l.Limit())
+	})
+
+	t.Run("decrease clamps to min", func(t *testing.T) {
+		cfg := aimdConfig()
+		cfg.InitialLimit = 4
+		cfg.MinLimit = 3
+		cfg.TargetLatency = 10 * time.Millisecond
+		clock := newFakeClock()
+		l := newTestLimiter(cfg, clock, nil)
+
+		releaseAll(l, fill(l), 500*time.Millisecond, true)
+		advanceAndObserve(l, clock, 500*time.Millisecond, true)
+
+		zhtest.AssertEqual(t, 3, l.Limit())
+	})
+}
+
+func TestLimiter_FailureThreshold(t *testing.T) {
+	clock := newFakeClock()
+	l := newTestLimiter(aimdConfig(), clock, nil)
+
+	releaseAll(l, fill(l), 100*time.Millisecond, false)
+	advanceAndObserve(l, clock, 100*time.Millisecond, false)
+
+	zhtest.AssertEqual(t, 5, l.Limit())
+}
+
+func TestLimiter_Probes(t *testing.T) {
+	cfg := aimdConfig()
+	cfg.InitialLimit = 2
+	cfg.MaxLimit = 2
+	cfg.MaxProbes = 1
+	cfg.ProbeProbability = 1
+
+	clock := newFakeClock()
+	l := newTestLimiter(cfg, clock, func() float64 { return 0 })
+
+	adm, ok := l.acquire(true)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertFalse(t, adm.probe)
+
+	adm, ok = l.acquire(true)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertFalse(t, adm.probe)
+
+	adm, ok = l.acquire(true)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertTrue(t, adm.probe)
+
+	_, ok = l.acquire(true)
+	zhtest.AssertFalse(t, ok)
+
+	l.release(0, false, adm, true)
+
+	adm, ok = l.acquire(true)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertTrue(t, adm.probe)
+}
+
+func TestLimiter_ProbeFailureDecreases(t *testing.T) {
+	cfg := aimdConfig()
+	cfg.InitialLimit = 2
+	cfg.MaxLimit = 2
+	cfg.MaxProbes = 1
+	cfg.ProbeProbability = 1
+
+	clock := newFakeClock()
+	l := newTestLimiter(cfg, clock, func() float64 { return 0 })
+
+	acquireN(l, 2)
+	adm, ok := l.acquire(true)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertTrue(t, adm.probe)
+
+	l.release(50*time.Millisecond, true, adm, false)
+
+	zhtest.AssertEqual(t, 1, l.Limit())
+}
+
+func TestLimiter_PriorityReservation(t *testing.T) {
+	cfg := aimdConfig()
+	cfg.InitialLimit = 4
+	cfg.MaxLimit = 4
+	cfg.ReservedSlots = 2
+
+	clock := newFakeClock()
+	l := newTestLimiter(cfg, clock, nil)
+
+	adm, ok := l.acquire(false)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertFalse(t, adm.priority)
+	_, ok = l.acquire(false)
+	zhtest.AssertTrue(t, ok)
+	_, ok = l.acquire(false)
+	zhtest.AssertFalse(t, ok)
+
+	adm, ok = l.acquire(true)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertTrue(t, adm.priority)
+	_, ok = l.acquire(true)
+	zhtest.AssertTrue(t, ok)
+	_, ok = l.acquire(true)
+	zhtest.AssertFalse(t, ok)
+}
+
+func TestLimiter_Warmup(t *testing.T) {
+	cfg := aimdConfig()
+	cfg.Warmup = time.Hour
+	cfg.WarmupFactor = 3
+
+	clock := newFakeClock()
+	l := newTestLimiter(cfg, clock, nil)
+
+	releaseAll(l, acquireN(l, 1), 100*time.Millisecond, true)
+	advanceAndObserve(l, clock, 100*time.Millisecond, true)
+
+	zhtest.AssertEqual(t, 30, l.Limit())
+}
+
+func TestLimiter_Jitter(t *testing.T) {
+	cfg := aimdConfig()
+	cfg.IncreaseStep = 10
+	cfg.Jitter = 0.5
+
+	clock := newFakeClock()
+	l := newTestLimiter(cfg, clock, func() float64 { return 1 })
+
+	releaseAll(l, acquireN(l, 1), 100*time.Millisecond, true)
+	advanceAndObserve(l, clock, 100*time.Millisecond, true)
+
+	zhtest.AssertEqual(t, 25, l.Limit())
+}
+
+func TestLimiter_ObservedMinBaseline(t *testing.T) {
+	cfg := aimdConfig()
+	cfg.InitialLimit = 4
+	cfg.TargetLatency = 0
+
+	clock := newFakeClock()
+	l := newTestLimiter(cfg, clock, nil)
+	l.lastShed = clock.Now()
+
+	got := l.candidate(windowStats{
+		count:       1,
+		rttAvg:      100 * time.Millisecond,
+		rttMin:      50 * time.Millisecond,
+		inFlightAvg: 4,
+	}, clock.Now())
+
+	zhtest.AssertEqual(t, 2.0, l.Queue())
+	zhtest.AssertEqual(t, 2, got)
+}
+
+func TestLimiter_EdgeCases(t *testing.T) {
+	cfg := aimdConfig()
+	cfg.TargetLatency = 0
+
+	t.Run("default clock and random source", func(t *testing.T) {
+		l := newLimiter(normalizeConfig(cfg), nil, nil)
+		zhtest.AssertTrue(t, l.now != nil)
+		zhtest.AssertTrue(t, l.randFloat != nil)
+	})
+
+	t.Run("evaluate without samples", func(t *testing.T) {
+		clock := newFakeClock()
+		l := newTestLimiter(cfg, clock, nil)
+		l.evaluate(clock.Now().Add(time.Hour))
+		zhtest.AssertEqual(t, 10, l.Limit())
+	})
+
+	t.Run("candidate without samples", func(t *testing.T) {
+		clock := newFakeClock()
+		l := newTestLimiter(cfg, clock, nil)
+		zhtest.AssertEqual(t, 10, l.candidate(windowStats{}, clock.Now()))
+		zhtest.AssertEqual(t, 0.0, l.queueDepth(windowStats{}))
+	})
+
+	t.Run("queue depth falls back to average latency", func(t *testing.T) {
+		clock := newFakeClock()
+		l := newTestLimiter(cfg, clock, nil)
+		stats := windowStats{count: 1, rttAvg: 100 * time.Millisecond, inFlightAvg: 4}
+		zhtest.AssertEqual(t, 0.0, l.queueDepth(stats))
+	})
+
+	t.Run("hold between thresholds", func(t *testing.T) {
+		clock := newFakeClock()
+		l := newTestLimiter(cfg, clock, nil)
+		stats := windowStats{
+			count:       1,
+			rttAvg:      200 * time.Millisecond,
+			rttMin:      100 * time.Millisecond,
+			inFlightAvg: 3,
+		}
+		zhtest.AssertEqual(t, 10, l.candidate(stats, clock.Now()))
+	})
+}
+
+func TestLimiter_ReleaseWithoutSample(t *testing.T) {
+	cfg := aimdConfig()
+	cfg.InitialLimit = 2
+	cfg.Window = time.Millisecond
+	cfg.LongWindow = time.Millisecond
+
+	clock := newFakeClock()
+	l := newTestLimiter(cfg, clock, nil)
+
+	adm, _ := l.acquire(true)
+	l.release(time.Second, false, adm, true)
+
+	zhtest.AssertEqual(t, 2, l.Limit())
+	zhtest.AssertEqual(t, 0, l.InFlight())
+}
+
+func TestLimiter_Stats(t *testing.T) {
+	clock := newFakeClock()
+	l := newTestLimiter(aimdConfig(), clock, nil)
+
+	releaseAll(l, acquireN(l, 1), 10*time.Millisecond, true)
+	advanceAndObserve(l, clock, 30*time.Millisecond, true)
+
+	stats := l.Stats()
+	zhtest.AssertEqual(t, 2, stats.count)
+	zhtest.AssertEqual(t, 20*time.Millisecond, stats.rttAvg)
+	zhtest.AssertEqual(t, 20*time.Millisecond, l.RTT())
+	zhtest.AssertEqual(t, 0.0, l.Queue())
+}
+
+func TestSampleBuffer_Stats(t *testing.T) {
+	base := time.Unix(1000, 0)
+	b := newSampleBuffer(10)
+
+	b.add(sample{at: base, rtt: 10 * time.Millisecond, inFlight: 1, success: true})
+	b.add(sample{at: base, rtt: 20 * time.Millisecond, inFlight: 2, success: true})
+	b.add(sample{at: base, rtt: 30 * time.Millisecond, inFlight: 3, success: true})
+	b.add(sample{at: base, rtt: 40 * time.Millisecond, inFlight: 4, success: false})
+
+	st := b.stats(base.Add(-time.Second))
+	zhtest.AssertEqual(t, 4, st.count)
+	zhtest.AssertEqual(t, 25*time.Millisecond, st.rttAvg)
+	zhtest.AssertEqual(t, 10*time.Millisecond, st.rttMin)
+	zhtest.AssertEqual(t, 20*time.Millisecond, st.rttP50)
+	zhtest.AssertEqual(t, 40*time.Millisecond, st.rttP90)
+	zhtest.AssertEqual(t, 40*time.Millisecond, st.rttP99)
+	zhtest.AssertEqual(t, 2.5, st.inFlightAvg)
+	zhtest.AssertEqual(t, 1, st.failures)
+	zhtest.AssertEqual(t, 0.25, st.failureRate)
+
+	zhtest.AssertEqual(t, 0, b.stats(base.Add(time.Second)).count)
+}
+
+func TestSampleBuffer_Wraps(t *testing.T) {
+	base := time.Unix(1000, 0)
+	b := newSampleBuffer(3)
+
+	for i := range 4 {
+		b.add(sample{at: base, rtt: time.Duration(i+1) * 10 * time.Millisecond})
+	}
+
+	st := b.stats(base.Add(-time.Second))
+	zhtest.AssertEqual(t, 3, st.count)
+	zhtest.AssertEqual(t, 20*time.Millisecond, st.rttMin)
+	zhtest.AssertEqual(t, 30*time.Millisecond, st.rttAvg)
+	zhtest.AssertEqual(t, 30*time.Millisecond, st.rttP50)
+}
+
+func TestPercentile(t *testing.T) {
+	zhtest.AssertEqual(t, time.Duration(0), percentile(nil, 50))
+
+	one := []time.Duration{time.Second}
+	zhtest.AssertEqual(t, time.Second, percentile(one, 50))
+	zhtest.AssertEqual(t, time.Second, percentile(one, 100))
+
+	many := []time.Duration{time.Millisecond, 2 * time.Millisecond, 3 * time.Millisecond}
+	zhtest.AssertEqual(t, time.Millisecond, percentile(many, 1))
+	zhtest.AssertEqual(t, 3*time.Millisecond, percentile(many, 100))
+}
+
+func TestRegistry_LRU(t *testing.T) {
+	cfg := normalizeConfig(Config{MaxKeys: 2})
+	clock := newFakeClock()
+	r := newRegistry(cfg, clock.Now, nil)
+
+	a := r.get("a")
+	zhtest.AssertTrue(t, a != nil)
+	r.get("b")
+	zhtest.AssertTrue(t, a == r.get("a"))
+	r.get("c")
+
+	zhtest.AssertEqual(t, 2, r.len())
+	_, ok := r.entries["a"]
+	zhtest.AssertTrue(t, ok)
+	_, ok = r.entries["b"]
+	zhtest.AssertFalse(t, ok)
+}
+
+func newBlockingHandler(t *testing.T, cfg Config, skipPath string) (http.Handler, <-chan struct{}, func()) {
+	t.Helper()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+
+	h := New(cfg)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if skipPath != "" && r.URL.Path == skipPath {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		once.Do(func() { close(started) })
+		<-release
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	return h, started, func() { close(release) }
+}
+
+func TestMiddleware_Sheds(t *testing.T) {
+	h, started, unblock := newBlockingHandler(t, Config{
+		MinLimit:     1,
+		MaxLimit:     1,
+		InitialLimit: 1,
+		Window:       time.Hour,
+		LongWindow:   time.Hour,
+		MaxProbes:    0,
+		RetryAfter:   time.Second,
+	}, "")
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	})
+	<-started
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	zhtest.AssertWith(t, rec).
+		Status(http.StatusServiceUnavailable).
+		Header(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON).
+		Header(httpx.HeaderRetryAfter, "1").
+		JSONPathEqual("detail", "Service overloaded")
+
+	unblock()
+	wg.Wait()
+}
+
+func TestMiddleware_ExcludedPaths(t *testing.T) {
+	h, started, unblock := newBlockingHandler(t, Config{
+		MinLimit:      1,
+		MaxLimit:      1,
+		InitialLimit:  1,
+		Window:        time.Hour,
+		LongWindow:    time.Hour,
+		MaxProbes:     0,
+		ExcludedPaths: []string{"/health"},
+	}, "/health")
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	})
+	<-started
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	zhtest.AssertWith(t, rec).Status(http.StatusOK)
+
+	unblock()
+	wg.Wait()
+}
+
+func TestMiddleware_Probe(t *testing.T) {
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+
+	h := New(Config{
+		MinLimit:         1,
+		MaxLimit:         1,
+		InitialLimit:     1,
+		Window:           time.Hour,
+		LongWindow:       time.Hour,
+		MaxProbes:        1,
+		ProbeProbability: 1,
+	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		entered <- struct{}{}
+		<-release
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	})
+	<-entered
+
+	probe := httptest.NewRecorder()
+	wg.Go(func() {
+		h.ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/", nil))
+	})
+	<-entered
+
+	close(release)
+	wg.Wait()
+
+	zhtest.AssertWith(t, probe).Status(http.StatusOK)
+}
+
+func TestMiddleware_FailureMetric(t *testing.T) {
+	h := New(Config{
+		Window:     time.Hour,
+		LongWindow: time.Hour,
+	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	zhtest.AssertWith(t, rec).Status(http.StatusInternalServerError)
+}
+
+func TestMiddleware_KeyIsolation(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+
+	h := New(Config{
+		MinLimit:     1,
+		MaxLimit:     1,
+		InitialLimit: 1,
+		Window:       time.Hour,
+		LongWindow:   time.Hour,
+		MaxProbes:    0,
+		KeyExtractor: func(r *http.Request) string { return r.Header.Get("X-Key") },
+	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Key") == "a" {
+			once.Do(func() { close(started) })
+			<-release
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("X-Key", "a")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	})
+	<-started
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("X-Key", "b")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	zhtest.AssertWith(t, rec).Status(http.StatusOK)
+
+	close(release)
+	wg.Wait()
+}
+
+func TestMiddleware_PriorityReservation(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+
+	h := New(Config{
+		MinLimit:      2,
+		MaxLimit:      2,
+		InitialLimit:  2,
+		ReservedSlots: 1,
+		Window:        time.Hour,
+		LongWindow:    time.Hour,
+		MaxProbes:     0,
+		PriorityFunc: func(r *http.Request) bool {
+			return r.Header.Get("X-Priority") == "high"
+		},
+	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Block") == "1" {
+			once.Do(func() { close(started) })
+			<-release
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("X-Block", "1")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	})
+	<-started
+
+	// Low priority is capped at limit - reserved slots.
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	zhtest.AssertWith(t, rec).Status(http.StatusServiceUnavailable)
+
+	// High priority can still use the reserved slot.
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("X-Priority", "high")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	zhtest.AssertWith(t, rec).Status(http.StatusOK)
+
+	close(release)
+	wg.Wait()
+}
+
+func TestNew_PathConfigPanics(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		New(Config{
+			ExcludedPaths: []string{"/excluded"},
+			IncludedPaths: []string{"/included"},
+		})
+	})
+}
