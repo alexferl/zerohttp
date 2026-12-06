@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp/examples/pongo2
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v1.0.0
+	github.com/alexferl/zerohttp v1.0.1
 	github.com/flosch/pongo2/v6 v6.0.0
 )
 

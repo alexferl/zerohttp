@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp/examples/autocert
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v1.0.0
+	github.com/alexferl/zerohttp v1.0.1
 	golang.org/x/crypto v0.49.0
 )
 
