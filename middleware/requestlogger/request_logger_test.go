@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alexferl/zerohttp/httpx"
+	"github.com/alexferl/zerohttp/internal/mwutil"
 	"github.com/alexferl/zerohttp/internal/rwutil"
 	"github.com/alexferl/zerohttp/log"
 	"github.com/alexferl/zerohttp/zhtest"
@@ -1079,4 +1080,56 @@ func TestRequestLogger_CustomFieldsCallback(t *testing.T) {
 		_, found = findFieldValue(entry2.fields, "request_source")
 		zhtest.AssertFalse(t, found)
 	})
+}
+
+func TestLog_UsesOriginalPath(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/v2/users", nil)
+	req = req.WithContext(mwutil.WithOriginalPath(req.Context(), "/users"))
+
+	logger := &requestLoggerMockLogger{}
+	Log(logger, Config{Fields: []LogField{FieldPath, FieldURI}}, nil, req, http.StatusOK, time.Millisecond, "", "")
+
+	zhtest.AssertEqual(t, 1, len(logger.infoLogs))
+	path, ok := findFieldValue(logger.infoLogs[0].fields, "path")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, "/users", path)
+
+	uri, ok := findFieldValue(logger.infoLogs[0].fields, "uri")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, "/v2/users", uri)
+}
+
+func TestRequestLogger_Disabled(t *testing.T) {
+	logger := &requestLoggerMockLogger{}
+	called := false
+
+	handler := New(logger, Config{Enabled: new(false)})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	zhtest.Serve(handler, zhtest.NewRequest(http.MethodGet, "/users").Build())
+
+	zhtest.AssertTrue(t, called)
+	zhtest.AssertEqual(t, 0, len(logger.infoLogs))
+}
+
+func TestLog_UsesOriginalPathAfterDownstreamRewrite(t *testing.T) {
+	// The request logger wraps the versioning middleware, so it does not share
+	// the request context that versioning sets. Versioning mutates URL.Path in
+	// place, but RequestURI still holds the client-facing path.
+	req := httptest.NewRequest(http.MethodGet, "/users?limit=10", nil)
+	req.URL.Path = "/v2/users"
+
+	logger := &requestLoggerMockLogger{}
+	Log(logger, Config{Fields: []LogField{FieldPath, FieldURI}}, nil, req, http.StatusOK, time.Millisecond, "", "")
+
+	zhtest.AssertEqual(t, 1, len(logger.infoLogs))
+	path, ok := findFieldValue(logger.infoLogs[0].fields, "path")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, "/users", path)
+
+	uri, ok := findFieldValue(logger.infoLogs[0].fields, "uri")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, "/users?limit=10", uri)
 }

@@ -50,7 +50,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
-			if !mwutil.ShouldProcessMiddleware(r.URL.Path, c.IncludedPaths, c.ExcludedPaths) {
+			if !mwutil.ShouldProcessMiddleware(mwutil.OriginalPath(r), c.IncludedPaths, c.ExcludedPaths) {
 				next.ServeHTTP(w, r)
 				return
 			}

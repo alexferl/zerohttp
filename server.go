@@ -90,6 +90,19 @@ type Server struct {
 	// route registration, middleware support, and request handling.
 	Router
 
+	// serverMiddleware wraps the router before routing. It is captured at
+	// construction time from Config.ServerMiddleware.
+	serverMiddleware []MiddlewareFunc
+
+	// defaultMiddleware is the default middleware chain. It wraps the router
+	// from the server level, so it also runs for pre-router errors and 404s.
+	defaultMiddleware []MiddlewareFunc
+
+	// handler is the router wrapped with the default middleware and
+	// serverMiddleware. It is set during setupServerHandlers so the same chain
+	// is used by the HTTP server, the TLS server, and direct ServeHTTP calls.
+	handler http.Handler
+
 	// mu protects concurrent access to server fields during startup,
 	// shutdown, and configuration operations.
 	mu sync.RWMutex
@@ -277,15 +290,16 @@ func New(cfg ...Config) *Server {
 	baseCtx, cancelBaseCtx := context.WithCancel(context.Background())
 
 	s := &Server{
-		Router:          router,
-		server:          server,
-		listener:        c.Listener,
-		tlsServer:       tlsServer,
-		tlsListener:     c.TLS.Listener,
-		certFile:        c.TLS.CertFile,
-		keyFile:         c.TLS.KeyFile,
-		redirectHTTP:    c.TLS.RedirectHTTP,
-		autocertManager: c.Extensions.AutocertManager,
+		Router:           router,
+		serverMiddleware: c.ServerMiddleware,
+		server:           server,
+		listener:         c.Listener,
+		tlsServer:        tlsServer,
+		tlsListener:      c.TLS.Listener,
+		certFile:         c.TLS.CertFile,
+		keyFile:          c.TLS.KeyFile,
+		redirectHTTP:     c.TLS.RedirectHTTP,
+		autocertManager:  c.Extensions.AutocertManager,
 		autocertRSALegacyFallback: zconfig.OrDefault(
 			c.Extensions.AutocertRSALegacyFallback, false),
 		tlsOptions:         c.TLS,
@@ -311,7 +325,7 @@ func New(cfg ...Config) *Server {
 	}
 
 	setupMiddleware(s, c, registry)
-	setupServerHandlers(s, router)
+	setupServerHandlers(s)
 	registerMetricsEndpoint(s, c, registry)
 
 	// Finalize router to register catch-all handler with middleware
@@ -375,7 +389,9 @@ func (s *Server) Start() error {
 		return err
 	}
 
-	handler := s.Router
+	// Use the handler built by setupServerHandlers so the default middleware
+	// and ServerMiddleware also apply when Start is the entry point.
+	handler := s.Handler()
 
 	// Determine if we should start HTTPS server
 	shouldStartTLS := s.tlsServer != nil &&
@@ -394,7 +410,8 @@ func (s *Server) Start() error {
 				MinVersion: tls.VersionTLS13,
 			}
 		}
-		s.tlsServer.Handler = handler
+		// s.tlsServer.Handler was already set by setupServerHandlers, including
+		// the Alt-Svc wrapper. Do not replace it with the plain handler here.
 
 		// Load cert/key if paths are specified
 		if s.certFile != "" && s.keyFile != "" &&
@@ -1042,12 +1059,12 @@ func createMetricsServer(c Config, registry metrics.Registry, logger log.Logger)
 	}
 }
 
-// setupMiddleware configures the middleware chain on the server.
+// setupMiddleware builds the server-level default middleware chain.
 func setupMiddleware(s *Server, c Config, registry metrics.Registry) {
 	var middlewares []MiddlewareFunc
 
-	// Add metrics middleware first so it will be innermost after reverse,
-	// running inside Recover and able to capture status codes written by other middleware
+	// The first entry is the outermost. Metrics stays outermost so it can
+	// capture status codes written by all other middleware.
 	if registry != nil {
 		metricsCfg := c.Metrics
 		if metricsCfg.RoutePattern == nil {
@@ -1068,30 +1085,88 @@ func setupMiddleware(s *Server, c Config, registry metrics.Registry) {
 		middlewares = append(middlewares, c.DefaultMiddlewares...)
 	}
 
-	if len(middlewares) > 0 {
-		s.Use(middlewares...)
+	s.mu.Lock()
+	s.defaultMiddleware = middlewares
+	s.mu.Unlock()
+
+	if r, ok := s.Router.(interface {
+		setDefaultMiddleware([]MiddlewareFunc)
+	}); ok {
+		r.setDefaultMiddleware(middlewares)
 	}
 }
 
 // setupServerHandlers sets the router and base context on server instances.
-func setupServerHandlers(s *Server, router Router) {
+func setupServerHandlers(s *Server) {
+	handler := s.buildHandler()
+
+	s.mu.Lock()
+	s.handler = handler
+	s.mu.Unlock()
+
 	if s.server != nil {
-		s.server.Handler = router
+		s.server.Handler = handler
 		s.server.BaseContext = func(net.Listener) context.Context {
 			return s.baseCtx
 		}
 	}
 
 	if s.tlsServer != nil {
-		var handler http.Handler = router
+		tlsHandler := handler
 		if zconfig.OrDefault(s.altSvc.Enabled, true) {
-			handler = s.withAltSvc(router)
+			tlsHandler = s.withAltSvc(handler)
 		}
-		s.tlsServer.Handler = handler
+		s.tlsServer.Handler = tlsHandler
 		s.tlsServer.BaseContext = func(net.Listener) context.Context {
 			return s.baseCtx
 		}
 	}
+}
+
+// buildHandler composes the server-level middleware chain around the router.
+// Default middleware are outermost so they also run for pre-router errors and
+// 404 responses. User ServerMiddleware runs inside them but still before
+// routing.
+func (s *Server) buildHandler() http.Handler {
+	s.mu.RLock()
+	defaults := s.defaultMiddleware
+	serverMW := s.serverMiddleware
+	s.mu.RUnlock()
+
+	all := make([]MiddlewareFunc, 0, len(defaults)+len(serverMW))
+	all = append(all, defaults...)
+	all = append(all, serverMW...)
+	return applyServerMiddleware(s.Router, all)
+}
+
+// Handler returns the HTTP handler with the default middleware and
+// ServerMiddleware applied. It is safe to use with HTTP/3, WebTransport,
+// WebSocket, or any other integration that accepts an http.Handler.
+func (s *Server) Handler() http.Handler {
+	s.mu.RLock()
+	handler := s.handler
+	s.mu.RUnlock()
+	if handler != nil {
+		return handler
+	}
+	return s.buildHandler()
+}
+
+// ServeHTTP implements http.Handler. It applies ServerMiddleware before
+// routing, so direct use of a Server as an http.Handler behaves the same as
+// the server started by Start.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.Handler().ServeHTTP(w, r)
+}
+
+// applyServerMiddleware wraps handler with middleware so the first entry is
+// the outermost. The middleware runs before the router, which lets it rewrite
+// the request path or reject a request before routing.
+func applyServerMiddleware(handler http.Handler, mw []MiddlewareFunc) http.Handler {
+	for i := len(mw) - 1; i >= 0; i-- {
+		handler = mw[i](handler)
+	}
+	return handler
 }
 
 // registerMetricsEndpoint registers the metrics endpoint on the main router if needed.

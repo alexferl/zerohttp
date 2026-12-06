@@ -22,6 +22,7 @@ A lightweight, secure-by-default HTTP framework for Go. Built on `net/http` with
 - **Validation** - Built-in struct validation with 40+ validators
 - **Problem Details** - RFC 9457 compliant error responses
 - **Middleware** - CORS, rate limiting, auth, circuit breaker, adaptive load shedding, and more
+- **API versioning** - Path, header, and vendor media type negotiation, with deprecation and sunset support
 - **Web standards** - Problem Details, Digest Fields, Deprecation/Sunset, Prefer, 103 Early Hints, Alt-Svc, and more (see [Standards](#standards))
 - **Route introspection** - List routes and label requests by route pattern
 - **OpenAPI 3.1** - Generate a spec from typed handlers and your bind/validate structs

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/alexferl/zerohttp/httpx"
+	"github.com/alexferl/zerohttp/internal/mwutil"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -1730,4 +1731,15 @@ func TestHMACAuth_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 			IncludedPaths:   []string{"/api"},
 		})
 	})
+}
+
+func TestBuildCanonicalRequest_UsesOriginalPath(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/v2/users", nil)
+	req = req.WithContext(mwutil.WithOriginalPath(req.Context(), "/users"))
+
+	parsed := &parsedAuth{Headers: []string{"host"}}
+	canonical := buildCanonicalRequest(req, parsed, []string{"host"}, nil, "UNSIGNED-PAYLOAD", "X-Timestamp")
+
+	lines := strings.Split(canonical, "\n")
+	zhtest.AssertEqual(t, url.PathEscape("/users"), lines[1])
 }

@@ -98,7 +98,7 @@ func New(cfg Config) (func(http.Handler) http.Handler, func()) {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			reg := metrics.SafeRegistry(metrics.GetRegistry(r.Context()))
 
-			if !mwutil.ShouldProcessMiddleware(r.URL.Path, cfg.IncludedPaths, cfg.ExcludedPaths) {
+			if !mwutil.ShouldProcessMiddleware(mwutil.OriginalPath(r), cfg.IncludedPaths, cfg.ExcludedPaths) {
 				next.ServeHTTP(w, r)
 				return
 			}

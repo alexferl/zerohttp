@@ -12,12 +12,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/internal/problem"
 	"github.com/alexferl/zerohttp/log"
-	"github.com/alexferl/zerohttp/middleware/requestlogger"
 	"github.com/alexferl/zerohttp/validator"
 )
 
@@ -348,9 +346,9 @@ type Router interface {
 	RouteHandler(method, pattern string) (http.Handler, bool)
 
 	// RouteMiddleware returns the middleware chain applied to the given method
-	// and registered path pattern. The chain includes the router's global
-	// middleware at registration time, followed by any route-specific
-	// middleware.
+	// and registered path pattern. The chain includes server-level default
+	// middleware, the router's global middleware at registration time, followed
+	// by any route-specific middleware.
 	RouteMiddleware(method, pattern string) []MiddlewareFunc
 
 	// ServeHTTP implements the http.Handler interface, making the router compatible
@@ -391,6 +389,11 @@ type defaultRouter struct {
 
 	// chain contains the middleware functions that will be applied to all routes
 	chain []MiddlewareFunc
+
+	// defaultChain contains the server-level default middleware. It is not
+	// applied per route; the server wraps the router with it. It is kept for
+	// RouteMiddleware introspection.
+	defaultChain []MiddlewareFunc
 
 	// handlerMu protects notFoundHandler and methodNotAllowedHandler.
 	// These handlers can be changed at runtime via NotFound() and MethodNotAllowed().
@@ -470,6 +473,15 @@ func (r *defaultRouter) Use(mw ...MiddlewareFunc) {
 	r.chain = append(r.chain, mw...)
 }
 
+// setDefaultMiddleware records the server-level default middleware for route
+// introspection. The middleware itself is applied by the server around the
+// router, not per route.
+func (r *defaultRouter) setDefaultMiddleware(mw []MiddlewareFunc) {
+	r.routesMu.Lock()
+	r.defaultChain = slices.Clone(mw)
+	r.routesMu.Unlock()
+}
+
 // Group creates a new router scope that inherits the current middleware chain.
 // This allows for organizing related routes and applying middleware to specific groups.
 // Changes to middleware within the group do not affect the parent router.
@@ -490,6 +502,7 @@ func (r *defaultRouter) Group(fn func(Router)) {
 	groupRouter := &defaultRouter{
 		mux:                     r.mux,
 		chain:                   slices.Clone(r.chain), // Clone to avoid affecting parent
+		defaultChain:            r.defaultChain,
 		notFoundHandler:         notFoundHandler,
 		methodNotAllowedHandler: methodNotAllowedHandler,
 		routesMu:                r.routesMu,         // Share mutex with parent
@@ -689,23 +702,10 @@ func (s *statusCapture) Unwrap() http.ResponseWriter {
 }
 
 func (r *defaultRouter) createStaticHandler(filesystem fs.FS, fallback bool, apiPrefixes []string) http.Handler {
-	// Capture config values at handler creation time to avoid data races.
-	// notFoundHandler is protected by handlerMu and accessed with locking.
-	requestIDHeader := r.config.RequestID.Header
-	requestIDGenerator := r.config.RequestID.Generator
-	requestLoggerConfig := r.config.RequestLogger
 	logger := r.logger
-
 	fileServer := http.FileServer(http.FS(filesystem))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		start := time.Now()
-		requestID := req.Header.Get(requestIDHeader)
-		if requestID == "" {
-			requestID = requestIDGenerator()
-		}
-		w.Header().Set(requestIDHeader, requestID)
-
 		r.handlerMu.RLock()
 		notFoundHandler := r.notFoundHandler
 		r.handlerMu.RUnlock()
@@ -716,7 +716,6 @@ func (r *defaultRouter) createStaticHandler(filesystem fs.FS, fallback bool, api
 		if strings.Contains(req.URL.Path, "..") {
 			logger.Warn("Path traversal attempt blocked", log.F("path", req.URL.Path))
 			notFoundHandler.ServeHTTP(w, req)
-			requestlogger.Log(logger, requestLoggerConfig, nil, req, http.StatusNotFound, time.Since(start), "", "")
 			return
 		}
 
@@ -726,7 +725,6 @@ func (r *defaultRouter) createStaticHandler(filesystem fs.FS, fallback bool, api
 		for _, prefix := range apiPrefixes {
 			if strings.HasPrefix(cleanPath, prefix) {
 				notFoundHandler.ServeHTTP(w, req)
-				requestlogger.Log(logger, requestLoggerConfig, nil, req, http.StatusNotFound, time.Since(start), "", "")
 				return
 			}
 		}
@@ -737,26 +735,22 @@ func (r *defaultRouter) createStaticHandler(filesystem fs.FS, fallback bool, api
 			stat, statErr := file.Stat()
 			_ = file.Close() // Close immediately - http.FileServer will open it again
 			if statErr == nil && !stat.IsDir() {
-				rec := &statusCapture{ResponseWriter: w, status: http.StatusOK}
-				fileServer.ServeHTTP(rec, req)
-				requestlogger.Log(logger, requestLoggerConfig, nil, req, rec.status, time.Since(start), "", "")
+				fileServer.ServeHTTP(w, req)
 				return
 			}
 		}
 
 		if fallback {
-			// Preserve original path for accurate logging and deferred middleware
+			// Serve the SPA entry point. Restore the path so the server-level
+			// request logger and other outer middleware see the public path.
 			originalPath := req.URL.Path
 			req.URL.Path = "/"
-			defer func() { req.URL.Path = originalPath }() // Safety net for panics upstream
-			rec := &statusCapture{ResponseWriter: w, status: http.StatusOK}
-			fileServer.ServeHTTP(rec, req)
-			req.URL.Path = originalPath // Restore NOW, before LogRequest reads req.URL.Path
-			requestlogger.Log(logger, requestLoggerConfig, nil, req, rec.status, time.Since(start), "", "")
-		} else {
-			notFoundHandler.ServeHTTP(w, req)
-			requestlogger.Log(logger, requestLoggerConfig, nil, req, http.StatusNotFound, time.Since(start), "", "")
+			defer func() { req.URL.Path = originalPath }()
+			fileServer.ServeHTTP(w, req)
+			return
 		}
+
+		notFoundHandler.ServeHTTP(w, req)
 	})
 }
 
@@ -904,28 +898,9 @@ func (r *defaultRouter) shouldLogRequest() bool {
 // It determines whether to return a 404 Not Found or 405 Method Not Allowed response
 // based on whether any methods are registered for the requested path.
 func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
-	// Capture config values at handler creation time to avoid data races.
-	// Handler fields are protected by handlerMu and accessed with locking.
-	shouldLog := r.shouldLogRequest()
-	requestIDHeader := r.config.RequestID.Header
-	requestIDGenerator := r.config.RequestID.Generator
-	requestLoggerConfig := r.config.RequestLogger
 	logger := r.logger
 
 	return func(w http.ResponseWriter, req *http.Request) {
-		var start time.Time
-
-		if shouldLog {
-			start = time.Now()
-
-			// Lazy request ID generation - only when logging
-			requestID := req.Header.Get(requestIDHeader)
-			if requestID == "" {
-				requestID = requestIDGenerator()
-			}
-			w.Header().Set(requestIDHeader, requestID)
-		}
-
 		// Access registered routes with proper locking.
 		// Must hold lock while reading from the inner map to avoid races
 		// with handle() which writes to the same inner map.
@@ -942,9 +917,6 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 				r.routesMu.RUnlock()
 				w.Header().Set(httpx.HeaderAllow, allowHeader)
 				w.WriteHeader(http.StatusNoContent)
-				if shouldLog {
-					requestlogger.Log(logger, requestLoggerConfig, nil, req, http.StatusNoContent, time.Since(start), "", "")
-				}
 				return
 			}
 

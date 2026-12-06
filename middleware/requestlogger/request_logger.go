@@ -26,6 +26,12 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 		logger.Panic("RequestLogger: cannot set both ExcludedPaths and IncludedPaths")
 	}
 
+	if c.Enabled != nil && !*c.Enabled {
+		return func(next http.Handler) http.Handler {
+			return next
+		}
+	}
+
 	maxBodySize := zconfig.OrDefault(c.MaxBodySize, 1024)
 
 	fieldMap := make(map[LogField]bool)
@@ -36,7 +42,7 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			for _, excludedPath := range c.ExcludedPaths {
-				if mwutil.PathMatches(r.URL.Path, excludedPath) {
+				if mwutil.PathMatches(mwutil.OriginalPath(r), excludedPath) {
 					next.ServeHTTP(w, r)
 					return
 				}
@@ -44,7 +50,7 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 
 			start := time.Now()
 
-			bodyLoggingAllowed := isBodyLoggingAllowed(r.URL.Path, c.IncludedPaths)
+			bodyLoggingAllowed := isBodyLoggingAllowed(mwutil.OriginalPath(r), c.IncludedPaths)
 
 			var requestBody string
 			if c.LogRequestBody && bodyLoggingAllowed {
@@ -96,7 +102,7 @@ func Log(logger log.Logger, cfg Config, fieldMap map[LogField]bool, r *http.Requ
 		logFields = append(logFields, log.F("uri", r.RequestURI))
 	}
 	if fieldMap[FieldPath] {
-		path := r.URL.Path
+		path := mwutil.OriginalPath(r)
 		if path == "" {
 			path = "/"
 		}
