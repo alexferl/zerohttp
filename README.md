@@ -1,4 +1,9 @@
-# zerohttp [![Go Reference](https://pkg.go.dev/badge/github.com/alexferl/zerohttp.svg)](https://pkg.go.dev/github.com/alexferl/zerohttp) [![Go Report Card](https://goreportcard.com/badge/github.com/alexferl/zerohttp)](https://goreportcard.com/report/github.com/alexferl/zerohttp) [![Coverage Status](https://coveralls.io/repos/github/alexferl/zerohttp/badge.svg?branch=master)](https://coveralls.io/github/alexferl/zerohttp?branch=master)
+# zerohttp
+
+[![CI](https://github.com/alexferl/zerohttp/actions/workflows/test.yaml/badge.svg)](https://github.com/alexferl/zerohttp/actions/workflows/test.yaml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/alexferl/zerohttp.svg)](https://pkg.go.dev/github.com/alexferl/zerohttp)
+[![Coverage](https://coveralls.io/repos/github/alexferl/zerohttp/badge.svg?branch=master)](https://coveralls.io/github/alexferl/zerohttp?branch=master)
+[![Release](https://img.shields.io/github/v/release/alexferl/zerohttp)](https://github.com/alexferl/zerohttp/releases/latest)
 
 A lightweight, secure-by-default HTTP framework for Go. Built on `net/http` with zero external dependencies.
 
