@@ -15,7 +15,8 @@ type Route struct {
 	Pattern string
 
 	// Middleware is the number of middleware applied to the route, including
-	// the router's global middleware chain at registration time.
+	// server-level default middleware and the router's global middleware chain
+	// at registration time.
 	Middleware int
 }
 
@@ -32,13 +33,14 @@ func (r *defaultRouter) Routes() []Route {
 	r.routesMu.RLock()
 	defer r.routesMu.RUnlock()
 
+	defaults := len(r.defaultChain)
 	routes := make([]Route, 0, len(r.registeredRoutes))
 	for pattern, methods := range r.registeredRoutes {
 		for method := range methods {
 			routes = append(routes, Route{
 				Method:     method,
 				Pattern:    pattern,
-				Middleware: len(r.routeChain[pattern][method]),
+				Middleware: defaults + len(r.routeChain[pattern][method]),
 			})
 		}
 	}
@@ -111,15 +113,21 @@ func (r *defaultRouter) RouteHandler(method, pattern string) (http.Handler, bool
 }
 
 // RouteMiddleware returns the middleware chain applied to the given method
-// and registered path pattern. The chain includes the router's global
-// middleware at registration time, followed by any route-specific middleware.
+// and registered path pattern. The chain includes server-level default
+// middleware, the router's global middleware at registration time, followed
+// by any route-specific middleware.
 //
 // It returns nil when no route is registered for the method and pattern.
 func (r *defaultRouter) RouteMiddleware(method, pattern string) []MiddlewareFunc {
 	r.routesMu.RLock()
-	defer r.routesMu.RUnlock()
+	chain := slices.Clone(r.routeChain[pattern][method])
+	defaults := slices.Clone(r.defaultChain)
+	r.routesMu.RUnlock()
 
-	return slices.Clone(r.routeChain[pattern][method])
+	if len(defaults) == 0 {
+		return chain
+	}
+	return append(defaults, chain...)
 }
 
 // patternSpecificity scores a pattern by how specific it is. Literal segments

@@ -120,6 +120,7 @@ Complete examples with their own `go.mod` files, demonstrating integration with 
 - [**`pagination/`**](pagination/) - Pagination with response headers
 - [**`pprof/`**](pprof/) - Performance profiling endpoints
 - [**`sse/`**](sse/) - Server-Sent Events
+- [**`versioning/`**](versioning/) - API version negotiation (path, header, media type)
 
 ## Running Examples
 

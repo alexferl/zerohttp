@@ -145,7 +145,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			reg := metrics.SafeRegistry(metrics.GetRegistry(r.Context()))
 
-			if !mwutil.ShouldProcessMiddleware(r.URL.Path, c.IncludedPaths, c.ExcludedPaths) {
+			if !mwutil.ShouldProcessMiddleware(mwutil.OriginalPath(r), c.IncludedPaths, c.ExcludedPaths) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -559,12 +559,13 @@ func buildCanonicalRequest(
 	}
 	queryString := buildCanonicalQueryString(query)
 	signedHeaders := buildSignedHeaders(r, parsed.Headers, timestampHeader, parsed.Timestamp)
-	b.Grow(len(r.Method) + len(r.URL.Path) + len(queryString) + len(signedHeaders) + len(bodyHash) + 8)
+	path := mwutil.OriginalPath(r)
+	b.Grow(len(r.Method) + len(path) + len(queryString) + len(signedHeaders) + len(bodyHash) + 8)
 
 	b.WriteString(strings.ToUpper(r.Method))
 	b.WriteByte('\n')
 
-	b.WriteString(url.PathEscape(r.URL.Path))
+	b.WriteString(url.PathEscape(path))
 	b.WriteByte('\n')
 
 	b.WriteString(queryString)

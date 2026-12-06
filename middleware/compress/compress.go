@@ -128,7 +128,7 @@ func (c *Compressor) isExcludedPath(path string) bool {
 func (c *Compressor) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Check excluded paths first
-		if c.isExcludedPath(r.URL.Path) {
+		if c.isExcludedPath(mwutil.OriginalPath(r)) {
 			next.ServeHTTP(w, r)
 			return
 		}

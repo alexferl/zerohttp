@@ -111,8 +111,19 @@ type Config struct {
 	DisableDefaultMiddlewares bool
 
 	// DefaultMiddlewares is a custom list of middlewares to use. If nil, uses the built-in default middleware list.
+	// The default chain wraps the router at the server level, so it also runs
+	// for 404 responses and pre-router errors.
 	// Default: nil (means use built-in defaults)
 	DefaultMiddlewares []MiddlewareFunc
+
+	// ServerMiddleware wraps the router before routing. It runs inside the
+	// server-level default middleware chain, so responses it writes still get
+	// request IDs, security headers, request logging, metrics, and panic
+	// recovery. Unlike Router.Use, it is not tied to a registered route.
+	//
+	// Middleware is applied in order, so the first entry is the outermost.
+	// Default: nil
+	ServerMiddleware []MiddlewareFunc
 
 	// Recover holds the configuration for the panic recovery middleware.
 	Recover recover.Config

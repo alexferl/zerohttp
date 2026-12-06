@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alexferl/zerohttp/httpx"
+	"github.com/alexferl/zerohttp/internal/mwutil"
 )
 
 // Signer provides client-side request signing for HMAC authentication
@@ -139,11 +140,11 @@ func (s *Signer) GenerateSignature(req *http.Request, timestamp time.Time) (stri
 	}
 
 	var b strings.Builder
-	b.Grow(len(req.Method) + len(req.URL.Path) + len(queryString) + headersSize + len(bodyHash) + 6)
+	b.Grow(len(req.Method) + len(mwutil.OriginalPath(req)) + len(queryString) + headersSize + len(bodyHash) + 6)
 
 	b.WriteString(strings.ToUpper(req.Method))
 	b.WriteByte('\n')
-	b.WriteString(url.PathEscape(req.URL.Path))
+	b.WriteString(url.PathEscape(mwutil.OriginalPath(req)))
 	b.WriteByte('\n')
 	b.WriteString(queryString)
 	b.WriteByte('\n')
@@ -260,11 +261,11 @@ func (s *Signer) buildCanonicalRequest(req *http.Request, signedHeaders []string
 		}
 		headersSize += len(h) + len(strings.TrimSpace(value)) + 2 // name + value + ":\n"
 	}
-	b.Grow(len(req.Method) + len(req.URL.Path) + len(queryString) + headersSize + len(bodyHash) + 6)
+	b.Grow(len(req.Method) + len(mwutil.OriginalPath(req)) + len(queryString) + headersSize + len(bodyHash) + 6)
 
 	b.WriteString(strings.ToUpper(req.Method))
 	b.WriteByte('\n')
-	b.WriteString(url.PathEscape(req.URL.Path))
+	b.WriteString(url.PathEscape(mwutil.OriginalPath(req)))
 	b.WriteByte('\n')
 	b.WriteString(queryString)
 	b.WriteByte('\n')

@@ -11,6 +11,7 @@ import (
 
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/log"
+	"github.com/alexferl/zerohttp/middleware/requestid"
 	"github.com/alexferl/zerohttp/middleware/requestlogger"
 	"github.com/alexferl/zerohttp/validator"
 	"github.com/alexferl/zerohttp/zhtest"
@@ -844,17 +845,17 @@ func TestRouter_Configuration(t *testing.T) {
 	})
 
 	t.Run("config management", func(t *testing.T) {
-		router := NewRouter()
-		customConfig := DefaultConfig
-		customConfig.RequestID.Header = "X-Custom-Request-Id"
-		customConfig.RequestID.Generator = func() string { return "custom-id-12345" }
+		app := New(Config{
+			RequestID: requestid.Config{
+				Header:    "X-Custom-Request-Id",
+				Generator: func() string { return "custom-id-12345" },
+			},
+		})
 
-		router.SetConfig(customConfig)
-
-		// Test 404 response uses custom config
+		// Test 404 response uses the server-level request ID defaults.
 		req := httptest.NewRequest(http.MethodGet, "/nonexistent", nil)
 		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
+		app.ServeHTTP(w, req)
 
 		zhtest.AssertWith(t, w).
 			Status(http.StatusNotFound).
