@@ -137,6 +137,23 @@ func TestMiddleware_NormalizesPathVersion(t *testing.T) {
 	}
 }
 
+func TestMiddleware_NormalizesPathVersionPreservingEscapedPath(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/items/{id}", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("id:" + r.PathValue("id")))
+	})
+
+	v := newTestVersioning()
+	handler := v.Middleware()(mux)
+
+	req := httptest.NewRequest(http.MethodGet, "/V1/items/a%2Fb", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+	zhtest.AssertEqual(t, "id:a/b", rec.Body.String())
+}
+
 func TestMiddleware_PathWins(t *testing.T) {
 	v := newTestVersioning()
 	handler := v.Middleware()(versionMux())

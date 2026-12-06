@@ -248,7 +248,7 @@ func TestIdempotency_MaxResponseSize(t *testing.T) {
 		_, _ = w.Write([]byte(strings.Repeat("x", 50)))
 	})
 
-	middleware := New(Config{TTL: time.Hour, MaxResponseSize: 10})
+	middleware := New(Config{TTL: time.Hour, MaxResponseSize: new(int64(10))})
 	first := httptest.NewRequest(http.MethodPost, "/payments", bytes.NewReader([]byte(`{}`)))
 	first.Header.Set(httpx.HeaderIdempotencyKey, "large")
 	w1 := httptest.NewRecorder()
@@ -264,6 +264,51 @@ func TestIdempotency_MaxResponseSize(t *testing.T) {
 	zhtest.AssertEqual(t, 2, callCount)
 	zhtest.AssertEqual(t, 50, len(w2.Body.String()))
 	zhtest.AssertEmpty(t, w2.Header().Get(httpx.HeaderXIdempotencyReplay))
+}
+
+func TestIdempotency_ReadFromCachesWithinLimit(t *testing.T) {
+	callCount := 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		_, _ = io.Copy(w, strings.NewReader("streamed"))
+	})
+
+	middleware := New(Config{TTL: time.Hour, MaxResponseSize: new(int64(64))})
+	var bodies []string
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/payments", bytes.NewReader([]byte(`{}`)))
+		req.Header.Set(httpx.HeaderIdempotencyKey, "readfrom-small")
+		rec := httptest.NewRecorder()
+		middleware(handler).ServeHTTP(rec, req)
+		bodies = append(bodies, rec.Body.String())
+		if i == 1 {
+			zhtest.AssertEqual(t, "true", rec.Header().Get(httpx.HeaderXIdempotencyReplay))
+		}
+	}
+
+	zhtest.AssertEqual(t, 1, callCount)
+	zhtest.AssertEqual(t, []string{"streamed", "streamed"}, bodies)
+}
+
+func TestIdempotency_ReadFromDoesNotCacheOverLimit(t *testing.T) {
+	callCount := 0
+	body := strings.Repeat("x", 50)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		_, _ = io.Copy(w, strings.NewReader(body))
+	})
+
+	middleware := New(Config{TTL: time.Hour, MaxResponseSize: new(int64(10))})
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/payments", bytes.NewReader([]byte(`{}`)))
+		req.Header.Set(httpx.HeaderIdempotencyKey, "readfrom-large")
+		rec := httptest.NewRecorder()
+		middleware(handler).ServeHTTP(rec, req)
+		zhtest.AssertEqual(t, body, rec.Body.String())
+		zhtest.AssertEmpty(t, rec.Header().Get(httpx.HeaderXIdempotencyReplay))
+	}
+
+	zhtest.AssertEqual(t, 2, callCount)
 }
 
 func TestIdempotency_DoesNotReplaySensitiveHeaders(t *testing.T) {

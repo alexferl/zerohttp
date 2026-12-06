@@ -457,6 +457,56 @@ func TestTimeout_Hijack(t *testing.T) {
 	zhtest.AssertEqual(t, 0, base.Body.Len())
 }
 
+func TestTimeout_HijackStopsDeadline(t *testing.T) {
+	canceled := make(chan struct{})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hj := w.(http.Hijacker)
+		_, _, err := hj.Hijack()
+		zhtest.AssertNoError(t, err)
+
+		select {
+		case <-r.Context().Done():
+			close(canceled)
+		case <-time.After(200 * time.Millisecond):
+		}
+	})
+
+	serverConn, clientConn := net.Pipe()
+	defer func() { _ = serverConn.Close() }()
+	defer func() { _ = clientConn.Close() }()
+
+	base := &hijackRecorder{
+		ResponseRecorder: httptest.NewRecorder(),
+		conn:             serverConn,
+		rw:               bufio.NewReadWriter(bufio.NewReader(serverConn), bufio.NewWriter(serverConn)),
+	}
+
+	New(Config{Duration: 50 * time.Millisecond})(handler).ServeHTTP(base, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	select {
+	case <-canceled:
+		t.Fatal("handler context was canceled after a successful hijack")
+	default:
+	}
+}
+
+func TestTimeout_FlushCommitsHandlerHeaders(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("X-Stream", "yes")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		_, _ = w.Write([]byte("data"))
+	})
+
+	rec := httptest.NewRecorder()
+	New()(handler).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	zhtest.AssertWith(t, rec).Status(http.StatusOK)
+	zhtest.AssertEqual(t, "text/event-stream", rec.Header().Get("Content-Type"))
+	zhtest.AssertEqual(t, "yes", rec.Header().Get("X-Stream"))
+}
+
 func TestTimeout_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 	zhtest.AssertPanic(t, func() {
 		_ = New(Config{

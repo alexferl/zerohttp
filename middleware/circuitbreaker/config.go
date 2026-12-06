@@ -41,9 +41,10 @@ type Config struct {
 	OpenMessage string
 
 	// MaxKeys limits the number of per-key circuits retained in memory.
-	// The least recently created circuit is evicted when the limit is reached.
-	// Set to 0 for unlimited (not recommended with user-controlled keys).
-	// Use a pointer to distinguish between "not set" and an explicit 0.
+	// Closed circuits are evicted first; if every circuit is open or half-open,
+	// the oldest is evicted as a last resort. Set to 0 for unlimited (not
+	// recommended with user-controlled keys). Use a pointer to distinguish
+	// between "not set" and an explicit 0.
 	// Default: 1000
 	MaxKeys *int
 }

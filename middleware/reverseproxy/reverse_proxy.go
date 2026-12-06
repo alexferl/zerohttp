@@ -289,9 +289,9 @@ func (rp *reverseProxy) applyModifications(r *http.Request) {
 
 	for _, rule := range rp.rewrites {
 		if rule.re.MatchString(r.URL.Path) {
-			r.URL.Path = rule.re.ReplaceAllString(r.URL.Path, rule.replacement)
+			r.URL.Path = rule.replace(r.URL.Path)
 			if r.URL.RawPath != "" {
-				r.URL.RawPath = rule.re.ReplaceAllString(r.URL.RawPath, rule.replacement)
+				r.URL.RawPath = rule.replace(r.URL.RawPath)
 			}
 			break
 		}
@@ -322,50 +322,103 @@ func compileRewritePattern(pattern string) (*regexp.Regexp, error) {
 	var b strings.Builder
 	b.WriteByte('^')
 
-	for i := 0; i < len(pattern); i++ {
-		switch pattern[i] {
+	// Iterate runes, not bytes, so non-ASCII literals are quoted correctly.
+	runes := []rune(pattern)
+	for i := 0; i < len(runes); i++ {
+		switch runes[i] {
 		case '*':
 			b.WriteString(`(.*)`)
 		case '?':
 			b.WriteString(`([^/])`)
 		case '[':
 			i++
-			if i >= len(pattern) {
+			if i >= len(runes) {
 				return nil, errors.New("unterminated character class")
 			}
 			b.WriteByte('[')
-			if pattern[i] == '^' || pattern[i] == '!' {
+			if runes[i] == '^' || runes[i] == '!' {
 				b.WriteByte('^')
 				i++
 			}
-			for ; i < len(pattern) && pattern[i] != ']'; i++ {
-				if pattern[i] == '\\' && i+1 < len(pattern) {
+			for ; i < len(runes) && runes[i] != ']'; i++ {
+				if runes[i] == '\\' && i+1 < len(runes) {
 					i++
-					b.WriteString(regexp.QuoteMeta(string(pattern[i])))
+					b.WriteString(regexp.QuoteMeta(string(runes[i])))
 					continue
 				}
-				if pattern[i] == '\\' {
+				if runes[i] == '\\' {
 					b.WriteByte('\\')
 				}
-				b.WriteByte(pattern[i])
+				b.WriteRune(runes[i])
 			}
-			if i >= len(pattern) {
+			if i >= len(runes) {
 				return nil, errors.New("unterminated character class")
 			}
 			b.WriteByte(']')
 		case '\\':
-			if i+1 >= len(pattern) {
+			if i+1 >= len(runes) {
 				return nil, errors.New("trailing escape")
 			}
 			i++
-			b.WriteString(regexp.QuoteMeta(string(pattern[i])))
+			b.WriteString(regexp.QuoteMeta(string(runes[i])))
 		default:
-			b.WriteString(regexp.QuoteMeta(string(pattern[i])))
+			b.WriteString(regexp.QuoteMeta(string(runes[i])))
 		}
 	}
 
 	b.WriteByte('$')
 	return regexp.Compile(b.String())
+}
+
+// replace applies the rule's replacement to s. Capture references are expanded
+// as $1, $2, ${1}, ...; a following identifier character is treated as literal
+// text, so "/static/$1_cache" means capture 1 followed by "_cache". "$$"
+// produces a literal '$'.
+func (r compiledRewrite) replace(s string) string {
+	match := r.re.FindStringSubmatchIndex(s)
+	if match == nil {
+		return s
+	}
+
+	var b strings.Builder
+	template := r.replacement
+	for i := 0; i < len(template); {
+		if template[i] != '$' {
+			b.WriteByte(template[i])
+			i++
+			continue
+		}
+		if i+1 < len(template) && template[i+1] == '$' {
+			b.WriteByte('$')
+			i += 2
+			continue
+		}
+
+		j := i + 1
+		braced := j < len(template) && template[j] == '{'
+		if braced {
+			j++
+		}
+		start := j
+		for j < len(template) && template[j] >= '0' && template[j] <= '9' {
+			j++
+		}
+		if j == start || (braced && (j >= len(template) || template[j] != '}')) {
+			b.WriteByte('$')
+			i++
+			continue
+		}
+
+		group, _ := strconv.Atoi(template[start:j])
+		if group*2+1 < len(match) && match[group*2] >= 0 {
+			b.WriteString(s[match[group*2]:match[group*2+1]])
+		}
+		if braced {
+			j++ // consume '}'
+		}
+		i = j
+	}
+	return b.String()
 }
 
 // healthCheckURL joins a backend target URL with the configured health path,

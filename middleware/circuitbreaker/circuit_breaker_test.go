@@ -126,6 +126,66 @@ func TestCircuitBreaker_MaxKeysEviction(t *testing.T) {
 	zhtest.AssertTrue(t, ok)
 }
 
+func TestCircuitBreaker_PanicRecordsFailure(t *testing.T) {
+	handlerCalls := 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlerCalls++
+		panic("boom")
+	})
+	middleware := New(Config{FailureThreshold: 1})(handler)
+
+	func() {
+		defer func() { _ = recover() }()
+		middleware.ServeHTTP(httptest.NewRecorder(), zhtest.NewRequest(http.MethodGet, "/panic").Build())
+	}()
+
+	rec := httptest.NewRecorder()
+	middleware.ServeHTTP(rec, zhtest.NewRequest(http.MethodGet, "/panic").Build())
+
+	zhtest.AssertWith(t, rec).Status(http.StatusServiceUnavailable)
+	zhtest.AssertEqual(t, 1, handlerCalls)
+}
+
+func TestCircuitBreaker_AbortHandlerPanicIsNotFailure(t *testing.T) {
+	handlerCalls := 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlerCalls++
+		panic(http.ErrAbortHandler)
+	})
+	middleware := New(Config{FailureThreshold: 1})(handler)
+
+	for range 2 {
+		func() {
+			defer func() { _ = recover() }()
+			middleware.ServeHTTP(httptest.NewRecorder(), zhtest.NewRequest(http.MethodGet, "/abort").Build())
+		}()
+	}
+
+	zhtest.AssertEqual(t, 2, handlerCalls)
+}
+
+func TestCircuitBreaker_EvictionPrefersClosedCircuits(t *testing.T) {
+	cbm := &circuitBreakerMiddleware{
+		circuits: make(map[string]*circuit),
+		config:   DefaultConfig,
+		maxKeys:  2,
+	}
+
+	a := cbm.getCircuit("a")
+	a.state = StateOpen
+	b := cbm.getCircuit("b")
+	zhtest.AssertEqual(t, StateClosed, b.getState())
+
+	cbm.getCircuit("c")
+
+	if _, ok := cbm.circuits["a"]; !ok {
+		t.Fatal("open circuit must not be evicted while a closed circuit exists")
+	}
+	if _, ok := cbm.circuits["b"]; ok {
+		t.Fatal("closed circuit should have been evicted")
+	}
+}
+
 func TestCircuitBreaker_RecoveryTimeout(t *testing.T) {
 	handler := &circuitTestHandler{statusCode: http.StatusInternalServerError}
 	middleware := New(Config{

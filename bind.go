@@ -1,6 +1,7 @@
 package zerohttp
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,19 +77,24 @@ type defaultBinder struct{}
 // It configures the decoder to disallow unknown fields for stricter validation.
 // Returns an error if the JSON is malformed or contains unknown fields.
 func (b *defaultBinder) JSON(r io.Reader, dst any) error {
-	decoder := json.NewDecoder(r)
+	// Record what the decoder read so trailing data already buffered after the
+	// first value can be rejected without a second Decode, which would block
+	// until the whole declared body arrives.
+	rr := &recordingReader{r: r}
+	decoder := json.NewDecoder(rr)
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(dst)
 	if err == nil {
-		// A JSON body must contain exactly one value. Reject trailing data so
-		// request smuggling and ambiguous payloads cannot be hidden after the
-		// first object.
-		var extra any
-		if err := decoder.Decode(&extra); err != io.EOF {
-			if err == nil {
-				return errors.New("unexpected data after JSON value")
-			}
-			return fmt.Errorf("unexpected data after JSON value: %w", err)
+		offset := decoder.InputOffset()
+		if offset < 0 {
+			offset = 0
+		}
+		if len(bytes.TrimSpace(rr.trailingAfter(offset))) > 0 {
+			return errors.New("unexpected data after JSON value")
+		}
+		// In-memory readers can report unread bytes without blocking.
+		if lr, ok := r.(interface{ Len() int }); ok && lr.Len() > 0 {
+			return errors.New("unexpected data after JSON value")
 		}
 		return nil
 	}
@@ -103,6 +109,43 @@ func (b *defaultBinder) JSON(r io.Reader, dst any) error {
 	}
 
 	return err
+}
+
+// maxJSONTrailingWindow bounds how many read-ahead bytes are retained for the
+// trailing-data check, so the binder does not duplicate the whole body.
+const maxJSONTrailingWindow = 4096
+
+// recordingReader keeps the most recent bytes read from the underlying reader
+// so trailing JSON data that the decoder has already buffered can be inspected
+// without a second Decode that would wait for the whole body.
+type recordingReader struct {
+	r     io.Reader
+	buf   []byte
+	total int64
+}
+
+func (rr *recordingReader) Read(p []byte) (int, error) {
+	n, err := rr.r.Read(p)
+	rr.total += int64(n)
+	if n > 0 {
+		rr.buf = append(rr.buf, p[:n]...)
+		if len(rr.buf) > maxJSONTrailingWindow {
+			rr.buf = rr.buf[len(rr.buf)-maxJSONTrailingWindow:]
+		}
+	}
+	return n, err
+}
+
+// trailingAfter returns the retained bytes that the decoder read past offset.
+func (rr *recordingReader) trailingAfter(offset int64) []byte {
+	if offset >= rr.total {
+		return nil
+	}
+	n := rr.total - offset
+	if n <= int64(len(rr.buf)) {
+		return rr.buf[int64(len(rr.buf))-n:]
+	}
+	return rr.buf
 }
 
 // Form binds form data from a url.Values to a destination struct.

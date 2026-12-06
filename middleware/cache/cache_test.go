@@ -3,6 +3,7 @@ package cache
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -851,4 +852,101 @@ func TestCache_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 			IncludedPaths: []string{"/api"},
 		})
 	})
+}
+
+func TestCache_FlushBeforeWriteDoesNotPoison(t *testing.T) {
+	callCount := 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		w.(http.Flusher).Flush()
+		_, _ = w.Write([]byte("streamed-body"))
+	})
+	middleware := New(Config{DefaultTTL: time.Minute, CacheControl: "public, max-age=60"})(handler)
+
+	for i := 0; i < 2; i++ {
+		rec := httptest.NewRecorder()
+		middleware.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/stream", nil))
+		zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("streamed-body")
+	}
+	zhtest.AssertEqual(t, 2, callCount)
+}
+
+func TestCache_OverflowDoesNotPoison(t *testing.T) {
+	callCount := 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		_, _ = w.Write([]byte("larger than the cache limit"))
+	})
+	middleware := New(Config{DefaultTTL: time.Minute, MaxBodySize: 4})(handler)
+
+	for i := 0; i < 2; i++ {
+		rec := httptest.NewRecorder()
+		middleware.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/large", nil))
+		zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("larger than the cache limit")
+	}
+	zhtest.AssertEqual(t, 2, callCount)
+}
+
+func TestCache_ReadFromPreservesNonCacheableBody(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = io.Copy(w, strings.NewReader("error-body"))
+	})
+	middleware := New(Config{DefaultTTL: time.Minute})(handler)
+
+	rec := httptest.NewRecorder()
+	middleware.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/error", nil))
+
+	zhtest.AssertWith(t, rec).Status(http.StatusInternalServerError).Body("error-body")
+}
+
+func TestCache_VaryHeadersMatchOnHitAndMiss(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add(httpx.HeaderVary, "X-Tenant")
+		_, _ = w.Write([]byte("body"))
+	})
+	middleware := New(Config{
+		DefaultTTL:   time.Minute,
+		Vary:         []string{"Accept-Encoding"},
+		CacheControl: "public, max-age=60",
+	})(handler)
+
+	responses := make([]*httptest.ResponseRecorder, 2)
+	for i := range responses {
+		responses[i] = httptest.NewRecorder()
+		middleware.ServeHTTP(responses[i], httptest.NewRequest(http.MethodGet, "/vary", nil))
+	}
+
+	for _, rec := range responses {
+		vary := strings.Join(rec.Header().Values(httpx.HeaderVary), ", ")
+		zhtest.AssertTrue(t, strings.Contains(vary, "Accept-Encoding"))
+		zhtest.AssertTrue(t, strings.Contains(vary, "X-Tenant"))
+	}
+}
+
+func TestCache_AuthenticatedRequestsBypassCache(t *testing.T) {
+	for _, header := range []string{httpx.HeaderAuthorization, httpx.HeaderCookie} {
+		t.Run(header, func(t *testing.T) {
+			callCount := 0
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				callCount++
+				_, _ = w.Write([]byte(r.Header.Get(header)))
+			})
+			middleware := New(Config{DefaultTTL: time.Minute})(handler)
+
+			rec1 := httptest.NewRecorder()
+			req1 := httptest.NewRequest(http.MethodGet, "/me", nil)
+			req1.Header.Set(header, "alice")
+			middleware.ServeHTTP(rec1, req1)
+
+			rec2 := httptest.NewRecorder()
+			req2 := httptest.NewRequest(http.MethodGet, "/me", nil)
+			req2.Header.Set(header, "bob")
+			middleware.ServeHTTP(rec2, req2)
+
+			zhtest.AssertWith(t, rec1).Body("alice")
+			zhtest.AssertWith(t, rec2).Body("bob")
+			zhtest.AssertEqual(t, 2, callCount)
+		})
+	}
 }

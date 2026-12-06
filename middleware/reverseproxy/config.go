@@ -38,8 +38,10 @@ type RewriteRule struct {
 	// * matches any characters, including "/", so it spans path segments.
 	Pattern string
 
-	// Replacement is the replacement path (e.g., "/api/v2/$1")
-	// Use $1, $2, etc. to reference glob captures
+	// Replacement is the replacement path (e.g., "/api/v2/$1").
+	// Use $1, $2, or ${1} to reference glob captures. A literal '$' is written
+	// as "$$"; a non-numeric suffix after a capture is kept as literal text,
+	// so "$1_cache" appends "_cache" to capture 1.
 	Replacement string
 }
 

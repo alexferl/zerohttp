@@ -36,6 +36,14 @@ func testMiddleware(name string, calls *[]string) func(http.Handler) http.Handle
 	}
 }
 
+func rejectMiddleware(status int) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+		})
+	}
+}
+
 func headerMiddleware(name, value string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -451,6 +459,8 @@ func TestRouter_GroupMiddlewareOnAutoResponses(t *testing.T) {
 	var calls []string
 	rootMw := testMiddleware("root", &calls)
 	groupMw := testMiddleware("group", &calls)
+	corsMw := headerMiddleware(httpx.HeaderAccessControlAllowOrigin, "*")
+	rejectMw := rejectMiddleware(http.StatusUnauthorized)
 	routeMw := headerMiddleware("X-Route", "yes")
 
 	router := NewRouter(rootMw)
@@ -458,8 +468,12 @@ func TestRouter_GroupMiddlewareOnAutoResponses(t *testing.T) {
 		api.Use(groupMw)
 		api.GET("/items", testHandler("items"), routeMw)
 	})
+	router.Group(func(api Router) {
+		api.Use(corsMw, groupMw, rejectMw)
+		api.GET("/cors-items", testHandler("items"))
+	})
 
-	t.Run("auto OPTIONS includes group middleware once", func(t *testing.T) {
+	t.Run("plain OPTIONS uses only root middleware", func(t *testing.T) {
 		calls = nil
 		req := httptest.NewRequest(http.MethodOptions, "/items", nil)
 		w := httptest.NewRecorder()
@@ -467,10 +481,10 @@ func TestRouter_GroupMiddlewareOnAutoResponses(t *testing.T) {
 
 		zhtest.AssertWith(t, w).Status(http.StatusNoContent)
 		zhtest.AssertNotEmpty(t, w.Header().Get(httpx.HeaderAllow))
-		zhtest.AssertEqual(t, []string{"root", "group"}, calls)
+		zhtest.AssertEqual(t, []string{"root"}, calls)
 	})
 
-	t.Run("405 includes group middleware once", func(t *testing.T) {
+	t.Run("405 uses only root middleware", func(t *testing.T) {
 		calls = nil
 		req := httptest.NewRequest(http.MethodDelete, "/items", nil)
 		w := httptest.NewRecorder()
@@ -478,6 +492,22 @@ func TestRouter_GroupMiddlewareOnAutoResponses(t *testing.T) {
 
 		zhtest.AssertWith(t, w).Status(http.StatusMethodNotAllowed)
 		zhtest.AssertEqual(t, "GET, HEAD, OPTIONS", w.Header().Get(httpx.HeaderAllow))
+		zhtest.AssertEqual(t, []string{"root"}, calls)
+	})
+
+	t.Run("CORS preflight includes group headers without rejection", func(t *testing.T) {
+		calls = nil
+		req := httptest.NewRequest(http.MethodOptions, "/cors-items", nil)
+		req.Header.Set(httpx.HeaderOrigin, "https://example.com")
+		req.Header.Set(httpx.HeaderAccessControlRequestMethod, http.MethodGet)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		zhtest.AssertWith(t, w).Status(http.StatusNoContent)
+		zhtest.AssertEqual(t, "*", w.Header().Get(httpx.HeaderAccessControlAllowOrigin))
+		zhtest.AssertNotEmpty(t, w.Header().Get(httpx.HeaderAllow))
+		// groupMw runs after rejectMw; rejectMw short-circuits, so only root
+		// and group have recorded by then.
 		zhtest.AssertEqual(t, []string{"root", "group"}, calls)
 	})
 
@@ -498,6 +528,25 @@ func TestRouter_GroupMiddlewareOnAutoResponses(t *testing.T) {
 		zhtest.AssertWith(t, w).Status(http.StatusNotFound)
 		zhtest.AssertEqual(t, []string{"root"}, calls)
 	})
+}
+
+func TestRouter_FindMatchingRouteDeterministic(t *testing.T) {
+	router := NewRouter()
+	router.Group(func(g Router) {
+		g.GET("/files/{name}", testHandler("wildcard"))
+	})
+	router.Group(func(g Router) {
+		g.POST("/files/report.txt", testHandler("literal"))
+	})
+
+	for range 50 {
+		req := httptest.NewRequest(http.MethodDelete, "/files/report.txt", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		zhtest.AssertWith(t, w).Status(http.StatusMethodNotAllowed)
+		zhtest.AssertEqual(t, "OPTIONS, POST", w.Header().Get(httpx.HeaderAllow))
+	}
 }
 
 func TestRouter_Groups(t *testing.T) {
