@@ -76,7 +76,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			// caches can serve one origin's CORS headers to another origin.
 			// A bare "*" response is identical for every origin, so it does
 			// not need Vary.
-			if !(allowAllOrigins && !c.AllowCredentials) {
+			if !allowAllOrigins || c.AllowCredentials {
 				addVaryOrigin(w)
 			}
 
