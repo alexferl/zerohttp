@@ -122,6 +122,36 @@ func (w withErrorAttributes) applyError(cfg *errorConfig) {
 	cfg.attributes = append(cfg.attributes, w...)
 }
 
+// AttributesFromSpanOptions returns the attributes configured by opts.
+//
+// Tracer implementations that map zerohttp spans onto another tracing system
+// can use it to apply WithAttributes options. The returned slice is a copy;
+// modifying it does not affect the options.
+func AttributesFromSpanOptions(opts ...SpanOption) []Attribute {
+	var cfg spanConfig
+	for _, opt := range opts {
+		if opt != nil {
+			opt.apply(&cfg)
+		}
+	}
+	return cfg.attributes
+}
+
+// AttributesFromErrorOptions returns the attributes configured by opts.
+//
+// Tracer implementations that map zerohttp spans onto another tracing system
+// can use it to apply WithErrorAttributes options. The returned slice is a
+// copy; modifying it does not affect the options.
+func AttributesFromErrorOptions(opts ...ErrorOption) []Attribute {
+	var cfg errorConfig
+	for _, opt := range opts {
+		if opt != nil {
+			opt.applyError(&cfg)
+		}
+	}
+	return cfg.attributes
+}
+
 // contextKey is the type for context keys used by this package.
 type contextKey int
 

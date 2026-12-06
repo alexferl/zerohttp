@@ -61,6 +61,11 @@ func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
 		s.logger.Debug("TLS listener created successfully")
 	}
 
+	// Apply the TLS options to HTTP/3 and WebTransport as well, so QUIC
+	// traffic enforces the same settings (versions, curves, client auth, ...)
+	// as the HTTPS listener.
+	s.applyHTTP3TLSConfig(nil)
+
 	s.mu.Unlock()
 
 	s.logger.Info("Starting HTTPS server",

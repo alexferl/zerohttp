@@ -92,6 +92,31 @@ func TestErrorConfig(t *testing.T) {
 	zhtest.AssertEqual(t, 1, len(cfg.attributes))
 }
 
+func TestAttributesFromSpanOptions(t *testing.T) {
+	attrs := AttributesFromSpanOptions(
+		WithAttributes(String("key1", "val1"), Int("key2", 42)),
+		WithAttributes(Bool("key3", true)),
+	)
+	zhtest.AssertEqual(t, 3, len(attrs))
+	zhtest.AssertEqual(t, "key1", attrs[0].Key)
+	zhtest.AssertEqual(t, "key3", attrs[2].Key)
+
+	// No options and nil options must be safe.
+	zhtest.AssertEqual(t, 0, len(AttributesFromSpanOptions()))
+	zhtest.AssertEqual(t, 0, len(AttributesFromSpanOptions(nil)))
+}
+
+func TestAttributesFromErrorOptions(t *testing.T) {
+	attrs := AttributesFromErrorOptions(
+		WithErrorAttributes(String("error.type", "test")),
+	)
+	zhtest.AssertEqual(t, 1, len(attrs))
+	zhtest.AssertEqual(t, "error.type", attrs[0].Key)
+
+	zhtest.AssertEqual(t, 0, len(AttributesFromErrorOptions()))
+	zhtest.AssertEqual(t, 0, len(AttributesFromErrorOptions(nil)))
+}
+
 func TestCodeConstants(t *testing.T) {
 	zhtest.AssertEqual(t, 0, int(CodeUnset))
 	zhtest.AssertEqual(t, 1, int(CodeOk))

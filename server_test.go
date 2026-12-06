@@ -485,6 +485,44 @@ func TestServer_Start_WithCertLoading(t *testing.T) {
 	}
 }
 
+func TestServer_Start_PassesCertFilesToQUICServer(t *testing.T) {
+	certFile, keyFile := writeTestCertFiles(t)
+	server := New(Config{TLS: TLSConfig{
+		Addr:     "localhost:0",
+		CertFile: certFile,
+		KeyFile:  keyFile,
+	}})
+	server.server = nil // Disable HTTP server
+
+	h3Server := &mockHTTP3Server{}
+	server.SetHTTP3Server(h3Server)
+
+	done := make(chan struct{})
+	go func() {
+		_ = server.Start()
+		close(done)
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && !h3Server.wasListenAndServeTLSCalled() {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	zhtest.AssertTrue(t, h3Server.wasListenAndServeTLSCalled())
+	zhtest.AssertEqual(t, certFile, h3Server.getCertFile())
+	zhtest.AssertEqual(t, keyFile, h3Server.getKeyFile())
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = server.Shutdown(ctx)
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		zhtest.AssertFail(t, "timeout waiting for Start to return")
+	}
+}
+
 func TestServer_Start(t *testing.T) {
 	server := New()
 	server.server = nil    // Disable HTTP
@@ -897,6 +935,40 @@ func TestApplyHTTP3TLSConfig(t *testing.T) {
 		_, err := h3.tlsConfig.GetCertificate(&tls.ClientHelloInfo{ServerName: "example.com"})
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertTrue(t, raw.getCertificateCalled)
+	})
+
+	t.Run("cert-file mode creates a config without an autocert hook", func(t *testing.T) {
+		h3 := &quicTLSConfigServer{}
+		server := New(Config{
+			TLS: TLSConfig{
+				CurvePreferences:       curves,
+				SessionTicketsDisabled: true,
+			},
+			Extensions: ExtensionsConfig{HTTP3Server: h3},
+		})
+		server.applyHTTP3TLSConfig(nil)
+
+		zhtest.AssertNotNil(t, h3.tlsConfig)
+		zhtest.AssertEqual(t, uint16(tls.VersionTLS13), h3.tlsConfig.MinVersion)
+		zhtest.AssertEqual(t, curves, h3.tlsConfig.CurvePreferences)
+		zhtest.AssertTrue(t, h3.tlsConfig.SessionTicketsDisabled)
+		zhtest.AssertNil(t, h3.tlsConfig.GetCertificate)
+	})
+
+	t.Run("cert-file mode applies options to an existing config without panicking", func(t *testing.T) {
+		h3 := &quicTLSConfigServer{tlsConfig: &tls.Config{
+			NextProtos: []string{"h3"},
+		}}
+		server := New(Config{
+			TLS:        TLSConfig{SessionTicketsDisabled: true},
+			Extensions: ExtensionsConfig{HTTP3Server: h3},
+		})
+
+		// A nil manager must not be dereferenced when installing the hook.
+		server.applyHTTP3TLSConfig(nil)
+
+		zhtest.AssertTrue(t, h3.tlsConfig.SessionTicketsDisabled)
+		zhtest.AssertNil(t, h3.tlsConfig.GetCertificate)
 	})
 
 	t.Run("leaves servers without TLS accessor alone", func(t *testing.T) {
