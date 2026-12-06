@@ -100,6 +100,30 @@
 //	w := zhtest.TestMiddleware(mw, req)
 //	zhtest.AssertWith(t, w).Header(httpx.HeaderAccessControlAllowOrigin, "*")
 //
+// # Golden Files
+//
+// Compare response bodies or rendered output against files under testdata:
+//
+//	zhtest.AssertGolden(t, w, "get_user")
+//	zhtest.AssertGoldenString(t, html, "index")
+//
+// Run go test with -zhtest.update (or set ZHTEST_UPDATE=1) to create or
+// update golden files. A user-defined -update flag is honored as well.
+//
+// # HTTP Fixtures
+//
+// Record outbound HTTP exchanges and replay them without network access:
+//
+//	client := zhtest.NewTestClient(t, "testdata/api.json")
+//	resp, err := client.Get("https://api.example.com/users/1")
+//
+// The first run with -zhtest.update records the fixture; later runs replay
+// it. Use NewFixtureRecorder directly to control the mode or transport.
+//
+// Snapshot an inbound handler response:
+//
+//	zhtest.AssertExchange(t, handler, req, "testdata/get_user.json")
+//
 // # Direct Handler Testing
 //
 // Test handlers directly:
