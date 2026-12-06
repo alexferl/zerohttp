@@ -22,12 +22,40 @@ A lightweight, secure-by-default HTTP framework for Go. Built on `net/http` with
 - **Validation** - Built-in struct validation with 40+ validators
 - **Problem Details** - RFC 9457 compliant error responses
 - **Middleware** - CORS, rate limiting, auth, circuit breaker, and more
-- **Web standards** - Server-Timing, Deprecation/Sunset, Prefer, 103 Early Hints, and Digest Fields
+- **Web standards** - Problem Details, Digest Fields, Deprecation/Sunset, Prefer, 103 Early Hints, Alt-Svc, and more (see [Standards](#standards))
 - **Route introspection** - List routes and label requests by route pattern
 - **OpenAPI 3.1** - Generate a spec from typed handlers and your bind/validate structs
 - **Metrics** - Optional Prometheus-compatible metrics on a dedicated server
 - **Lifecycle hooks** - Pre/post startup and shutdown hooks
 - **Pluggable** - Bring your own validator, tracer, HTTP/3, WebSocket, SSE
+
+## Standards
+
+zerohttp implements these HTTP standards out of the box:
+
+| Standard | Coverage |
+|----------|----------|
+| RFC 9457 | Problem Details for HTTP APIs |
+| RFC 9530 | Digest Fields (`Content-Digest`, `Repr-Digest`) |
+| RFC 9745 | `Deprecation` header |
+| RFC 8594 | `Sunset` header |
+| RFC 8288 | Web Linking (`Link`) |
+| RFC 7240 | `Prefer` and `Preference-Applied` |
+| RFC 8297 | `103 Early Hints` |
+| RFC 7838 | `Alt-Svc` for HTTP/3 |
+| RFC 9110 | Conditional requests, range requests, content coding |
+| RFC 9111 | HTTP caching (`Cache-Control`) |
+| RFC 5861 | `stale-while-revalidate` |
+| RFC 6265 | Cookies |
+| RFC 7578 | `multipart/form-data` binding |
+| RFC 8259 | JSON binding and rendering |
+| RFC 3339 | Date and time formatting |
+| RFC 7617 | HTTP Basic authentication |
+| RFC 2104 | HMAC request signing |
+| RFC 6797 | HTTP Strict Transport Security |
+| W3C Server-Timing | Server timing metrics |
+| W3C Trace Context | `traceparent` and `tracestate` propagation |
+| IETF RateLimit headers | Standard `RateLimit-*` headers (draft) |
 
 ## Installation
 
