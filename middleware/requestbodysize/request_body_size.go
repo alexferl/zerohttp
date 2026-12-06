@@ -5,6 +5,7 @@ import (
 
 	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/internal/mwutil"
+	"github.com/alexferl/zerohttp/internal/rwutil"
 	"github.com/alexferl/zerohttp/metrics"
 )
 
@@ -33,7 +34,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			// Wrap the response writer to detect 413 status
 			lrw := &limitResponseWriter{
-				ResponseWriter: w,
+				ResponseWriter: rwutil.NewResponseWriter(w),
 				reg:            reg,
 			}
 
@@ -43,12 +44,27 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	}
 }
 
-// limitResponseWriter wraps ResponseWriter to detect when MaxBytesReader triggers a 413
+// limitResponseWriter wraps ResponseWriter to detect when MaxBytesReader triggers a 413.
+//
+// It embeds rwutil.ResponseWriter so that optional interfaces (Flusher,
+// Hijacker, Pusher, io.ReaderFrom) and Unwrap keep working through this
+// middleware. That is required by http.ResponseController, streaming, and
+// WebSocket upgrades.
 type limitResponseWriter struct {
-	http.ResponseWriter
+	*rwutil.ResponseWriter
 	reg   metrics.Registry
 	wrote bool
 }
+
+var (
+	_ http.ResponseWriter = (*limitResponseWriter)(nil)
+	_ http.Flusher        = (*limitResponseWriter)(nil)
+	_ http.Hijacker       = (*limitResponseWriter)(nil)
+	_ http.Pusher         = (*limitResponseWriter)(nil)
+	_ interface {
+		Unwrap() http.ResponseWriter
+	} = (*limitResponseWriter)(nil)
+)
 
 func (lrw *limitResponseWriter) WriteHeader(code int) {
 	if !lrw.wrote {
@@ -65,12 +81,4 @@ func (lrw *limitResponseWriter) Write(p []byte) (int, error) {
 		lrw.WriteHeader(http.StatusOK)
 	}
 	return lrw.ResponseWriter.Write(p)
-}
-
-// Flush implements http.Flusher to support streaming responses like SSE.
-// It passes the flush through to the underlying ResponseWriter if it supports Flusher.
-func (lrw *limitResponseWriter) Flush() {
-	if f, ok := lrw.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
 }

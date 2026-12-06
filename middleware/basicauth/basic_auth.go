@@ -3,6 +3,7 @@ package basicauth
 import (
 	"crypto/subtle"
 	"net/http"
+	"strings"
 
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/internal/config"
@@ -60,6 +61,9 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 }
 
 func basicAuthFailed(w http.ResponseWriter, r *http.Request, realm string) {
+	// Escape the realm so a configured value cannot break out of the quoted
+	// string in the challenge.
+	realm = strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(realm)
 	w.Header().Add(httpx.HeaderWWWAuthenticate, `Basic realm="`+realm+`"`)
 	detail := problem.NewDetail(http.StatusUnauthorized, "Authentication required")
 	_ = detail.RenderAuto(w, r)

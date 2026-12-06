@@ -386,3 +386,15 @@ func TestBasicAuth_Metrics(t *testing.T) {
 	zhtest.AssertEqual(t, 1, results["missing"])
 	zhtest.AssertEqual(t, 1, results["valid"])
 }
+
+func TestBasicAuth_RealmIsEscaped(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+
+	basicAuthFailed(rec, req, `Evil"realm\`)
+
+	zhtest.AssertWith(t, rec).Header(
+		httpx.HeaderWWWAuthenticate,
+		`Basic realm="Evil\"realm\\"`,
+	)
+}

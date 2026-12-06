@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alexferl/zerohttp/httpx"
+	"github.com/alexferl/zerohttp/internal/rwutil"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -711,7 +712,7 @@ func TestReverseProxy_proxyResponseRecorder_Flush(t *testing.T) {
 
 			// Wrap with proxyResponseRecorder
 			prr := &proxyResponseRecorder{
-				ResponseWriter: base,
+				ResponseWriter: rwutil.NewResponseWriter(base),
 			}
 
 			// Call Flush
@@ -782,4 +783,43 @@ func TestReverseProxy_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 			IncludedPaths: []string{"/api"},
 		})
 	})
+}
+
+func TestReverseProxy_ForwardHeadersDoesNotDuplicateClientIP(t *testing.T) {
+	tests := []struct {
+		name       string
+		inboundXFF string
+		expected   string
+	}{
+		{name: "no inbound header", inboundXFF: "", expected: "192.0.2.1"},
+		{
+			name:       "client-supplied header is stripped",
+			inboundXFF: "203.0.113.1",
+			expected:   "192.0.2.1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(r.Header.Get(httpx.HeaderXForwardedFor)))
+			}))
+			defer upstream.Close()
+
+			mw, _ := New(Config{
+				Target:         upstream.URL,
+				ForwardHeaders: new(true),
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			if tt.inboundXFF != "" {
+				req.Header.Set(httpx.HeaderXForwardedFor, tt.inboundXFF)
+			}
+			rec := httptest.NewRecorder()
+
+			mw(nil).ServeHTTP(rec, req)
+
+			zhtest.AssertWith(t, rec).Status(http.StatusOK).Body(tt.expected)
+		})
+	}
 }

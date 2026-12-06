@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/alexferl/zerohttp/httpx"
+	"github.com/alexferl/zerohttp/internal/rwutil"
 	"github.com/alexferl/zerohttp/metrics"
 	"github.com/alexferl/zerohttp/zhtest"
 )
@@ -267,7 +268,7 @@ func TestRequestBodySize_Flush(t *testing.T) {
 
 			// Wrap with limitResponseWriter
 			lrw := &limitResponseWriter{
-				ResponseWriter: base,
+				ResponseWriter: rwutil.NewResponseWriter(base),
 			}
 
 			// Call Flush
@@ -350,4 +351,37 @@ func TestRequestBodySize_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 		ExcludedPaths: []string{"/health"},
 		IncludedPaths: []string{"/api"},
 	})
+}
+
+func TestLimitResponseWriter_Unwrap(t *testing.T) {
+	base := httptest.NewRecorder()
+	lrw := &limitResponseWriter{ResponseWriter: rwutil.NewResponseWriter(base)}
+
+	zhtest.AssertEqual(t, http.ResponseWriter(base), lrw.Unwrap())
+}
+
+func TestRequestBodySize_ResponseControllerFlush(t *testing.T) {
+	rec := &flusherRecorder{ResponseRecorder: httptest.NewRecorder()}
+	mw := New(Config{MaxBytes: 1024})
+
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Errorf("ResponseController.Flush failed: %v", err)
+		}
+	}))
+
+	req := zhtest.NewRequest(http.MethodGet, "/test").Build()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertTrue(t, rec.flushed)
+}
+
+func TestLimitResponseWriter_ReadFrom(t *testing.T) {
+	base := httptest.NewRecorder()
+	lrw := &limitResponseWriter{ResponseWriter: rwutil.NewResponseWriter(base)}
+
+	n, err := lrw.ReadFrom(strings.NewReader("hello"))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, int64(5), n)
+	zhtest.AssertEqual(t, "hello", base.Body.String())
 }

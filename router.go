@@ -682,6 +682,12 @@ func (s *statusCapture) Flush() {
 	}
 }
 
+// Unwrap allows middleware and http.ResponseController to access the
+// underlying ResponseWriter.
+func (s *statusCapture) Unwrap() http.ResponseWriter {
+	return s.ResponseWriter
+}
+
 func (r *defaultRouter) createStaticHandler(filesystem fs.FS, fallback bool, apiPrefixes []string) http.Handler {
 	// Capture config values at handler creation time to avoid data races.
 	// notFoundHandler is protected by handlerMu and accessed with locking.
