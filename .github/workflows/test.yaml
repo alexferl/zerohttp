@@ -39,6 +39,38 @@ jobs:
 
   fuzz:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pkg: .
+            target: FuzzBindJSON
+          - pkg: .
+            target: FuzzRouter
+          - pkg: .
+            target: FuzzMultipart
+          - pkg: ./middleware/compress
+            target: FuzzMatchAcceptEncoding
+          - pkg: ./middleware/csrf
+            target: FuzzParseTokenLookup
+          - pkg: ./middleware/csrf
+            target: FuzzValidateTokenFormat
+          - pkg: ./middleware/host
+            target: FuzzIsValidHost
+          - pkg: ./middleware/jwtauth
+            target: FuzzCookieExtractor
+          - pkg: ./middleware/mediatype
+            target: FuzzFindMatchingType
+          - pkg: ./middleware/prefer
+            target: FuzzParse
+          - pkg: ./middleware/realip
+            target: FuzzIPExtractors
+          - pkg: ./openapi
+            target: FuzzDocumentJSON
+          - pkg: ./openapi
+            target: FuzzTypeJSON
+          - pkg: ./zhtest
+            target: FuzzFixtureJSON
     steps:
       - name: Fetch Repository
         uses: actions/checkout@v7
@@ -48,14 +80,8 @@ jobs:
         with:
           go-version: '1.27.x'
 
-      - name: Fuzz Bind JSON
-        run: go test -run=^$ -fuzz=FuzzBindJSON -fuzztime=15s .
-
-      - name: Fuzz Router
-        run: go test -run=^$ -fuzz=FuzzRouter -fuzztime=15s .
-
-      - name: Fuzz Multipart
-        run: go test -run=^$ -fuzz=FuzzMultipart -fuzztime=15s .
+      - name: Fuzz ${{ matrix.target }}
+        run: go test -run=^$ -fuzz="^${{ matrix.target }}$" -fuzztime=15s ${{ matrix.pkg }}
 
   examples:
     runs-on: ubuntu-latest
