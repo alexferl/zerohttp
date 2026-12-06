@@ -28,6 +28,7 @@ func FuzzIPExtractors(f *testing.F) {
 		}
 
 		_ = DefaultIPExtractor(req)
+		_ = NewTrustedProxiesExtractor([]string{"127.0.0.0/8", "::1/128", "10.0.0.0/8"})(req)
 		_ = XForwardedForIPExtractor(req)
 		_ = XRealIPExtractor(req)
 		_ = RemoteAddrIPExtractor(req)

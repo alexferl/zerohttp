@@ -93,29 +93,22 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 // These are convenience wrappers around config.KeyExtractor.
 
 // IPKeyExtractor extracts IP address as the rate limit key.
-// It strips the port from RemoteAddr so all connections from the same IP
-// share the same rate limit. For X-Forwarded-For, it uses the first IP.
+// It uses r.RemoteAddr and strips the port so all connections from the same IP
+// share the same rate limit.
+//
+// Forwarding headers are deliberately not read here because any client can
+// forge them, which would let an attacker bypass rate limits by rotating the
+// header. To rate limit by the real client IP behind a proxy, place the realip
+// middleware before ratelimit; it rewrites r.RemoteAddr after validating that
+// the request came from a trusted proxy.
 //
 // This is the default key extractor.
 func IPKeyExtractor() KeyExtractor {
 	return func(r *http.Request) string {
-		var ip string
-
-		if xff := r.Header.Get(httpx.HeaderXForwardedFor); xff != "" {
-			// X-Forwarded-For can contain multiple IPs: "client, proxy1, proxy2"
-			// Use the first one (client IP)
-			ip, _, _ = strings.Cut(xff, ",")
-			ip = strings.TrimSpace(ip)
-		} else {
-			ip = r.RemoteAddr
-		}
-
-		if host, _, err := net.SplitHostPort(ip); err == nil {
+		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 			return host
 		}
-
-		// If SplitHostPort fails (no port), return as-is
-		return ip
+		return strings.Trim(r.RemoteAddr, "[]")
 	}
 }
 

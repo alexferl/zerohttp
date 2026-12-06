@@ -323,10 +323,12 @@ func TestRateLimitCustomMessage(t *testing.T) {
 }
 
 func TestIPKeyExtractor(t *testing.T) {
+	// X-Forwarded-For is ignored because clients can forge it. Use the realip
+	// middleware to rewrite RemoteAddr behind a trusted proxy.
 	req := zhtest.NewRequest(http.MethodGet, "/test").WithHeader("X-Forwarded-For", "192.168.1.1").Build()
 	req.RemoteAddr = "127.0.0.1:12345"
 	key := IPKeyExtractor()(req)
-	zhtest.AssertEqual(t, "192.168.1.1", key)
+	zhtest.AssertEqual(t, "127.0.0.1", key)
 	req = zhtest.NewRequest(http.MethodGet, "/test").Build()
 	req.RemoteAddr = "127.0.0.1:12345"
 	key = IPKeyExtractor()(req)
@@ -613,10 +615,10 @@ func TestIPKeyExtractor_IPv6(t *testing.T) {
 			expected:   "2001:db8::1",
 		},
 		{
-			name:          "IPv6 with forwarded",
+			name:          "IPv6 with forged forwarded header",
 			remoteAddr:    "[::1]:8080",
 			xForwardedFor: "2001:db8::42",
-			expected:      "2001:db8::42",
+			expected:      "::1",
 		},
 		{
 			name:       "no port",
@@ -624,10 +626,10 @@ func TestIPKeyExtractor_IPv6(t *testing.T) {
 			expected:   "192.168.1.1",
 		},
 		{
-			name:          "forwarded with multiple IPs",
+			name:          "forwarded with multiple IPs is ignored",
 			remoteAddr:    "10.0.0.1:1234",
 			xForwardedFor: "203.0.113.1, 198.51.100.1, 192.168.1.1",
-			expected:      "203.0.113.1",
+			expected:      "10.0.0.1",
 		},
 	}
 

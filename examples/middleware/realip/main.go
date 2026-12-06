@@ -11,8 +11,12 @@ import (
 func main() {
 	app := zh.New()
 
-	// Apply RealIP middleware to extract client IP from proxy headers
-	app.Use(realip.New())
+	// Apply RealIP middleware to extract client IP from proxy headers.
+	// Forwarding headers are only trusted when the request comes from one of
+	// these proxies. Adjust the ranges to match your deployment.
+	app.Use(realip.New(realip.Config{
+		TrustedProxies: []string{"127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"},
+	}))
 
 	// This endpoint shows the extracted real client IP
 	app.GET("/", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {

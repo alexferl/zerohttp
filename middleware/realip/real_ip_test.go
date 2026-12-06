@@ -22,7 +22,9 @@ func TestRealIPMiddleware(t *testing.T) {
 		{"Forwarded header RFC 7239", "192.168.1.1:12345", map[string]string{"Forwarded": `for="203.0.113.4"; proto=https`}, "203.0.113.4:12345"},
 		{"Forwarded header without quotes", "192.168.1.1:12345", map[string]string{"Forwarded": "for=203.0.113.5; proto=https"}, "203.0.113.5:12345"},
 	}
-	middleware := New()
+	middleware := New(Config{
+		TrustedProxies: []string{"192.168.1.0/24", "198.51.100.0/24"},
+	})
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := zhtest.NewRequest(http.MethodGet, "/test").WithHeaders(tt.headers).Build()
@@ -37,7 +39,9 @@ func TestRealIPMiddleware(t *testing.T) {
 }
 
 func TestRealIPMiddlewareNoPort(t *testing.T) {
-	middleware := New()
+	middleware := New(Config{
+		TrustedProxies: []string{"192.168.1.0/24"},
+	})
 	req := zhtest.NewRequest(http.MethodGet, "/test").WithHeader("X-Forwarded-For", "203.0.113.1").Build()
 	req.RemoteAddr = "192.168.1.1"
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +68,8 @@ func TestRealIPCustomExtractor(t *testing.T) {
 
 func TestRealIPNilExtractor(t *testing.T) {
 	middleware := New(Config{
-		IPExtractor: nil,
+		IPExtractor:    nil,
+		TrustedProxies: []string{"192.168.1.0/24"},
 	})
 	req := zhtest.NewRequest(http.MethodGet, "/test").WithHeader("X-Forwarded-For", "203.0.113.1").Build()
 	req.RemoteAddr = "192.168.1.1:12345"
@@ -182,7 +187,9 @@ func TestRealIPWithDifferentExtractors(t *testing.T) {
 }
 
 func TestRealIPEdgeCases(t *testing.T) {
-	middleware := New()
+	middleware := New(Config{
+		TrustedProxies: []string{"192.168.1.0/24"},
+	})
 	t.Run("empty X-Forwarded-For", func(t *testing.T) {
 		req := zhtest.NewRequest(http.MethodGet, "/test").WithHeader("X-Forwarded-For", "").Build()
 		req.RemoteAddr = "192.168.1.1:12345"
@@ -210,4 +217,50 @@ func TestRealIPEdgeCases(t *testing.T) {
 		})
 		zhtest.TestMiddlewareWithHandler(middleware, next, req)
 	})
+}
+
+func TestRealIPDefaultTrustsNoProxies(t *testing.T) {
+	middleware := New()
+	req := zhtest.NewRequest(http.MethodGet, "/test").
+		WithHeader("X-Forwarded-For", "203.0.113.1").
+		WithHeader("X-Real-IP", "203.0.113.2").
+		Build()
+	req.RemoteAddr = "192.168.1.1:12345"
+
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Forwarding headers from an untrusted peer must be ignored.
+		zhtest.AssertEqual(t, "192.168.1.1:12345", r.RemoteAddr)
+		w.WriteHeader(http.StatusOK)
+	})
+	zhtest.TestMiddlewareWithHandler(middleware, next, req)
+}
+
+func TestRealIPIgnoresHeadersFromUntrustedPeer(t *testing.T) {
+	middleware := New(Config{
+		TrustedProxies: []string{"10.0.0.0/8"},
+	})
+	req := zhtest.NewRequest(http.MethodGet, "/test").
+		WithHeader("X-Forwarded-For", "203.0.113.1").
+		Build()
+	req.RemoteAddr = "192.168.1.1:12345"
+
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		zhtest.AssertEqual(t, "192.168.1.1:12345", r.RemoteAddr)
+		w.WriteHeader(http.StatusOK)
+	})
+	zhtest.TestMiddlewareWithHandler(middleware, next, req)
+}
+
+func TestRealIPEmptyExtractorResultKeepsRemoteAddr(t *testing.T) {
+	middleware := New(Config{
+		IPExtractor: func(*http.Request) string { return "" },
+	})
+	req := zhtest.NewRequest(http.MethodGet, "/test").Build()
+	req.RemoteAddr = "192.168.1.1:12345"
+
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		zhtest.AssertEqual(t, "192.168.1.1:12345", r.RemoteAddr)
+		w.WriteHeader(http.StatusOK)
+	})
+	zhtest.TestMiddlewareWithHandler(middleware, next, req)
 }
