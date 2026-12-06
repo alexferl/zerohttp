@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -238,6 +239,53 @@ func TestIdempotency_ExcludedPaths(t *testing.T) {
 
 		zhtest.AssertEqual(t, 2, callCount)
 	})
+}
+
+func TestIdempotency_MaxResponseSize(t *testing.T) {
+	callCount := 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		_, _ = w.Write([]byte(strings.Repeat("x", 50)))
+	})
+
+	middleware := New(Config{TTL: time.Hour, MaxResponseSize: 10})
+	first := httptest.NewRequest(http.MethodPost, "/payments", bytes.NewReader([]byte(`{}`)))
+	first.Header.Set(httpx.HeaderIdempotencyKey, "large")
+	w1 := httptest.NewRecorder()
+	middleware(handler).ServeHTTP(w1, first)
+	zhtest.AssertEqual(t, 50, len(w1.Body.String()))
+
+	second := httptest.NewRequest(http.MethodPost, "/payments", bytes.NewReader([]byte(`{}`)))
+	second.Header.Set(httpx.HeaderIdempotencyKey, "large")
+	w2 := httptest.NewRecorder()
+	middleware(handler).ServeHTTP(w2, second)
+
+	// The large response must not be cached, and the body must still stream.
+	zhtest.AssertEqual(t, 2, callCount)
+	zhtest.AssertEqual(t, 50, len(w2.Body.String()))
+	zhtest.AssertEmpty(t, w2.Header().Get(httpx.HeaderXIdempotencyReplay))
+}
+
+func TestIdempotency_DoesNotReplaySensitiveHeaders(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderSetCookie, "session=secret")
+		w.Header().Set("X-Custom", "value")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
+
+	middleware := New(Config{TTL: time.Hour})
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/payments", bytes.NewReader([]byte(`{}`)))
+		req.Header.Set(httpx.HeaderIdempotencyKey, "cookie")
+		rec := httptest.NewRecorder()
+		middleware(handler).ServeHTTP(rec, req)
+		if i == 1 {
+			zhtest.AssertEqual(t, "true", rec.Header().Get(httpx.HeaderXIdempotencyReplay))
+			zhtest.AssertEqual(t, "value", rec.Header().Get("X-Custom"))
+			zhtest.AssertEmpty(t, rec.Header().Get(httpx.HeaderSetCookie))
+		}
+	}
 }
 
 func TestIdempotency_MaxBodySize(t *testing.T) {

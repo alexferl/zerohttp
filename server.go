@@ -1072,6 +1072,13 @@ func setupMiddleware(s *Server, c Config, registry metrics.Registry) {
 			// paths (e.g. /users/42) do not create high-cardinality labels.
 			metricsCfg.RoutePattern = s.RoutePattern
 		}
+		// When the endpoint is served on the main server, do not measure
+		// requests to it. IncludedPaths takes precedence when configured.
+		if len(metricsCfg.IncludedPaths) == 0 &&
+			len(metricsCfg.ExcludedPaths) == 0 &&
+			zconfig.OrDefault(c.Metrics.ServerAddr, "") == "" {
+			metricsCfg.ExcludedPaths = []string{metricsCfg.Endpoint}
+		}
 		middlewares = append(middlewares, metrics.NewMiddleware(registry, metricsCfg))
 	}
 
@@ -1092,7 +1099,12 @@ func setupMiddleware(s *Server, c Config, registry metrics.Registry) {
 	if r, ok := s.Router.(interface {
 		setDefaultMiddleware([]MiddlewareFunc)
 	}); ok {
-		r.setDefaultMiddleware(middlewares)
+		// Introspection mirrors execution order: built-in/default middleware,
+		// then Config.ServerMiddleware, then the router's route chains.
+		introspection := make([]MiddlewareFunc, 0, len(middlewares)+len(c.ServerMiddleware))
+		introspection = append(introspection, middlewares...)
+		introspection = append(introspection, c.ServerMiddleware...)
+		r.setDefaultMiddleware(introspection)
 	}
 }
 

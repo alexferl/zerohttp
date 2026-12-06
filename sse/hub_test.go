@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/alexferl/zerohttp/zhtest"
 )
@@ -207,6 +209,93 @@ func TestHub(t *testing.T) {
 		// Ensure a custom implementation can satisfy the Broadcaster interface
 		var _ Broadcaster = (*customBroadcaster)(nil)
 	})
+}
+
+// deadlineWriter is a ResponseWriter that honors SetWriteDeadline. When block
+// is set, Write waits for the deadline and then fails, simulating a client
+// whose TCP send buffer is full.
+type deadlineWriter struct {
+	header   http.Header
+	mu       sync.Mutex
+	deadline time.Time
+	block    bool
+}
+
+func newDeadlineWriter(block bool) *deadlineWriter {
+	return &deadlineWriter{header: make(http.Header), block: block}
+}
+
+func (d *deadlineWriter) Header() http.Header { return d.header }
+
+func (d *deadlineWriter) WriteHeader(int) {}
+
+func (d *deadlineWriter) Flush() {}
+
+func (d *deadlineWriter) SetWriteDeadline(t time.Time) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.deadline = t
+	return nil
+}
+
+func (d *deadlineWriter) currentDeadline() time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.deadline
+}
+
+func (d *deadlineWriter) Write(p []byte) (int, error) {
+	deadline := d.currentDeadline()
+	if d.block && !deadline.IsZero() {
+		if wait := time.Until(deadline); wait > 0 {
+			time.Sleep(wait)
+		}
+		return 0, os.ErrDeadlineExceeded
+	}
+	return len(p), nil
+}
+
+func TestHub_BroadcastSlowClientDoesNotBlock(t *testing.T) {
+	hub := NewHub()
+	hub.WriteTimeout = 50 * time.Millisecond
+
+	r := httptest.NewRequest(http.MethodGet, "/sse", nil)
+	slow := newDeadlineWriter(true)
+	stream, err := New(slow, r)
+	zhtest.AssertNoError(t, err)
+	hub.Register(context.Background(), stream)
+
+	done := make(chan struct{})
+	go func() {
+		hub.Broadcast(context.Background(), Event{Data: []byte("hello")})
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Broadcast blocked on a slow client")
+	}
+
+	zhtest.AssertEqual(t, 0, hub.ConnectionCount())
+	zhtest.AssertTrue(t, slow.currentDeadline().IsZero())
+	stream.WaitDone()
+}
+
+func TestHub_BroadcastClearsWriteDeadline(t *testing.T) {
+	hub := NewHub()
+	hub.WriteTimeout = time.Second
+
+	r := httptest.NewRequest(http.MethodGet, "/sse", nil)
+	w := newDeadlineWriter(false)
+	stream, err := New(w, r)
+	zhtest.AssertNoError(t, err)
+	hub.Register(context.Background(), stream)
+
+	hub.Broadcast(context.Background(), Event{Data: []byte("hello")})
+
+	zhtest.AssertEqual(t, 1, hub.ConnectionCount())
+	zhtest.AssertTrue(t, w.currentDeadline().IsZero())
 }
 
 // Test for race condition in Broadcast where connections are closed during broadcast

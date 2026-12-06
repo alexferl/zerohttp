@@ -20,8 +20,7 @@ func TestDefaultMetricsConfig(t *testing.T) {
 	expectedSizeBuckets := []float64{100, 1000, 10000, 100000, 1000000, 10000000}
 	zhtest.AssertEqual(t, expectedSizeBuckets, defaults.SizeBuckets)
 
-	expectedExcludedPaths := []string{"/metrics"}
-	zhtest.AssertEqual(t, expectedExcludedPaths, defaults.ExcludedPaths)
+	zhtest.AssertEqual(t, 0, len(defaults.ExcludedPaths))
 
 	zhtest.AssertNotNil(t, defaults.PathLabelFunc)
 	result := defaults.PathLabelFunc("/api/users/123")

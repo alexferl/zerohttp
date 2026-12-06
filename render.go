@@ -1,6 +1,7 @@
 package zerohttp
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -85,11 +86,18 @@ var _ Renderer = (*defaultRenderer)(nil)
 // defaultRenderer implements the Renderer interface with standard HTTP response handling
 type defaultRenderer struct{}
 
-// JSON writes a JSON response with the given status code and data
+// JSON writes a JSON response with the given status code and data.
+// The value is encoded before any headers are written, so an encoding error
+// can still be returned to the router for a clean error response.
 func (r *defaultRenderer) JSON(w http.ResponseWriter, statusCode int, data any) error {
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(data); err != nil {
+		return err
+	}
 	w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationJSONCharset)
 	w.WriteHeader(statusCode)
-	return json.NewEncoder(w).Encode(data)
+	_, err := w.Write(buf.Bytes())
+	return err
 }
 
 // Text writes a plain text response with the given status code and data

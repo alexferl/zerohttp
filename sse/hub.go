@@ -3,7 +3,13 @@ package sse
 import (
 	"context"
 	"sync"
+	"time"
 )
+
+// DefaultWriteTimeout is the default per-connection write deadline used by
+// Hub.Broadcast and Hub.BroadcastTo. A client that cannot accept an event
+// within this duration is treated as failed and unregistered.
+const DefaultWriteTimeout = 10 * time.Second
 
 // Broadcaster is the interface for SSE broadcast hubs.
 // The built-in Hub satisfies this interface, and users can provide
@@ -29,14 +35,29 @@ type Hub struct {
 	mu            sync.RWMutex
 	OnBroadcast   func(event Event)
 	OnBroadcastTo func(topic string, event Event)
+
+	// WriteTimeout bounds each per-connection write during Broadcast and
+	// BroadcastTo. Without it, one slow client with a full TCP send buffer
+	// can block the broadcast loop and stall every other subscriber.
+	// Zero disables the deadline; NewHub sets DefaultWriteTimeout.
+	WriteTimeout time.Duration
 }
 
 // NewHub creates a new SSE broadcast hub.
 func NewHub() *Hub {
 	return &Hub{
-		connections: make(map[*SSE]struct{}),
-		topics:      make(map[string]map[*SSE]struct{}),
+		connections:  make(map[*SSE]struct{}),
+		topics:       make(map[string]map[*SSE]struct{}),
+		WriteTimeout: DefaultWriteTimeout,
 	}
+}
+
+// send delivers an event to a connection, bounded by WriteTimeout.
+func (h *Hub) send(conn *SSE, event Event) error {
+	if h.WriteTimeout <= 0 {
+		return conn.Send(event)
+	}
+	return conn.sendWithWriteTimeout(event, h.WriteTimeout)
 }
 
 // Register adds an SSE connection to the hub.
@@ -97,7 +118,7 @@ func (h *Hub) Broadcast(ctx context.Context, event Event) {
 
 	var failed []*SSE
 	for _, conn := range connections {
-		if err := conn.Send(event); err != nil {
+		if err := h.send(conn, event); err != nil {
 			failed = append(failed, conn)
 		}
 	}
@@ -128,7 +149,7 @@ func (h *Hub) BroadcastTo(ctx context.Context, topic string, event Event) {
 
 	var failed []*SSE
 	for _, conn := range connections {
-		if err := conn.Send(event); err != nil {
+		if err := h.send(conn, event); err != nil {
 			failed = append(failed, conn)
 		}
 	}

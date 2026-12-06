@@ -34,7 +34,8 @@ type Backend struct {
 
 // RewriteRule defines a path rewrite pattern
 type RewriteRule struct {
-	// Pattern is a glob pattern to match (e.g., "/api/v1/*")
+	// Pattern is a glob pattern to match (e.g., "/api/v1/*").
+	// * matches any characters, including "/", so it spans path segments.
 	Pattern string
 
 	// Replacement is the replacement path (e.g., "/api/v2/$1")

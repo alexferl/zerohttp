@@ -127,7 +127,26 @@ func New(w http.ResponseWriter, r *http.Request) (*SSE, error) {
 func (s *SSE) Send(event Event) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.sendLocked(event)
+}
 
+// sendWithWriteTimeout writes an event with a bounded write deadline so a
+// slow client cannot block the write indefinitely. The deadline is cleared
+// afterwards so later writes are not affected.
+func (s *SSE) sendWithWriteTimeout(event Event, timeout time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if timeout > 0 {
+		rc := http.NewResponseController(s.w)
+		if err := rc.SetWriteDeadline(time.Now().Add(timeout)); err == nil {
+			defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
+		}
+	}
+	return s.sendLocked(event)
+}
+
+func (s *SSE) sendLocked(event Event) error {
 	select {
 	case <-s.closed:
 		return fmt.Errorf("sse: connection closed")
@@ -169,8 +188,7 @@ func (s *SSE) Send(event Event) error {
 	}
 
 	if len(event.Data) > 0 {
-		lines := strings.Split(normalizeLineEndings(string(event.Data)), "\n")
-		for _, line := range lines {
+		for line := range strings.SplitSeq(normalizeLineEndings(string(event.Data)), "\n") {
 			buf.WriteString("data: ")
 			buf.WriteString(line)
 			buf.WriteByte('\n')
@@ -205,9 +223,8 @@ func (s *SSE) SendComment(comment string) error {
 	}
 
 	// Comments start with colon
-	lines := strings.Split(normalizeLineEndings(comment), "\n")
 	var buf strings.Builder
-	for _, line := range lines {
+	for line := range strings.SplitSeq(normalizeLineEndings(comment), "\n") {
 		buf.WriteString(": ")
 		buf.WriteString(line)
 		buf.WriteByte('\n')

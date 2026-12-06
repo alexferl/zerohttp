@@ -346,9 +346,13 @@ type Router interface {
 	RouteHandler(method, pattern string) (http.Handler, bool)
 
 	// RouteMiddleware returns the middleware chain applied to the given method
-	// and registered path pattern. The chain includes server-level default
-	// middleware, the router's global middleware at registration time, followed
-	// by any route-specific middleware.
+	// and registered path pattern. The chain includes the built-in server-level
+	// default middleware, Config.DefaultMiddlewares, Config.ServerMiddleware,
+	// the router's global middleware at registration time, followed by any
+	// route-specific middleware, in execution order.
+	//
+	// Middleware applied by manually wrapping the server or router in your own
+	// handler is not visible to introspection.
 	RouteMiddleware(method, pattern string) []MiddlewareFunc
 
 	// ServeHTTP implements the http.Handler interface, making the router compatible
@@ -390,9 +394,9 @@ type defaultRouter struct {
 	// chain contains the middleware functions that will be applied to all routes
 	chain []MiddlewareFunc
 
-	// defaultChain contains the server-level default middleware. It is not
-	// applied per route; the server wraps the router with it. It is kept for
-	// RouteMiddleware introspection.
+	// defaultChain contains the server-level middleware applied around the
+	// router (defaults, DefaultMiddlewares, and ServerMiddleware). It is not
+	// applied per route; it is kept for RouteMiddleware introspection.
 	defaultChain []MiddlewareFunc
 
 	// handlerMu protects notFoundHandler and methodNotAllowedHandler.
@@ -419,6 +423,12 @@ type defaultRouter struct {
 	// routeChain stores the middleware chain applied to each route (global
 	// chain plus route-specific middleware) at registration time.
 	routeChain map[string]map[string][]MiddlewareFunc // path -> method -> chain
+
+	// routeGroupChain stores only the group's Use chain for each route,
+	// without route-specific middleware. Auto-generated OPTIONS and 405
+	// responses use it so group middleware (CORS, security headers) applies
+	// while per-route middleware (auth, idempotency) does not.
+	routeGroupChain map[string]map[string][]MiddlewareFunc // path -> method -> chain
 
 	// logger is the structured logger used by the server and its middleware
 	// for recording HTTP requests, errors, and server lifecycle events.
@@ -456,6 +466,7 @@ func NewRouter(mw ...MiddlewareFunc) Router {
 		registeredRoutes:        make(map[string]map[string]bool),
 		routeHandlers:           make(map[string]map[string]http.Handler),
 		routeChain:              make(map[string]map[string][]MiddlewareFunc),
+		routeGroupChain:         make(map[string]map[string][]MiddlewareFunc),
 		logger:                  logger,
 		config:                  cfg,
 	}
@@ -509,6 +520,7 @@ func (r *defaultRouter) Group(fn func(Router)) {
 		registeredRoutes:        r.registeredRoutes, // Share map with parent
 		routeHandlers:           r.routeHandlers,    // Share map with parent
 		routeChain:              r.routeChain,       // Share map with parent
+		routeGroupChain:         r.routeGroupChain,  // Share map with parent
 		logger:                  r.logger,
 		config:                  r.config,
 	}
@@ -639,6 +651,10 @@ func (r *defaultRouter) checkAndMarkRoot(caller string, h http.Handler) {
 		r.routeChain["/"] = make(map[string][]MiddlewareFunc)
 	}
 	r.routeChain["/"][http.MethodGet] = slices.Clone(r.chain)
+	if r.routeGroupChain["/"] == nil {
+		r.routeGroupChain["/"] = make(map[string][]MiddlewareFunc)
+	}
+	r.routeGroupChain["/"][http.MethodGet] = slices.Clone(r.chain)
 	if r.routeHandlers["/"] == nil {
 		r.routeHandlers["/"] = make(map[string]http.Handler)
 	}
@@ -764,9 +780,11 @@ func (r *defaultRouter) ServeMux() *http.ServeMux {
 // ServeHTTP implements the http.Handler interface, making the router compatible
 // with Go's standard HTTP server. This is the entry point for all HTTP requests.
 func (r *defaultRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	// Auto-finalize on first use - safe for concurrent access
+	// Auto-finalize on first use - safe for concurrent access.
+	// The catch-all applies the matching route's middleware itself, so
+	// auto-generated OPTIONS/405 responses get group middleware exactly once.
 	r.finalizeOnce.Do(func() {
-		r.mux.Handle("/", r.wrap(r.catchAllHandler(), nil))
+		r.mux.Handle("/", r.catchAllHandler())
 	})
 	r.mux.ServeHTTP(w, req)
 }
@@ -849,6 +867,10 @@ func (r *defaultRouter) handle(method, path string, fn http.Handler, mw []Middle
 		r.routeChain[path] = make(map[string][]MiddlewareFunc)
 	}
 	r.routeChain[path][method] = chain
+	if r.routeGroupChain[path] == nil {
+		r.routeGroupChain[path] = make(map[string][]MiddlewareFunc)
+	}
+	r.routeGroupChain[path][method] = slices.Clone(r.chain)
 	r.routesMu.Unlock()
 
 	// Special handling for root path to prevent catch-all behavior
@@ -876,6 +898,10 @@ func (r *defaultRouter) trackRoute(method, pattern string, chain []MiddlewareFun
 		r.routeChain[pattern] = make(map[string][]MiddlewareFunc)
 	}
 	r.routeChain[pattern][method] = chain
+	if r.routeGroupChain[pattern] == nil {
+		r.routeGroupChain[pattern] = make(map[string][]MiddlewareFunc)
+	}
+	r.routeGroupChain[pattern][method] = slices.Clone(r.chain)
 
 	if h != nil {
 		if r.routeHandlers[pattern] == nil {
@@ -906,61 +932,78 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 		// with handle() which writes to the same inner map.
 		r.routesMu.RLock()
 
-		// Check if this path matches any registered route pattern
-		// For parameterized routes, we need to match the pattern, not exact path
-		methods, exists := r.findMatchingRoute(req.URL.Path)
+		// Check if this path matches any registered route pattern.
+		// For parameterized routes, we need to match the pattern, not the exact path.
+		pattern, methods, exists := r.findMatchingRoute(req.URL.Path)
 
+		var groupChain []MiddlewareFunc
+		var methodAllowed bool
+		var allowHeader string
+		var optionsAllowHeader string
 		if exists {
-			// Auto-generate OPTIONS response
-			if req.Method == http.MethodOptions {
-				allowHeader := allowedMethods(methods)
-				r.routesMu.RUnlock()
-				w.Header().Set(httpx.HeaderAllow, allowHeader)
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-
-			methodAllowed := methods[req.Method]
-			var allowHeader string
+			optionsAllowHeader = allowedMethods(methods)
+			methodAllowed = methods[req.Method]
 			if !methodAllowed {
-				allowHeader = allowedMethods(methods)
+				allowHeader = optionsAllowHeader
 			}
-			r.routesMu.RUnlock()
-
-			if !methodAllowed {
-				w.Header().Set(httpx.HeaderAllow, allowHeader)
-
-				r.handlerMu.RLock()
-				methodNotAllowedHandler := r.methodNotAllowedHandler
-				r.handlerMu.RUnlock()
-				methodNotAllowedHandler.ServeHTTP(w, req)
-				return
+			if chains := r.routeGroupChain[pattern]; chains != nil {
+				groupChain = slices.Clone(chains[firstMethod(methods)])
 			}
-
-			// This path should be unreachable: if the method is registered,
-			// ServeMux should have routed to its handler before the catch-all.
-			// Log a warning to help diagnose route registration issues.
-			logger.Warn("Catch-all reached for registered route - route table out of sync",
-				log.F("path", req.URL.Path),
-				log.F("method", req.Method))
-		} else {
-			r.routesMu.RUnlock()
 		}
+		r.routesMu.RUnlock()
+
+		if !exists {
+			r.handlerMu.RLock()
+			notFoundHandler := r.notFoundHandler
+			r.handlerMu.RUnlock()
+			applyMiddleware(notFoundHandler, slices.Clone(r.chain)).ServeHTTP(w, req)
+			return
+		}
+
+		// Auto-generate OPTIONS response
+		if req.Method == http.MethodOptions {
+			h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set(httpx.HeaderAllow, optionsAllowHeader)
+				w.WriteHeader(http.StatusNoContent)
+			})
+			applyMiddleware(h, groupChain).ServeHTTP(w, req)
+			return
+		}
+
+		if !methodAllowed {
+			r.handlerMu.RLock()
+			methodNotAllowedHandler := r.methodNotAllowedHandler
+			r.handlerMu.RUnlock()
+
+			h := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				w.Header().Set(httpx.HeaderAllow, allowHeader)
+				methodNotAllowedHandler.ServeHTTP(w, req)
+			})
+			applyMiddleware(h, groupChain).ServeHTTP(w, req)
+			return
+		}
+
+		// This path should be unreachable: if the method is registered,
+		// ServeMux should have routed to its handler before the catch-all.
+		// Log a warning to help diagnose route registration issues.
+		logger.Warn("Catch-all reached for registered route - route table out of sync",
+			log.F("path", req.URL.Path),
+			log.F("method", req.Method))
 
 		r.handlerMu.RLock()
 		notFoundHandler := r.notFoundHandler
 		r.handlerMu.RUnlock()
-		notFoundHandler.ServeHTTP(w, req)
+		applyMiddleware(notFoundHandler, groupChain).ServeHTTP(w, req)
 	}
 }
 
 // findMatchingRoute checks if the request path matches any registered route pattern.
-// It returns the methods map and true if a match is found.
+// It returns the matched pattern, its methods map, and true if a match is found.
 // This handles parameterized routes like /hello/{name} matching /hello/as.
-func (r *defaultRouter) findMatchingRoute(path string) (map[string]bool, bool) {
+func (r *defaultRouter) findMatchingRoute(path string) (string, map[string]bool, bool) {
 	// First try exact match (fast path for static routes)
 	if methods, exists := r.registeredRoutes[path]; exists {
-		return methods, true
+		return path, methods, true
 	}
 
 	// For parameterized routes, we need to check each pattern
@@ -968,11 +1011,32 @@ func (r *defaultRouter) findMatchingRoute(path string) (map[string]bool, bool) {
 	// We need to check if our path matches any registered pattern
 	for pattern, methods := range r.registeredRoutes {
 		if matchPattern(pattern, path) {
-			return methods, true
+			return pattern, methods, true
 		}
 	}
 
-	return nil, false
+	return "", nil, false
+}
+
+// firstMethod returns the lexicographically first registered method, giving a
+// deterministic middleware chain for auto-generated OPTIONS/405 responses when
+// a path has routes registered with different middleware chains.
+func firstMethod(methods map[string]bool) string {
+	var first string
+	for method := range methods {
+		if first == "" || method < first {
+			first = method
+		}
+	}
+	return first
+}
+
+// applyMiddleware wraps h with chain, with the first middleware outermost.
+func applyMiddleware(h http.Handler, chain []MiddlewareFunc) http.Handler {
+	for _, m := range slices.Backward(chain) {
+		h = m(h)
+	}
+	return h
 }
 
 // matchPattern checks if a path matches a route pattern.

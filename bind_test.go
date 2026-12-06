@@ -49,6 +49,17 @@ func TestBinder_JSON(t *testing.T) {
 			json:      `{"name": null, "age": null}`,
 			wantError: false,
 		},
+		{
+			name:      "trailing whitespace",
+			json:      "{\"name\": \"John\"}  \n",
+			wantError: false,
+		},
+		{
+			name:      "trailing JSON value",
+			json:      `{"name": "John"} {"name": "Jane"}`,
+			wantError: true,
+			errorMsg:  "unexpected data after JSON value",
+		},
 	}
 
 	for _, tt := range tests {

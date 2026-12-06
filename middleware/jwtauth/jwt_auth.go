@@ -14,6 +14,7 @@ import (
 	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/internal/mwutil"
 	"github.com/alexferl/zerohttp/internal/problem"
+	"github.com/alexferl/zerohttp/log"
 	"github.com/alexferl/zerohttp/metrics"
 )
 
@@ -138,11 +139,12 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			revoked, err := c.Store.IsRevoked(r.Context(), normalizedClaims)
 			if err != nil {
+				log.GetGlobalLogger().Error("JWT revocation check failed", log.E(err))
 				reg.Counter("jwt_auth_requests_total", "result").WithLabelValues("invalid").Inc()
 				handleJWTError(w, r, &AuthError{
 					Title:  "Token Revocation Check Failed",
 					Status: http.StatusInternalServerError,
-					Detail: err.Error(),
+					Detail: "token revocation check failed",
 				}, errorHandler)
 				return
 			}
@@ -586,10 +588,11 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (JW
 
 	revoked, err := cfg.Store.IsRevoked(r.Context(), normalizedClaims)
 	if err != nil {
+		log.GetGlobalLogger().Error("JWT revocation check failed", log.E(err))
 		writeJWTError(w, r, &AuthError{
 			Title:  "Token Revocation Check Failed",
 			Status: http.StatusInternalServerError,
-			Detail: err.Error(),
+			Detail: "token revocation check failed",
 		})
 		return nil, false
 	}
@@ -603,10 +606,11 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (JW
 	}
 
 	if err := cfg.Store.Revoke(r.Context(), normalizedClaims); err != nil {
+		log.GetGlobalLogger().Error("JWT token revocation failed", log.E(err))
 		writeJWTError(w, r, &AuthError{
 			Title:  "Token Revocation Failed",
 			Status: http.StatusInternalServerError,
-			Detail: err.Error(),
+			Detail: "token revocation failed",
 		})
 		return nil, false
 	}

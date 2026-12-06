@@ -2,10 +2,11 @@ package reverseproxy
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,13 @@ type reverseProxy struct {
 	current    atomic.Uint64 // for round-robin
 	transport  http.RoundTripper
 	cancelFunc context.CancelFunc // For stopping health checks on shutdown
+	rewrites   []compiledRewrite
+}
+
+// compiledRewrite is a RewriteRule with its glob pattern compiled once.
+type compiledRewrite struct {
+	re          *regexp.Regexp
+	replacement string
 }
 
 // proxyResponseRecorder wraps http.ResponseWriter to capture status code.
@@ -78,6 +86,17 @@ func New(cfg Config) (func(http.Handler) http.Handler, func()) {
 		}
 	} else {
 		panic("reverse proxy: Target or Targets is required")
+	}
+
+	for _, rule := range cfg.Rewrites {
+		re, err := compileRewritePattern(rule.Pattern)
+		if err != nil {
+			panic("reverse proxy: invalid rewrite pattern: " + err.Error())
+		}
+		rp.rewrites = append(rp.rewrites, compiledRewrite{
+			re:          re,
+			replacement: rule.Replacement,
+		})
 	}
 
 	if cfg.HealthCheckInterval > 0 {
@@ -268,11 +287,11 @@ func (rp *reverseProxy) applyModifications(r *http.Request) {
 		}
 	}
 
-	for _, rule := range cfg.Rewrites {
-		if matched, _ := path.Match(rule.Pattern, r.URL.Path); matched {
-			r.URL.Path = rule.Replacement
+	for _, rule := range rp.rewrites {
+		if rule.re.MatchString(r.URL.Path) {
+			r.URL.Path = rule.re.ReplaceAllString(r.URL.Path, rule.replacement)
 			if r.URL.RawPath != "" {
-				r.URL.RawPath = rule.Replacement
+				r.URL.RawPath = rule.re.ReplaceAllString(r.URL.RawPath, rule.replacement)
 			}
 			break
 		}
@@ -293,6 +312,74 @@ func (rp *reverseProxy) applyModifications(r *http.Request) {
 	if cfg.ModifyRequest != nil {
 		cfg.ModifyRequest(r)
 	}
+}
+
+// compileRewritePattern converts a glob into a regular expression with a
+// capture group for each * and ? wildcard, so $1, $2, ... replacements work.
+// Unlike path.Match, * spans path separators, so "/api/v1/*" also matches
+// nested paths such as "/api/v1/users/42".
+func compileRewritePattern(pattern string) (*regexp.Regexp, error) {
+	var b strings.Builder
+	b.WriteByte('^')
+
+	for i := 0; i < len(pattern); i++ {
+		switch pattern[i] {
+		case '*':
+			b.WriteString(`(.*)`)
+		case '?':
+			b.WriteString(`([^/])`)
+		case '[':
+			i++
+			if i >= len(pattern) {
+				return nil, errors.New("unterminated character class")
+			}
+			b.WriteByte('[')
+			if pattern[i] == '^' || pattern[i] == '!' {
+				b.WriteByte('^')
+				i++
+			}
+			for ; i < len(pattern) && pattern[i] != ']'; i++ {
+				if pattern[i] == '\\' && i+1 < len(pattern) {
+					i++
+					b.WriteString(regexp.QuoteMeta(string(pattern[i])))
+					continue
+				}
+				if pattern[i] == '\\' {
+					b.WriteByte('\\')
+				}
+				b.WriteByte(pattern[i])
+			}
+			if i >= len(pattern) {
+				return nil, errors.New("unterminated character class")
+			}
+			b.WriteByte(']')
+		case '\\':
+			if i+1 >= len(pattern) {
+				return nil, errors.New("trailing escape")
+			}
+			i++
+			b.WriteString(regexp.QuoteMeta(string(pattern[i])))
+		default:
+			b.WriteString(regexp.QuoteMeta(string(pattern[i])))
+		}
+	}
+
+	b.WriteByte('$')
+	return regexp.Compile(b.String())
+}
+
+// healthCheckURL joins a backend target URL with the configured health path,
+// preserving any path prefix on the target.
+func healthCheckURL(target *url.URL, healthPath string) (string, error) {
+	ref, err := url.Parse(healthPath)
+	if err != nil {
+		return "", err
+	}
+	u := *target
+	u.Path = strings.TrimRight(target.Path, "/") + "/" + strings.TrimLeft(ref.Path, "/")
+	u.RawPath = ""
+	u.RawQuery = ref.RawQuery
+	return u.String(), nil
 }
 
 // healthCheckLoop periodically checks backend health
@@ -339,7 +426,10 @@ func (rp *reverseProxy) checkBackendHealth(ctx context.Context, b *backend) bool
 		Transport: rp.transport,
 	}
 
-	healthURL := b.targetURL.Scheme + "://" + b.targetURL.Host + rp.cfg.HealthCheckPath
+	healthURL, err := healthCheckURL(b.targetURL, rp.cfg.HealthCheckPath)
+	if err != nil {
+		return false
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, rp.cfg.HealthCheckTimeout)
 	defer cancel()
 

@@ -31,7 +31,9 @@ type Config struct {
 	// ExcludedPaths are paths to exclude from metrics (e.g., health checks).
 	// Supports exact matches, prefixes (ending with /), and wildcards (ending with *).
 	// Cannot be used with IncludedPaths - setting both will panic.
-	// Default: ["/metrics"]
+	// When metrics are served on the main server (ServerAddr is explicitly
+	// empty), zerohttp excludes the configured Endpoint automatically.
+	// Default: []
 	ExcludedPaths []string
 
 	// IncludedPaths contains paths where metrics collection is explicitly applied.
@@ -64,7 +66,7 @@ var DefaultConfig = Config{
 	ServerAddr:      new("localhost:9090"),
 	DurationBuckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
 	SizeBuckets:     []float64{100, 1000, 10000, 100000, 1000000, 10000000},
-	ExcludedPaths:   []string{"/metrics"},
+	ExcludedPaths:   []string{},
 	IncludedPaths:   []string{},
 	PathLabelFunc:   func(p string) string { return p },
 }

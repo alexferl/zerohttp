@@ -285,6 +285,17 @@ func (v *Versioning) Middleware() zerohttp.MiddlewareFunc {
 					v.retired(w, r, pathVersion)
 					return
 				}
+
+				// Accept non-canonical path versions (e.g. /V1 or /1) by
+				// rewriting them to the registered prefix before routing.
+				first, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+				if first != pathVersion {
+					ctx := mwutil.WithOriginalPath(r.Context(), path)
+					r = r.WithContext(ctx)
+					r.URL.Path = versionPath(pathVersion, strings.TrimPrefix(path, "/"+first))
+					r.URL.RawPath = ""
+				}
+
 				v.setVersionHeaders(w, pathVersion)
 				next.ServeHTTP(w, r)
 				return

@@ -602,3 +602,15 @@ func TestCloneURLWithParams(t *testing.T) {
 		})
 	}
 }
+
+func TestParams_OffsetAndTotalPagesGuards(t *testing.T) {
+	maxInt := int(^uint(0) >> 1)
+
+	zhtest.AssertEqual(t, 0, Params{}.Offset())
+	zhtest.AssertEqual(t, DefaultPerPage, Params{Page: 2}.Offset())
+	zhtest.AssertEqual(t, maxInt, Params{Page: maxInt, PerPage: 2}.Offset())
+
+	zhtest.AssertEqual(t, 1, Params{}.TotalPages(0))
+	zhtest.AssertEqual(t, 4, Params{}.TotalPages(100))
+	zhtest.AssertEqual(t, 1, Params{PerPage: 100}.TotalPages(0))
+}

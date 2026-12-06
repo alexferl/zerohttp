@@ -105,6 +105,29 @@ func TestCollect_SecurityGlobalUse(t *testing.T) {
 	}
 }
 
+func TestCollect_SecurityServerMiddleware(t *testing.T) {
+	auth := zh.MiddlewareFunc(testAuthA)
+
+	app := zh.New(zh.Config{ServerMiddleware: []zh.MiddlewareFunc{auth}})
+	app.GET("/private", testEndpointHandler(Endpoint{}))
+
+	doc, err := Collect(app, Config{
+		Info:     Info{Title: "T", Version: "1"},
+		Security: []Security{HTTPBearer("bearerAuth", auth)},
+	})
+	if err != nil {
+		t.Fatalf("Collect() error = %v", err)
+	}
+
+	op := doc.Paths["/private"].Get
+	if len(op.Security) != 1 {
+		t.Fatalf("security = %+v", op.Security)
+	}
+	if _, ok := op.Security[0]["bearerAuth"]; !ok {
+		t.Fatalf("bearerAuth missing: %+v", op.Security)
+	}
+}
+
 func TestCollect_SecurityRouteLevel(t *testing.T) {
 	auth := zh.MiddlewareFunc(testAuthA)
 

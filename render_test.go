@@ -49,6 +49,8 @@ func TestRenderer_JSON_Error(t *testing.T) {
 
 	err := R.JSON(w, http.StatusOK, invalidData)
 	zhtest.AssertError(t, err)
+	zhtest.AssertEmpty(t, w.Header().Get(httpx.HeaderContentType))
+	zhtest.AssertEqual(t, 0, w.Body.Len())
 }
 
 func TestRenderer_Text(t *testing.T) {

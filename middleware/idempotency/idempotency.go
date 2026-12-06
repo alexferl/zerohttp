@@ -155,12 +155,14 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			}()
 
 			recorder := &idempotencyResponseRecorder{
-				ResponseBuffer: rwutil.NewResponseBuffer(w, 0), // 0 = unlimited buffering
+				ResponseBuffer:  rwutil.NewResponseBuffer(w, c.MaxResponseSize),
+				maxResponseSize: c.MaxResponseSize,
+				cacheable:       true,
 			}
 
 			next.ServeHTTP(recorder, r)
 
-			if recorder.HasWritten && recorder.Status >= 200 && recorder.Status < 300 {
+			if recorder.cacheable && recorder.HasWritten && recorder.Status >= 200 && recorder.Status < 300 {
 				record := Record{
 					StatusCode: recorder.Status,
 					Headers:    recorder.headers,
@@ -179,7 +181,24 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 // idempotencyResponseRecorder captures response data for idempotency caching.
 type idempotencyResponseRecorder struct {
 	*rwutil.ResponseBuffer
-	headers []string // flat slice: [key1, val1, key2, val2, ...]
+	headers         []string // flat slice: [key1, val1, key2, val2, ...]
+	maxResponseSize int64
+	cacheable       bool
+}
+
+// skippedReplayHeaders are hop-by-hop or sensitive response headers that must
+// not be replayed from an idempotency record.
+var skippedReplayHeaders = map[string]struct{}{
+	httpx.HeaderConnection:         {},
+	httpx.HeaderKeepAlive:          {},
+	httpx.HeaderSetCookie:          {},
+	httpx.HeaderDate:               {},
+	httpx.HeaderProxyAuthenticate:  {},
+	httpx.HeaderProxyAuthorization: {},
+	httpx.HeaderTE:                 {},
+	httpx.HeaderTrailer:            {},
+	httpx.HeaderTransferEncoding:   {},
+	httpx.HeaderUpgrade:            {},
 }
 
 func (i *idempotencyResponseRecorder) WriteHeader(statusCode int) {
@@ -190,8 +209,7 @@ func (i *idempotencyResponseRecorder) WriteHeader(statusCode int) {
 
 	// Build flat header slice for efficient storage and replay
 	for k, v := range i.Header() {
-		// Skip hop-by-hop headers
-		if k == httpx.HeaderConnection || k == httpx.HeaderKeepAlive {
+		if _, skip := skippedReplayHeaders[k]; skip {
 			continue
 		}
 		for _, val := range v {
@@ -208,8 +226,16 @@ func (i *idempotencyResponseRecorder) Write(p []byte) (int, error) {
 	if !i.HasWritten {
 		i.WriteHeader(http.StatusOK)
 	}
-	// Buffer for caching and write through to client
-	_, _ = i.Buf.Write(p)
+	// Buffer for caching and write through to client. Once the response
+	// exceeds MaxResponseSize, stop buffering and stream it without caching.
+	if i.cacheable {
+		if i.maxResponseSize > 0 && int64(i.Buf.Len()+len(p)) > i.maxResponseSize {
+			i.cacheable = false
+			i.Buf.Reset()
+		} else {
+			_, _ = i.Buf.Write(p)
+		}
+	}
 	return i.ResponseWriter.Write(p)
 }
 
@@ -234,6 +260,9 @@ func replayHeaders(w http.ResponseWriter, headers []string) {
 	for i := 0; i < len(headers)-1; i += 2 {
 		key := headers[i]
 		if existingKeys[key] {
+			continue
+		}
+		if _, skip := skippedReplayHeaders[key]; skip {
 			continue
 		}
 		w.Header().Add(key, headers[i+1])
