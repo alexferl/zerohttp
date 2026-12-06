@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/internal/mwutil"
@@ -43,16 +45,26 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
-			ctx, cancel := context.WithTimeout(r.Context(), c.Duration)
+			// Use a stoppable timer rather than context.WithTimeout so a
+			// successful Hijack can end the request deadline without canceling
+			// the handler's context.
+			ctx, cancel := context.WithCancel(r.Context())
 			defer cancel()
+			var timedOut atomic.Bool
+			timer := time.AfterFunc(c.Duration, func() {
+				timedOut.Store(true)
+				cancel()
+			})
+			defer timer.Stop()
 
 			done := make(chan struct{})
 			panicChan := make(chan any, 1)
 
 			tw := &timeoutWriter{
-				w:   w,
-				h:   make(http.Header),
-				req: r,
+				w:     w,
+				h:     make(http.Header),
+				req:   r,
+				timer: timer,
 			}
 
 			go func() {
@@ -76,8 +88,6 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 					return
 				}
 
-				maps.Copy(w.Header(), tw.h)
-
 				tw.writeHeaderToUnderlyingLocked()
 				_, _ = w.Write(tw.wbuf.Bytes()) // Best effort write
 			case <-ctx.Done():
@@ -88,7 +98,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 					return
 				}
 
-				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				if timedOut.Load() {
 					metrics.SafeRegistry(metrics.GetRegistry(r.Context())).Counter("timeout_requests_total").Inc()
 
 					detail := problem.NewDetail(c.StatusCode, c.Message)
@@ -101,10 +111,11 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 }
 
 type timeoutWriter struct {
-	w    http.ResponseWriter
-	h    http.Header
-	wbuf bytes.Buffer
-	req  *http.Request
+	w     http.ResponseWriter
+	h     http.Header
+	wbuf  bytes.Buffer
+	req   *http.Request
+	timer *time.Timer
 
 	mu              sync.Mutex
 	err             error
@@ -172,6 +183,8 @@ func (tw *timeoutWriter) writeHeaderToUnderlyingLocked() {
 		tw.wroteHeader = true
 		tw.code = http.StatusOK
 	}
+	// The handler sets headers on tw.h; commit them before the status line.
+	maps.Copy(tw.w.Header(), tw.h)
 	tw.w.WriteHeader(tw.code)
 	tw.wroteUnderlying = true
 }
@@ -230,6 +243,9 @@ func (tw *timeoutWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	conn, rw, err := hj.Hijack()
 	if err != nil {
 		return nil, nil, err
+	}
+	if tw.timer != nil {
+		tw.timer.Stop()
 	}
 	tw.hijacked = true
 	tw.err = ErrTimeoutWrite

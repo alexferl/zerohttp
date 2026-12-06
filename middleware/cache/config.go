@@ -95,6 +95,14 @@ type Config struct {
 	// Default: ["Accept", "Accept-Encoding", "Accept-Language"]
 	Vary []string
 
+	// CacheAuthenticated allows caching responses to requests that carry an
+	// Authorization or Cookie header. The cache is shared between clients, so
+	// this is disabled by default to prevent one user's authenticated response
+	// from being served to another. Use a pointer to distinguish between
+	// "not set" and explicitly true.
+	// Default: false
+	CacheAuthenticated *bool
+
 	// Store is a custom cache store implementation.
 	// If nil, an in-memory LRU cache is used.
 	// Default: nil

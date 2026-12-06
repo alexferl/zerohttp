@@ -154,9 +154,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				}
 			}()
 
+			maxResponseSize := zconfig.OrDefault(c.MaxResponseSize, int64(10*1024*1024))
 			recorder := &idempotencyResponseRecorder{
-				ResponseBuffer:  rwutil.NewResponseBuffer(w, c.MaxResponseSize),
-				maxResponseSize: c.MaxResponseSize,
+				ResponseBuffer:  rwutil.NewResponseBuffer(w, maxResponseSize),
+				maxResponseSize: maxResponseSize,
 				cacheable:       true,
 			}
 
@@ -222,6 +223,13 @@ func (i *idempotencyResponseRecorder) WriteHeader(statusCode int) {
 }
 
 // Write captures the response body and forwards to the underlying ResponseWriter.
+// ReadFrom implements io.ReaderFrom through Write so the response size limit
+// and cacheability rules apply to io.Copy-based handlers too. The promoted
+// ResponseBuffer.ReadFrom would bypass them.
+func (i *idempotencyResponseRecorder) ReadFrom(r io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{i}, r)
+}
+
 func (i *idempotencyResponseRecorder) Write(p []byte) (int, error) {
 	if !i.HasWritten {
 		i.WriteHeader(http.StatusOK)

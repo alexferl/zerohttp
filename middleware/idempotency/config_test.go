@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -15,6 +16,7 @@ func TestDefaultIdempotencyConfig(t *testing.T) {
 		zhtest.AssertEqual(t, "Idempotency-Key", cfg.HeaderName)
 		zhtest.AssertEqual(t, 24*time.Hour, cfg.TTL)
 		zhtest.AssertEqual(t, 1024*1024, cfg.MaxBodySize)
+		zhtest.AssertEqual(t, int64(10*1024*1024), *cfg.MaxResponseSize)
 		zhtest.AssertFalse(t, cfg.Required)
 		zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))
 		zhtest.AssertEqual(t, 0, len(cfg.IncludedPaths))
@@ -25,6 +27,14 @@ func TestDefaultIdempotencyConfig(t *testing.T) {
 		zhtest.AssertEqual(t, 500*time.Millisecond, cfg.LockMaxInterval)
 		zhtest.AssertEqual(t, 2.0, cfg.LockBackoffMultiplier)
 	})
+}
+
+func TestIdempotencyConfig_ExplicitZeroMaxResponseSize(t *testing.T) {
+	c := DefaultConfig
+	zconfig.Merge(&c, Config{MaxResponseSize: new(int64(0))})
+
+	zhtest.AssertNotNil(t, c.MaxResponseSize)
+	zhtest.AssertEqual(t, int64(0), *c.MaxResponseSize)
 }
 
 func TestIdempotencyRecord(t *testing.T) {

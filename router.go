@@ -292,6 +292,11 @@ type Router interface {
 
 	// Group creates a new router scope that inherits the current middleware chain.
 	// This allows for organizing routes and applying middleware to specific groups.
+	//
+	// Group middleware also runs for CORS preflight requests (OPTIONS carrying
+	// Origin and Access-Control-Request-Method) to routes in the group. Install
+	// CORS before middleware that can reject the request, such as auth. Other
+	// auto-generated OPTIONS/405 responses run only router-level middleware.
 	Group(fn func(Router))
 
 	// NotFound sets a custom handler for 404 Not Found responses.
@@ -425,9 +430,10 @@ type defaultRouter struct {
 	routeChain map[string]map[string][]MiddlewareFunc // path -> method -> chain
 
 	// routeGroupChain stores only the group's Use chain for each route,
-	// without route-specific middleware. Auto-generated OPTIONS and 405
-	// responses use it so group middleware (CORS, security headers) applies
-	// while per-route middleware (auth, idempotency) does not.
+	// without route-specific middleware. CORS preflight requests use it so
+	// group CORS middleware applies; other auto-generated OPTIONS/405
+	// responses use the router-level chain only, because application
+	// middleware such as auth must not reject protocol-level responses.
 	routeGroupChain map[string]map[string][]MiddlewareFunc // path -> method -> chain
 
 	// logger is the structured logger used by the server and its middleware
@@ -946,9 +952,18 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 			if !methodAllowed {
 				allowHeader = optionsAllowHeader
 			}
-			if chains := r.routeGroupChain[pattern]; chains != nil {
-				groupChain = slices.Clone(chains[firstMethod(methods)])
+			// Only CORS preflight is a protocol-level operation that group
+			// middleware must see. Running the full group chain for every
+			// auto OPTIONS/405 would let auth middleware reject preflights and
+			// would return 401 where the router should return 405.
+			if req.Method == http.MethodOptions && isCORSPreflight(req) {
+				if chains := r.routeGroupChain[pattern]; chains != nil {
+					groupChain = slices.Clone(chains[firstMethod(methods)])
+				}
 			}
+		}
+		if groupChain == nil {
+			groupChain = slices.Clone(r.chain)
 		}
 		r.routesMu.RUnlock()
 
@@ -966,6 +981,16 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 				w.Header().Set(httpx.HeaderAllow, optionsAllowHeader)
 				w.WriteHeader(http.StatusNoContent)
 			})
+			if isCORSPreflight(req) {
+				// Run group middleware for its headers (CORS, security), but
+				// discard any response it writes. A preflight must not fail
+				// because auth middleware rejected it before CORS ran.
+				aw := &autoResponseWriter{ResponseWriter: w}
+				applyMiddleware(h, groupChain).ServeHTTP(aw, req)
+				w.Header().Set(httpx.HeaderAllow, optionsAllowHeader)
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			applyMiddleware(h, groupChain).ServeHTTP(w, req)
 			return
 		}
@@ -1000,6 +1025,8 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 // findMatchingRoute checks if the request path matches any registered route pattern.
 // It returns the matched pattern, its methods map, and true if a match is found.
 // This handles parameterized routes like /hello/{name} matching /hello/as.
+// When several patterns match, the most specific one is selected, with a
+// lexical tie-break, so results are deterministic.
 func (r *defaultRouter) findMatchingRoute(path string) (string, map[string]bool, bool) {
 	// First try exact match (fast path for static routes)
 	if methods, exists := r.registeredRoutes[path]; exists {
@@ -1009,13 +1036,45 @@ func (r *defaultRouter) findMatchingRoute(path string) (string, map[string]bool,
 	// For parameterized routes, we need to check each pattern
 	// Go's ServeMux uses patterns like /hello/{name}
 	// We need to check if our path matches any registered pattern
+	bestPattern := ""
+	var bestMethods map[string]bool
+	bestScore := 0
 	for pattern, methods := range r.registeredRoutes {
-		if matchPattern(pattern, path) {
-			return pattern, methods, true
+		if !matchPattern(pattern, path) {
+			continue
+		}
+		score := patternSpecificity(pattern)
+		if bestPattern == "" || score > bestScore || (score == bestScore && pattern < bestPattern) {
+			bestPattern = pattern
+			bestMethods = methods
+			bestScore = score
 		}
 	}
 
-	return "", nil, false
+	if bestPattern == "" {
+		return "", nil, false
+	}
+	return bestPattern, bestMethods, true
+}
+
+// autoResponseWriter shares the underlying header map but discards status and
+// body writes. It is used for CORS preflight so middleware side effects such as
+// CORS headers survive without letting auth or rate limiting reject the
+// protocol-level response.
+type autoResponseWriter struct {
+	http.ResponseWriter
+}
+
+func (w *autoResponseWriter) WriteHeader(int) {}
+
+func (w *autoResponseWriter) Write(p []byte) (int, error) { return len(p), nil }
+
+// isCORSPreflight reports whether the request is a CORS preflight, which is
+// the only auto-generated OPTIONS response that group middleware must handle.
+func isCORSPreflight(r *http.Request) bool {
+	return r.Method == http.MethodOptions &&
+		r.Header.Get(httpx.HeaderOrigin) != "" &&
+		r.Header.Get(httpx.HeaderAccessControlRequestMethod) != ""
 }
 
 // firstMethod returns the lexicographically first registered method, giving a

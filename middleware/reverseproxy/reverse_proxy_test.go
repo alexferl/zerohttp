@@ -176,6 +176,46 @@ func TestReverseProxy_RewriteCapturesAcrossSegments(t *testing.T) {
 	zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("path: /api/v2/users/42/details")
 }
 
+func TestReverseProxy_RewriteNonASCIIPattern(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("path: " + r.URL.Path))
+	}))
+	defer upstream.Close()
+
+	mw, _ := New(Config{
+		Target: upstream.URL,
+		Rewrites: []RewriteRule{
+			{Pattern: "/café/*", Replacement: "/new/$1"},
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/café/users", nil)
+	rec := httptest.NewRecorder()
+	mw(nil).ServeHTTP(rec, req)
+
+	zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("path: /new/users")
+}
+
+func TestReverseProxy_RewriteCaptureWithSuffix(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("path: " + r.URL.Path))
+	}))
+	defer upstream.Close()
+
+	mw, _ := New(Config{
+		Target: upstream.URL,
+		Rewrites: []RewriteRule{
+			{Pattern: "/assets/*", Replacement: "/static/$1_cache"},
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/assets/logo.png", nil)
+	rec := httptest.NewRecorder()
+	mw(nil).ServeHTTP(rec, req)
+
+	zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("path: /static/logo.png_cache")
+}
+
 func TestHealthCheckURLPreservesTargetPrefix(t *testing.T) {
 	target, err := url.Parse("http://example.com/api/v1?token=x")
 	zhtest.AssertNoError(t, err)

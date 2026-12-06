@@ -293,7 +293,12 @@ func (v *Versioning) Middleware() zerohttp.MiddlewareFunc {
 					ctx := mwutil.WithOriginalPath(r.Context(), path)
 					r = r.WithContext(ctx)
 					r.URL.Path = versionPath(pathVersion, strings.TrimPrefix(path, "/"+first))
-					r.URL.RawPath = ""
+					if r.URL.RawPath != "" {
+						// Keep the escaped form consistent with Path so encoded
+						// slashes survive ServeMux matching.
+						rawFirst, _, _ := strings.Cut(strings.TrimPrefix(r.URL.RawPath, "/"), "/")
+						r.URL.RawPath = versionPath(pathVersion, strings.TrimPrefix(r.URL.RawPath, "/"+rawFirst))
+					}
 				}
 
 				v.setVersionHeaders(w, pathVersion)

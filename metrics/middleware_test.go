@@ -554,6 +554,19 @@ func TestResponseWriter_WriteSetsDefaultStatus(t *testing.T) {
 	zhtest.AssertEqual(t, http.StatusOK, rw.statusCode)
 }
 
+func TestResponseWriter_IgnoresInformationalStatus(t *testing.T) {
+	base := httptest.NewRecorder()
+	rw := &responseWriter{
+		ResponseWriter: rwutil.NewResponseWriter(base),
+		statusCode:     0,
+	}
+
+	rw.WriteHeader(http.StatusEarlyHints)
+	rw.WriteHeader(http.StatusCreated)
+
+	zhtest.AssertEqual(t, http.StatusCreated, rw.statusCode)
+}
+
 func TestMiddleware_MultipleMethods(t *testing.T) {
 	reg := NewRegistry()
 	cfg := Config{

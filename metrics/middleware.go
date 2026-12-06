@@ -24,6 +24,12 @@ type responseWriter struct {
 }
 
 func (w *responseWriter) WriteHeader(code int) {
+	// Informational responses (Early Hints) do not commit the final response,
+	// so they must not become the status label.
+	if rwutil.IsInformational(code) {
+		w.ResponseWriter.WriteHeader(code)
+		return
+	}
 	if w.statusCode == 0 {
 		w.statusCode = code
 	}

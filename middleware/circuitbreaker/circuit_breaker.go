@@ -2,6 +2,7 @@ package circuitbreaker
 
 import (
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -78,8 +79,18 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			// probes are released instead of blocking future probes forever.
 			completed := false
 			defer func() {
-				if !completed {
+				if completed {
+					return
+				}
+				p := recover()
+				// http.ErrAbortHandler signals a client abort, not a backend
+				// failure. ReverseProxy panics with it when the client goes
+				// away; counting it would open the circuit for healthy routes.
+				if p != http.ErrAbortHandler {
 					circ.recordResult(r, http.StatusInternalServerError, reg, key)
+				}
+				if p != nil {
+					panic(p)
 				}
 			}()
 
@@ -117,15 +128,31 @@ func (cbm *circuitBreakerMiddleware) getCircuit(key string) *circuit {
 	return c
 }
 
-// evictOldestLocked removes the oldest circuit. The caller must hold cbm.mu.
+// evictOldestLocked removes a circuit to make room for a new key. Closed
+// circuits are evicted first so client-controlled path keys cannot push a
+// tripped circuit out of the table and reset it to closed. If every circuit is
+// open or half-open, the oldest one is evicted as a last resort to keep the
+// table bounded. The caller must hold cbm.mu.
 func (cbm *circuitBreakerMiddleware) evictOldestLocked() {
-	for len(cbm.order) > 0 {
-		key := cbm.order[0]
-		cbm.order = cbm.order[1:]
-		if _, ok := cbm.circuits[key]; ok {
+	fallback := -1
+	for i, key := range cbm.order {
+		c, ok := cbm.circuits[key]
+		if !ok {
+			continue
+		}
+		if fallback < 0 {
+			fallback = i
+		}
+		if c.getState() == StateClosed {
+			cbm.order = slices.Delete(cbm.order, i, i+1)
 			delete(cbm.circuits, key)
 			return
 		}
+	}
+	if fallback >= 0 {
+		key := cbm.order[fallback]
+		cbm.order = slices.Delete(cbm.order, fallback, fallback+1)
+		delete(cbm.circuits, key)
 	}
 }
 

@@ -4,17 +4,45 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/validator"
 	"github.com/alexferl/zerohttp/zhtest"
 )
+
+func TestBinder_JSONDoesNotWaitForBodyEOF(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer func() { _ = pr.Close() }()
+	defer func() { _ = pw.Close() }()
+
+	go func() {
+		_, _ = pw.Write([]byte(`{"name":"test"}`))
+	}()
+
+	var dst struct {
+		Name string `json:"name"`
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- Bind.JSON(pr, &dst)
+	}()
+
+	select {
+	case err := <-errCh:
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertEqual(t, "test", dst.Name)
+	case <-time.After(2 * time.Second):
+		t.Fatal("Bind.JSON blocked waiting for the request body to reach EOF")
+	}
+}
 
 func TestBinder_JSON(t *testing.T) {
 	tests := []struct {

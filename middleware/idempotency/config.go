@@ -64,9 +64,10 @@ type Config struct {
 
 	// MaxResponseSize is the maximum response body size to cache (in bytes).
 	// Larger responses are streamed to the client but not cached.
-	// Set to 0 for unlimited (not recommended).
+	// Set to 0 for unlimited (not recommended). Use a pointer to distinguish
+	// between "not set" and an explicit 0.
 	// Default: 10MB
-	MaxResponseSize int64
+	MaxResponseSize *int64
 
 	// Store is a custom idempotency store implementation.
 	// If nil, an in-memory store is used.
@@ -124,7 +125,7 @@ var DefaultConfig = Config{
 	HeaderName:            "Idempotency-Key",
 	TTL:                   24 * time.Hour,
 	MaxBodySize:           1024 * 1024,
-	MaxResponseSize:       10 * 1024 * 1024,
+	MaxResponseSize:       new(int64(10 * 1024 * 1024)),
 	Required:              false,
 	ExcludedPaths:         []string{},
 	IncludedPaths:         []string{},

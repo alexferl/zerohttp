@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"slices"
@@ -51,18 +52,20 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 	cacheControl := cacheControlValue(c)
 	singleflightEnabled := zconfig.OrDefault(c.Singleflight, true)
+	cacheAuthenticated := zconfig.OrDefault(c.CacheAuthenticated, false)
 
 	return func(next http.Handler) http.Handler {
 		m := &cacheMiddleware{
-			next:              next,
-			cfg:               c,
-			store:             store,
-			statusCodeMap:     statusCodeMap,
-			cacheStatusHeader: cacheStatusHeader,
-			cacheControl:      cacheControl,
-			staleTTL:          c.StaleTTL,
-			singleflight:      singleflightEnabled,
-			group:             &singleflight.Group{},
+			next:               next,
+			cfg:                c,
+			store:              store,
+			statusCodeMap:      statusCodeMap,
+			cacheStatusHeader:  cacheStatusHeader,
+			cacheControl:       cacheControl,
+			staleTTL:           c.StaleTTL,
+			singleflight:       singleflightEnabled,
+			cacheAuthenticated: cacheAuthenticated,
+			group:              &singleflight.Group{},
 		}
 		return http.HandlerFunc(m.serveHTTP)
 	}
@@ -70,16 +73,17 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 // cacheMiddleware holds the per-handler state for the cache middleware.
 type cacheMiddleware struct {
-	next              http.Handler
-	cfg               Config
-	store             Store
-	statusCodeMap     map[int]bool
-	cacheStatusHeader string
-	cacheControl      string
-	staleTTL          time.Duration
-	singleflight      bool
-	group             *singleflight.Group
-	refreshing        sync.Map
+	next               http.Handler
+	cfg                Config
+	store              Store
+	statusCodeMap      map[int]bool
+	cacheStatusHeader  string
+	cacheControl       string
+	staleTTL           time.Duration
+	singleflight       bool
+	cacheAuthenticated bool
+	group              *singleflight.Group
+	refreshing         sync.Map
 }
 
 func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +95,16 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !mwutil.ShouldProcessMiddleware(mwutil.OriginalPath(r), m.cfg.IncludedPaths, m.cfg.ExcludedPaths) {
+		m.next.ServeHTTP(w, r)
+		return
+	}
+
+	// The cache is shared between clients, so requests carrying per-user
+	// credentials must not read or populate it unless explicitly allowed.
+	// This prevents one user's authenticated response from being replayed to
+	// another.
+	if !m.cacheAuthenticated &&
+		(r.Header.Get(httpx.HeaderAuthorization) != "" || r.Header.Get(httpx.HeaderCookie) != "") {
 		m.next.ServeHTTP(w, r)
 		return
 	}
@@ -184,9 +198,14 @@ func (m *cacheMiddleware) writeRecord(w http.ResponseWriter, r *http.Request, re
 		}
 	}
 
-	// Replay headers from cache, skipping keys already set by other middleware
+	// Replay headers from cache, skipping keys already set by other middleware.
+	// Vary is merged instead of skipped so cache hits and misses advertise the
+	// same dimensions.
 	for k, v := range record.Headers {
-		// Skip if this header key is already present (from security middleware, etc.)
+		if strings.EqualFold(k, httpx.HeaderVary) {
+			mergeVaryHeaders(w.Header(), v)
+			continue
+		}
 		if w.Header().Get(k) != "" {
 			continue
 		}
@@ -258,7 +277,9 @@ func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, 
 	var eTag string
 	var lastModified time.Time
 
-	if recorder.shouldCache {
+	// A response that overflowed MaxBodySize or was flushed before storing has
+	// already been committed to the client; never store its (reset) buffer.
+	if recorder.shouldCache && recorder.Buffering {
 		lastModified = time.Now().UTC().Truncate(time.Second)
 		record := Record{
 			StatusCode:   recorder.Status,
@@ -390,13 +411,23 @@ func (c *cacheResponseRecorder) Write(p []byte) (int, error) {
 	if c.hijacked {
 		return c.ResponseWriter.Write(p)
 	}
-	if !c.HasWritten {
+	// Once the buffer has been committed (Flush or overflow), write through
+	// without re-synthesizing a status; doing so would re-enable caching for a
+	// body that is no longer buffered.
+	if !c.HasWritten && c.Buffering {
 		c.WriteHeader(http.StatusOK)
 	}
 	if !c.ShouldCache() {
 		return c.ResponseWriter.Write(p)
 	}
 	return c.ResponseBuffer.Write(p)
+}
+
+// ReadFrom implements io.ReaderFrom through Write so the size limit and
+// cacheability rules apply to io.Copy-based handlers too. The promoted
+// ResponseBuffer.ReadFrom would bypass them.
+func (c *cacheResponseRecorder) ReadFrom(r io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{c}, r)
 }
 
 // ShouldCache returns true if the response should be cached.
@@ -479,6 +510,34 @@ func generateCacheKey(r *http.Request, vary []string) string {
 		}
 	}
 	return b.String()
+}
+
+// mergeVaryHeaders appends Vary values that are not already present, comparing
+// comma-separated tokens case-insensitively.
+func mergeVaryHeaders(dst http.Header, values []string) {
+	for _, value := range values {
+		for token := range strings.SplitSeq(value, ",") {
+			token = strings.TrimSpace(token)
+			if token == "" {
+				continue
+			}
+			found := false
+			for _, existing := range dst.Values(httpx.HeaderVary) {
+				for existingToken := range strings.SplitSeq(existing, ",") {
+					if strings.EqualFold(strings.TrimSpace(existingToken), token) {
+						found = true
+						break
+					}
+				}
+				if found {
+					break
+				}
+			}
+			if !found {
+				dst.Add(httpx.HeaderVary, token)
+			}
+		}
+	}
 }
 
 // addVaryHeaders adds any missing Vary header values without duplicating them.
