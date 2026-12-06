@@ -35,27 +35,27 @@ zerohttp implements these HTTP standards out of the box:
 
 | Standard | Coverage |
 |----------|----------|
-| RFC 9457 | Problem Details for HTTP APIs |
-| RFC 9530 | Digest Fields (`Content-Digest`, `Repr-Digest`) |
-| RFC 9745 | `Deprecation` header |
-| RFC 8594 | `Sunset` header |
-| RFC 8288 | Web Linking (`Link`) |
-| RFC 7240 | `Prefer` and `Preference-Applied` |
-| RFC 8297 | `103 Early Hints` |
-| RFC 7838 | `Alt-Svc` for HTTP/3 |
-| RFC 9110 | Conditional requests, range requests, content coding |
-| RFC 9111 | HTTP caching (`Cache-Control`) |
-| RFC 5861 | `stale-while-revalidate` |
-| RFC 6265 | Cookies |
-| RFC 7578 | `multipart/form-data` binding |
-| RFC 8259 | JSON binding and rendering |
-| RFC 3339 | Date and time formatting |
-| RFC 7617 | HTTP Basic authentication |
-| RFC 2104 | HMAC request signing |
-| RFC 6797 | HTTP Strict Transport Security |
-| W3C Server-Timing | Server timing metrics |
-| W3C Trace Context | `traceparent` and `tracestate` propagation |
-| IETF RateLimit headers | Standard `RateLimit-*` headers (draft) |
+| [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) | Problem Details for HTTP APIs |
+| [RFC 9530](https://www.rfc-editor.org/rfc/rfc9530.html) | Digest Fields (`Content-Digest`, `Repr-Digest`) |
+| [RFC 9745](https://www.rfc-editor.org/rfc/rfc9745.html) | `Deprecation` header |
+| [RFC 8594](https://www.rfc-editor.org/rfc/rfc8594.html) | `Sunset` header |
+| [RFC 8288](https://www.rfc-editor.org/rfc/rfc8288.html) | Web Linking (`Link`) |
+| [RFC 7240](https://www.rfc-editor.org/rfc/rfc7240.html) | `Prefer` and `Preference-Applied` |
+| [RFC 8297](https://www.rfc-editor.org/rfc/rfc8297.html) | `103 Early Hints` |
+| [RFC 7838](https://www.rfc-editor.org/rfc/rfc7838.html) | `Alt-Svc` for HTTP/3 |
+| [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html) | Conditional requests, range requests, content coding |
+| [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111.html) | HTTP caching (`Cache-Control`) |
+| [RFC 5861](https://www.rfc-editor.org/rfc/rfc5861.html) | `stale-while-revalidate` |
+| [RFC 6265](https://www.rfc-editor.org/rfc/rfc6265.html) | Cookies |
+| [RFC 7578](https://www.rfc-editor.org/rfc/rfc7578.html) | `multipart/form-data` binding |
+| [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html) | JSON binding and rendering |
+| [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339.html) | Date and time formatting |
+| [RFC 7617](https://www.rfc-editor.org/rfc/rfc7617.html) | HTTP Basic authentication |
+| [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104.html) | HMAC request signing |
+| [RFC 6797](https://www.rfc-editor.org/rfc/rfc6797.html) | HTTP Strict Transport Security |
+| [W3C Server-Timing](https://www.w3.org/TR/server-timing/) | Server timing metrics |
+| [W3C Trace Context](https://www.w3.org/TR/trace-context/) | `traceparent` and `tracestate` propagation |
+| [IETF RateLimit headers](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) | Standard `RateLimit-*` headers (draft) |
 
 ## Installation
 
