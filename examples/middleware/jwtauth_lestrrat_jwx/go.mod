@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp/examples/jwt_auth_lestrrat_jwx
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v0.103.0
+	github.com/alexferl/zerohttp v1.0.0
 	github.com/lestrrat-go/jwx/v3 v3.0.13
 )
 

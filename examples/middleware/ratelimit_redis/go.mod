@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp/examples/rate_limit_redis
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v0.103.0
+	github.com/alexferl/zerohttp v1.0.0
 	github.com/redis/go-redis/v9 v9.18.0
 )
 
