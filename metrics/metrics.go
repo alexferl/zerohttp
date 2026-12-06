@@ -193,7 +193,7 @@ func NewRegistry(cfg ...RegistryConfig) Registry {
 		gauges:         make(map[string]*gaugeVec),
 		histograms:     make(map[string]*histogramVec),
 		collectors:     make([]Collector, 0),
-		maxCardinality: c.MaxCardinality,
+		maxCardinality: zconfig.OrDefault(c.MaxCardinality, DefaultMaxCardinality),
 	}
 }
 
@@ -201,13 +201,19 @@ func NewRegistry(cfg ...RegistryConfig) Registry {
 type RegistryConfig struct {
 	// MaxCardinality limits the number of unique label combinations per metric.
 	// When exceeded, oldest entries are evicted (FIFO).
-	// Default: 1000. Set to 0 for unlimited (not recommended with user-controlled labels).
-	MaxCardinality int
+	// Set to 0 for unlimited (not recommended with user-controlled labels).
+	// Use a pointer to distinguish between "not set" and an explicit 0.
+	// Default: 1000
+	MaxCardinality *int
 }
+
+// DefaultMaxCardinality is the default maximum number of unique label
+// combinations per metric.
+const DefaultMaxCardinality = 1000
 
 // DefaultRegistryConfig is the default registry configuration.
 var DefaultRegistryConfig = RegistryConfig{
-	MaxCardinality: 1000,
+	MaxCardinality: new(DefaultMaxCardinality),
 }
 
 // Ensure registry implements Registry

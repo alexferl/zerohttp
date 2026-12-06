@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/metrics"
 	"github.com/alexferl/zerohttp/zhtest"
@@ -371,7 +370,7 @@ func TestCache_XCacheHeader(t *testing.T) {
 
 		cacheMiddleware := New(Config{
 			DefaultTTL:        time.Minute,
-			CacheStatusHeader: config.String("X-My-Cache"),
+			CacheStatusHeader: new("X-My-Cache"),
 		})
 
 		// First request - cache miss
@@ -398,7 +397,7 @@ func TestCache_XCacheHeader(t *testing.T) {
 
 		cacheMiddleware := New(Config{
 			DefaultTTL:        time.Minute,
-			CacheStatusHeader: config.String(""),
+			CacheStatusHeader: new(""),
 		})
 
 		// First request - cache miss but no header

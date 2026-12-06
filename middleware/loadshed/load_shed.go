@@ -70,7 +70,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			adm, ok := l.acquire(priority)
 			if !ok {
 				mreg.Counter("loadshed_rejected_total").Inc()
-				if c.RetryAfter > 0 {
+				if c.RetryAfter != nil && *c.RetryAfter > 0 {
 					seconds := max(int(math.Ceil(c.RetryAfter.Seconds())), 1)
 					w.Header().Set(httpx.HeaderRetryAfter, strconv.Itoa(seconds))
 				}

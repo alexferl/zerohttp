@@ -125,8 +125,9 @@ type Config struct {
 
 	// RetryAfter is sent in the Retry-After header when a request is shed.
 	// Set to 0 to omit the header.
+	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 1s
-	RetryAfter time.Duration
+	RetryAfter *time.Duration
 
 	// ExcludedPaths contains paths to skip load shedding.
 	// Supports exact matches, prefixes (ending with /), and wildcards (ending with *).
@@ -162,7 +163,7 @@ var DefaultConfig = Config{
 	MaxKeys:           1000,
 	StatusCode:        http.StatusServiceUnavailable,
 	Message:           "Service overloaded",
-	RetryAfter:        time.Second,
+	RetryAfter:        new(time.Second),
 }
 
 // normalizeConfig clamps values to safe ranges and fills in defaults.
@@ -251,8 +252,11 @@ func normalizeConfig(c Config) Config {
 	if c.Message == "" {
 		c.Message = DefaultConfig.Message
 	}
-	if c.RetryAfter < 0 {
-		c.RetryAfter = 0
+	if c.RetryAfter == nil {
+		c.RetryAfter = new(*DefaultConfig.RetryAfter)
+	}
+	if *c.RetryAfter < 0 {
+		c.RetryAfter = new(time.Duration(0))
 	}
 	return c
 }

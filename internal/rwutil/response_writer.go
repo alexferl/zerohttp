@@ -1,6 +1,12 @@
 package rwutil
 
-import "net/http"
+import (
+	"bufio"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+)
 
 // ResponseWriter wraps http.ResponseWriter to capture status code and
 // track whether the header has been written. This is a reusable component
@@ -72,6 +78,43 @@ func (rw *ResponseWriter) Flush() {
 	}
 }
 
+// Unwrap returns the underlying ResponseWriter. It allows
+// http.ResponseController to reach optional interfaces such as Hijack,
+// SetReadDeadline, and EnableFullDuplex.
+func (rw *ResponseWriter) Unwrap() http.ResponseWriter {
+	return rw.ResponseWriter
+}
+
+// Hijack implements http.Hijacker. It returns an error when the underlying
+// ResponseWriter does not support hijacking.
+func (rw *ResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if hj, ok := rw.ResponseWriter.(http.Hijacker); ok {
+		return hj.Hijack()
+	}
+	return nil, nil, errors.New("rwutil: underlying ResponseWriter does not support hijacking")
+}
+
+// Push implements http.Pusher. It returns an error when the underlying
+// ResponseWriter does not support server push.
+func (rw *ResponseWriter) Push(target string, opts *http.PushOptions) error {
+	if ps, ok := rw.ResponseWriter.(http.Pusher); ok {
+		return ps.Push(target, opts)
+	}
+	return errors.New("rwutil: underlying ResponseWriter does not support push")
+}
+
+// ReadFrom implements io.ReaderFrom. It forwards to the underlying writer
+// when it supports ReaderFrom, otherwise it copies through Write.
+func (rw *ResponseWriter) ReadFrom(r io.Reader) (int64, error) {
+	if !rw.headerWritten {
+		rw.WriteHeader(http.StatusOK)
+	}
+	if rf, ok := rw.ResponseWriter.(io.ReaderFrom); ok {
+		return rf.ReadFrom(r)
+	}
+	return io.Copy(struct{ io.Writer }{rw}, r)
+}
+
 // FlusherResponseWriter wraps ResponseWriter and implements http.Flusher.
 // Use this when the underlying ResponseWriter may support flushing.
 type FlusherResponseWriter struct {
@@ -103,7 +146,14 @@ func (frw *FlusherResponseWriter) Flush() {
 
 // Ensure interface compliance at compile time.
 var (
-	_ http.ResponseWriter = (*ResponseWriter)(nil)
-	_ http.Flusher        = (*ResponseWriter)(nil)
-	_ http.Flusher        = (*FlusherResponseWriter)(nil)
+	_ http.ResponseWriter                       = (*ResponseWriter)(nil)
+	_ http.Flusher                              = (*ResponseWriter)(nil)
+	_ http.Hijacker                             = (*ResponseWriter)(nil)
+	_ http.Pusher                               = (*ResponseWriter)(nil)
+	_ io.ReaderFrom                             = (*ResponseWriter)(nil)
+	_ interface{ Unwrap() http.ResponseWriter } = (*ResponseWriter)(nil)
+	_ http.Flusher                              = (*FlusherResponseWriter)(nil)
+	_ http.Hijacker                             = (*FlusherResponseWriter)(nil)
+	_ http.Pusher                               = (*FlusherResponseWriter)(nil)
+	_ io.ReaderFrom                             = (*FlusherResponseWriter)(nil)
 )

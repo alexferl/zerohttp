@@ -19,7 +19,7 @@ func main() {
 		AllowedHeaders:   []string{httpx.HeaderAccept, httpx.HeaderAuthorization, httpx.HeaderContentType, httpx.HeaderXCSRFToken},
 		ExposedHeaders:   []string{httpx.HeaderXRequestId},
 		AllowCredentials: true,
-		MaxAge:           86400,
+		MaxAge:           new(86400),
 	}))
 
 	app.GET("/api/data", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {

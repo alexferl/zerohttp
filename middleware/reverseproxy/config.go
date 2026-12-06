@@ -96,6 +96,9 @@ type Config struct {
 	// X-Forwarded-For: Client IP
 	// X-Forwarded-Proto: Original protocol (http/https)
 	// X-Forwarded-Host: Original host header.
+	// Client-supplied X-Forwarded-For, X-Forwarded-Host, X-Forwarded-Proto,
+	// and Forwarded headers are stripped and replaced, so clients cannot spoof
+	// them.
 	// Use a pointer to distinguish between "not set" and "explicitly false".
 	// Default: true
 	ForwardHeaders *bool

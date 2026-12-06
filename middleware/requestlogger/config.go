@@ -69,8 +69,9 @@ type Config struct {
 	// MaxBodySize is the maximum number of bytes to log for request/response bodies.
 	// If 0, body logging is disabled.
 	// Must be a positive value to enable body logging.
+	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 1024 (1KB)
-	MaxBodySize int
+	MaxBodySize *int
 
 	// SensitiveFields contains field names (case-insensitive) whose values should be
 	// masked in request/response body logs (e.g., "password", "token", "secret").
@@ -133,6 +134,6 @@ var DefaultConfig = Config{
 	},
 	ExcludedPaths:   []string{},
 	IncludedPaths:   []string{},
-	MaxBodySize:     1024, // 1KB default
+	MaxBodySize:     new(1024), // 1KB default
 	SensitiveFields: DefaultSensitiveFields,
 }

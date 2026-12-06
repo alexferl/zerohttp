@@ -254,7 +254,7 @@ func setCSRFCookie(w http.ResponseWriter, cfg Config, token string) {
 	cookie := &http.Cookie{
 		Name:     cfg.CookieName,
 		Value:    token,
-		MaxAge:   cfg.CookieMaxAge,
+		MaxAge:   zconfig.OrDefault(cfg.CookieMaxAge, 86400),
 		Domain:   cfg.CookieDomain,
 		Path:     cfg.CookiePath,
 		Secure:   secure,

@@ -51,7 +51,7 @@ func main() {
 	}), ratelimit.New(ratelimit.Config{
 		Rate:           1000,
 		Window:         time.Minute,
-		MaxKeys:        100000,
+		MaxKeys:        new(100000),
 		IncludeHeaders: new(true),
 	}))
 

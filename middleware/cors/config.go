@@ -33,8 +33,10 @@ type Config struct {
 	AllowCredentials bool
 
 	// MaxAge indicates how long preflight requests can be cached (in seconds).
+	// Set to 0 to disable preflight caching.
+	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 86400 (24 hours)
-	MaxAge int
+	MaxAge *int
 
 	// OptionsPassthrough allows OPTIONS requests to be passed to the next handler.
 	// Default: false
@@ -80,7 +82,7 @@ var DefaultConfig = Config{
 	},
 	ExposedHeaders:     []string{},
 	AllowCredentials:   false,
-	MaxAge:             86400, // 24 hours
+	MaxAge:             new(86400), // 24 hours
 	OptionsPassthrough: false,
 	ExcludedPaths:      []string{},
 	IncludedPaths:      []string{},

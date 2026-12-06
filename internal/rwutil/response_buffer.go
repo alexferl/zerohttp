@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 )
@@ -133,9 +134,22 @@ func (b *ResponseBuffer) Push(target string, opts *http.PushOptions) error {
 	return errors.New("response writer does not support push")
 }
 
+// Unwrap returns the underlying ResponseWriter for http.ResponseController.
+func (b *ResponseBuffer) Unwrap() http.ResponseWriter {
+	return b.ResponseWriter
+}
+
+// ReadFrom implements io.ReaderFrom. Data is written through the buffer so
+// the configured size limit and status tracking still apply.
+func (b *ResponseBuffer) ReadFrom(r io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{b}, r)
+}
+
 // Ensure interface compliance at compile time.
 var (
-	_ http.ResponseWriter = (*ResponseBuffer)(nil)
-	_ http.Hijacker       = (*ResponseBuffer)(nil)
-	_ http.Pusher         = (*ResponseBuffer)(nil)
+	_ http.ResponseWriter                       = (*ResponseBuffer)(nil)
+	_ http.Hijacker                             = (*ResponseBuffer)(nil)
+	_ http.Pusher                               = (*ResponseBuffer)(nil)
+	_ io.ReaderFrom                             = (*ResponseBuffer)(nil)
+	_ interface{ Unwrap() http.ResponseWriter } = (*ResponseBuffer)(nil)
 )

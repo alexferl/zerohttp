@@ -44,7 +44,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	allowedMethodsHeader := strings.Join(c.AllowedMethods, ", ")
 	allowedHeadersHeader := strings.Join(c.AllowedHeaders, ", ")
 	exposedHeadersHeader := strings.Join(c.ExposedHeaders, ", ")
-	maxAgeHeader := strconv.Itoa(c.MaxAge)
+	maxAgeHeader := strconv.Itoa(zconfig.OrDefault(c.MaxAge, 86400))
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -71,6 +71,15 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
+			// The response body may differ per Origin whenever we echo a
+			// specific origin or use dynamic validation. Without Vary, shared
+			// caches can serve one origin's CORS headers to another origin.
+			// A bare "*" response is identical for every origin, so it does
+			// not need Vary.
+			if !allowAllOrigins || c.AllowCredentials {
+				addVaryOrigin(w)
+			}
+
 			// Determine if origin is allowed
 			var allowedOrigin string
 			originAllowed := false
@@ -78,8 +87,6 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			if c.AllowOriginFunc != nil {
 				// Use custom origin validator
 				originAllowed = c.AllowOriginFunc(origin)
-				// Set Vary header when using dynamic origin validation
-				w.Header().Set(httpx.HeaderVary, httpx.HeaderOrigin)
 			} else if allowAllOrigins {
 				originAllowed = true
 			} else if allowedOriginMap[strings.ToLower(origin)] {
@@ -172,4 +179,16 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// addVaryOrigin appends Origin to the Vary header if it is not already present.
+func addVaryOrigin(w http.ResponseWriter) {
+	for _, value := range w.Header().Values(httpx.HeaderVary) {
+		for token := range strings.SplitSeq(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), httpx.HeaderOrigin) {
+				return
+			}
+		}
+	}
+	w.Header().Add(httpx.HeaderVary, httpx.HeaderOrigin)
 }

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/extensions/http3"
 	"github.com/alexferl/zerohttp/httpx"
+	zconfig "github.com/alexferl/zerohttp/internal/config"
 )
 
 // defaultAltSvcMaxAge is how long an Alt-Svc advertisement is valid by default.
@@ -19,7 +19,7 @@ const defaultAltSvcMaxAge = 24 * time.Hour
 // buildAltSvcHeader returns the Alt-Svc header value advertising server, or
 // an empty string when advertising is disabled or no server is configured.
 func buildAltSvcHeader(server http3.Server, cfg HTTP3AltSvcConfig, tlsAddr string) string {
-	if server == nil || !config.BoolOrDefault(cfg.Enabled, true) {
+	if server == nil || !zconfig.OrDefault(cfg.Enabled, true) {
 		return ""
 	}
 

@@ -19,7 +19,7 @@ func TestDefaultIdempotencyConfig(t *testing.T) {
 		zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))
 		zhtest.AssertEqual(t, 0, len(cfg.IncludedPaths))
 		zhtest.AssertNil(t, cfg.Store)
-		zhtest.AssertEqual(t, 10000, cfg.MaxKeys)
+		zhtest.AssertEqual(t, 10000, *cfg.MaxKeys)
 		zhtest.AssertEqual(t, 10*time.Millisecond, cfg.LockRetryInterval)
 		zhtest.AssertEqual(t, 300, cfg.LockMaxRetries)
 		zhtest.AssertEqual(t, 500*time.Millisecond, cfg.LockMaxInterval)
@@ -53,7 +53,7 @@ func TestIdempotencyConfigCustomization(t *testing.T) {
 			Required:      true,
 			ExcludedPaths: []string{"/webhook", "/callback"},
 			IncludedPaths: []string{"/api/public"},
-			MaxKeys:       5000,
+			MaxKeys:       new(5000),
 		}
 
 		zhtest.AssertEqual(t, "X-Idempotency-Key", cfg.HeaderName)
@@ -63,7 +63,7 @@ func TestIdempotencyConfigCustomization(t *testing.T) {
 		zhtest.AssertTrue(t, cfg.Required)
 		zhtest.AssertEqual(t, 2, len(cfg.ExcludedPaths))
 		zhtest.AssertEqual(t, 1, len(cfg.IncludedPaths))
-		zhtest.AssertEqual(t, 5000, cfg.MaxKeys)
+		zhtest.AssertEqual(t, 5000, *cfg.MaxKeys)
 	})
 }
 

@@ -20,7 +20,7 @@ func main() {
 		RequestLogger: requestlogger.Config{
 			LogRequestBody:  true,
 			LogResponseBody: true,
-			MaxBodySize:     1024,
+			MaxBodySize:     new(1024),
 			Fields: []requestlogger.LogField{
 				requestlogger.FieldMethod,
 				requestlogger.FieldPath,

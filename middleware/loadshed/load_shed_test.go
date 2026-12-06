@@ -462,7 +462,7 @@ func TestMiddleware_Sheds(t *testing.T) {
 		Window:       time.Hour,
 		LongWindow:   time.Hour,
 		MaxProbes:    0,
-		RetryAfter:   time.Second,
+		RetryAfter:   new(time.Second),
 	}, "")
 
 	var wg sync.WaitGroup

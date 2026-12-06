@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/log"
@@ -196,35 +195,35 @@ func New(app *zh.Server, cfg ...Config) *PProf {
 		return handler
 	}
 
-	if config.BoolOrDefault(c.EnableIndex, true) {
+	if zconfig.OrDefault(c.EnableIndex, true) {
 		app.GET(prefix+"/", wrapFunc(stdpprof.Index))
 	}
-	if config.BoolOrDefault(c.EnableCmdline, true) {
+	if zconfig.OrDefault(c.EnableCmdline, true) {
 		app.GET(prefix+"/cmdline", wrapFunc(stdpprof.Cmdline))
 	}
-	if config.BoolOrDefault(c.EnableProfile, true) {
+	if zconfig.OrDefault(c.EnableProfile, true) {
 		app.GET(prefix+"/profile", wrapFunc(stdpprof.Profile))
 	}
-	if config.BoolOrDefault(c.EnableSymbol, true) {
+	if zconfig.OrDefault(c.EnableSymbol, true) {
 		app.GET(prefix+"/symbol", wrapFunc(stdpprof.Symbol))
 		app.POST(prefix+"/symbol", wrapFunc(stdpprof.Symbol))
 	}
-	if config.BoolOrDefault(c.EnableTrace, true) {
+	if zconfig.OrDefault(c.EnableTrace, true) {
 		app.GET(prefix+"/trace", wrapFunc(stdpprof.Trace))
 	}
-	if config.BoolOrDefault(c.EnableHeap, true) {
+	if zconfig.OrDefault(c.EnableHeap, true) {
 		app.GET(prefix+"/heap", wrapHandler(stdpprof.Handler("heap")))
 	}
-	if config.BoolOrDefault(c.EnableGoroutine, true) {
+	if zconfig.OrDefault(c.EnableGoroutine, true) {
 		app.GET(prefix+"/goroutine", wrapHandler(stdpprof.Handler("goroutine")))
 	}
-	if config.BoolOrDefault(c.EnableThreadCreate, true) {
+	if zconfig.OrDefault(c.EnableThreadCreate, true) {
 		app.GET(prefix+"/threadcreate", wrapHandler(stdpprof.Handler("threadcreate")))
 	}
-	if config.BoolOrDefault(c.EnableBlock, true) {
+	if zconfig.OrDefault(c.EnableBlock, true) {
 		app.GET(prefix+"/block", wrapHandler(stdpprof.Handler("block")))
 	}
-	if config.BoolOrDefault(c.EnableMutex, true) {
+	if zconfig.OrDefault(c.EnableMutex, true) {
 		app.GET(prefix+"/mutex", wrapHandler(stdpprof.Handler("mutex")))
 	}
 

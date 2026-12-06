@@ -23,11 +23,22 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "SecurityHeaders")
 
+	disabled := make(map[string]bool, len(c.DisableHeaders))
+	for _, h := range c.DisableHeaders {
+		disabled[http.CanonicalHeaderKey(h)] = true
+	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !mwutil.ShouldProcessMiddleware(r.URL.Path, c.IncludedPaths, c.ExcludedPaths) {
 				next.ServeHTTP(w, r)
 				return
+			}
+
+			set := func(name, value string) {
+				if value != "" && !disabled[name] {
+					w.Header().Set(name, value)
+				}
 			}
 
 			csp := c.ContentSecurityPolicy
@@ -45,35 +56,18 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				r = r.WithContext(context.WithValue(r.Context(), ctxKey, nonce))
 			}
 
-			if csp != "" {
-				if c.ContentSecurityPolicyReportOnly {
-					w.Header().Set(httpx.HeaderContentSecurityPolicyReportOnly, csp)
-				} else {
-					w.Header().Set(httpx.HeaderContentSecurityPolicy, csp)
-				}
+			if c.ContentSecurityPolicyReportOnly {
+				set(httpx.HeaderContentSecurityPolicyReportOnly, csp)
+			} else {
+				set(httpx.HeaderContentSecurityPolicy, csp)
 			}
 
-			if c.CrossOriginEmbedderPolicy != "" {
-				w.Header().Set(httpx.HeaderCrossOriginEmbedderPolicy, c.CrossOriginEmbedderPolicy)
-			}
-			if c.CrossOriginOpenerPolicy != "" {
-				w.Header().Set(httpx.HeaderCrossOriginOpenerPolicy, c.CrossOriginOpenerPolicy)
-			}
-			if c.CrossOriginResourcePolicy != "" {
-				w.Header().Set(httpx.HeaderCrossOriginResourcePolicy, c.CrossOriginResourcePolicy)
-			}
-
-			if c.PermissionsPolicy != "" {
-				w.Header().Set(httpx.HeaderPermissionsPolicy, c.PermissionsPolicy)
-			}
-
-			if c.ReferrerPolicy != "" {
-				w.Header().Set(httpx.HeaderReferrerPolicy, c.ReferrerPolicy)
-			}
-
-			if c.Server != "" {
-				w.Header().Set(httpx.HeaderServer, c.Server)
-			}
+			set(httpx.HeaderCrossOriginEmbedderPolicy, c.CrossOriginEmbedderPolicy)
+			set(httpx.HeaderCrossOriginOpenerPolicy, c.CrossOriginOpenerPolicy)
+			set(httpx.HeaderCrossOriginResourcePolicy, c.CrossOriginResourcePolicy)
+			set(httpx.HeaderPermissionsPolicy, c.PermissionsPolicy)
+			set(httpx.HeaderReferrerPolicy, c.ReferrerPolicy)
+			set(httpx.HeaderServer, c.Server)
 
 			// HSTS (only for HTTPS requests)
 			if c.StrictTransportSecurity.MaxAge != 0 && isHTTPS(r) {
@@ -84,16 +78,11 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				if c.StrictTransportSecurity.PreloadEnabled {
 					hstsValue += "; preload"
 				}
-				w.Header().Set(httpx.HeaderStrictTransportSecurity, hstsValue)
+				set(httpx.HeaderStrictTransportSecurity, hstsValue)
 			}
 
-			if c.XContentTypeOptions != "" {
-				w.Header().Set(httpx.HeaderXContentTypeOptions, c.XContentTypeOptions)
-			}
-
-			if c.XFrameOptions != "" {
-				w.Header().Set(httpx.HeaderXFrameOptions, c.XFrameOptions)
-			}
+			set(httpx.HeaderXContentTypeOptions, c.XContentTypeOptions)
+			set(httpx.HeaderXFrameOptions, c.XFrameOptions)
 
 			next.ServeHTTP(w, r)
 		})

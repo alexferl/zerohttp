@@ -10,7 +10,8 @@ import (
 
 func TestRealIPConfig_DefaultValues(t *testing.T) {
 	cfg := DefaultConfig
-	zhtest.AssertNotNil(t, cfg.IPExtractor)
+	zhtest.AssertNil(t, cfg.IPExtractor)
+	zhtest.AssertEqual(t, 0, len(cfg.TrustedProxies))
 }
 
 func TestDefaultIPExtractor(t *testing.T) {
@@ -25,8 +26,8 @@ func TestDefaultIPExtractor(t *testing.T) {
 			{"multiple IPs", "203.0.113.1, 198.51.100.1, 192.168.1.1", "192.168.1.1:8080", "203.0.113.1"},
 			{"with spaces", " 203.0.113.1 , 198.51.100.1", "192.168.1.1:8080", "203.0.113.1"},
 			{"empty falls back", "", "192.168.1.1:8080", "192.168.1.1"},
-			{"whitespace only", " ", "192.168.1.1:8080", ""},
-			{"only commas", ",,,", "192.168.1.1:8080", ""},
+			{"whitespace only falls back", " ", "192.168.1.1:8080", "192.168.1.1"},
+			{"only commas falls back", ",,,", "192.168.1.1:8080", "192.168.1.1"},
 		}
 
 		for _, tt := range tests {
@@ -141,7 +142,7 @@ func TestDefaultIPExtractor(t *testing.T) {
 		}{
 			{"IPv6 in RemoteAddr", "[2001:db8::1]:8080", "", "2001:db8::1"},
 			{"IPv6 in X-Forwarded-For", "192.168.1.1:8080", "2001:db8::2", "2001:db8::2"},
-			{"IPv6 with brackets", "192.168.1.1:8080", "[2001:db8::3]", "[2001:db8::3]"},
+			{"IPv6 with brackets", "192.168.1.1:8080", "[2001:db8::3]", "2001:db8::3"},
 		}
 
 		for _, tt := range tests {
@@ -325,8 +326,14 @@ func TestRealIPConfig_CustomExtractors(t *testing.T) {
 		req, _ := http.NewRequest(http.MethodGet, "/test", nil)
 		req.RemoteAddr = "192.168.1.1:8080"
 		req.Header.Set(httpx.HeaderXForwardedFor, "203.0.113.200")
-		result := cfg.IPExtractor(req)
-		zhtest.AssertEqual(t, "203.0.113.200", result)
+		// The default config trusts no proxies, so the middleware uses
+		// r.RemoteAddr. DefaultIPExtractor remains available for explicit use.
+		extractor := cfg.IPExtractor
+		if extractor == nil {
+			extractor = RemoteAddrIPExtractor
+		}
+		zhtest.AssertEqual(t, "192.168.1.1", extractor(req))
+		zhtest.AssertEqual(t, "203.0.113.200", DefaultIPExtractor(req))
 	})
 }
 
@@ -353,4 +360,92 @@ func TestRealIPConfig_ExtractorComparison(t *testing.T) {
 			zhtest.AssertEqual(t, tt.expected, result)
 		})
 	}
+}
+
+func TestNewTrustedProxiesExtractor(t *testing.T) {
+	extractor := NewTrustedProxiesExtractor([]string{"192.168.1.0/24", "10.0.0.1", "2001:db8::/32"})
+
+	tests := []struct {
+		name       string
+		remoteAddr string
+		headers    map[string]string
+		expected   string
+	}{
+		{
+			name:       "untrusted peer ignores X-Forwarded-For",
+			remoteAddr: "203.0.113.9:1234",
+			headers:    map[string]string{httpx.HeaderXForwardedFor: "1.2.3.4"},
+			expected:   "203.0.113.9",
+		},
+		{
+			name:       "untrusted peer ignores X-Real-IP",
+			remoteAddr: "203.0.113.9:1234",
+			headers:    map[string]string{httpx.HeaderXRealIP: "1.2.3.4"},
+			expected:   "203.0.113.9",
+		},
+		{
+			name:       "trusted peer honors X-Forwarded-For",
+			remoteAddr: "192.168.1.1:1234",
+			headers:    map[string]string{httpx.HeaderXForwardedFor: "203.0.113.1"},
+			expected:   "203.0.113.1",
+		},
+		{
+			name:       "trusted peer honors X-Real-IP",
+			remoteAddr: "10.0.0.1:1234",
+			headers:    map[string]string{httpx.HeaderXRealIP: "203.0.113.2"},
+			expected:   "203.0.113.2",
+		},
+		{
+			name:       "trusted IPv6 peer",
+			remoteAddr: "[2001:db8::1]:1234",
+			headers:    map[string]string{httpx.HeaderXForwardedFor: "203.0.113.3"},
+			expected:   "203.0.113.3",
+		},
+		{
+			name:       "rightmost untrusted entry wins",
+			remoteAddr: "192.168.1.1:1234",
+			headers:    map[string]string{httpx.HeaderXForwardedFor: "1.2.3.4, 198.51.100.1, 192.168.1.2"},
+			expected:   "198.51.100.1",
+		},
+		{
+			name:       "all trusted hops fall back to leftmost",
+			remoteAddr: "192.168.1.1:1234",
+			headers:    map[string]string{httpx.HeaderXForwardedFor: "10.0.0.5, 192.168.1.2"},
+			expected:   "10.0.0.5",
+		},
+		{
+			name:       "invalid X-Forwarded-For entries are skipped",
+			remoteAddr: "192.168.1.1:1234",
+			headers:    map[string]string{httpx.HeaderXForwardedFor: "not-an-ip, 203.0.113.4"},
+			expected:   "203.0.113.4",
+		},
+		{
+			name:       "Forwarded header from trusted peer",
+			remoteAddr: "192.168.1.1:1234",
+			headers:    map[string]string{httpx.HeaderForwarded: `for="[2001:db8::5]:8080";proto=https`},
+			expected:   "2001:db8::5",
+		},
+		{
+			name:       "trusted peer without headers",
+			remoteAddr: "192.168.1.1:1234",
+			expected:   "192.168.1.1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req, _ := http.NewRequest(http.MethodGet, "/test", nil)
+			req.RemoteAddr = tt.remoteAddr
+			for key, value := range tt.headers {
+				req.Header.Set(key, value)
+			}
+			zhtest.AssertEqual(t, tt.expected, extractor(req))
+		})
+	}
+}
+
+func TestNewTrustedProxiesExtractor_InvalidProxyPanics(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		NewTrustedProxiesExtractor([]string{"not-an-ip"})
+	})
 }

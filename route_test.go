@@ -7,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/metrics"
 	"github.com/alexferl/zerohttp/zhtest"
 )
@@ -202,7 +201,7 @@ func TestServer_MetricsUsesRoutePattern(t *testing.T) {
 	app := New(Config{
 		Metrics: metrics.Config{
 			Enabled:    new(true),
-			ServerAddr: config.String(""),
+			ServerAddr: new(""),
 		},
 	})
 

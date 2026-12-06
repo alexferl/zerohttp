@@ -15,7 +15,7 @@ func TestDefaultCacheConfig(t *testing.T) {
 		zhtest.AssertEqual(t, "private, max-age=60", cfg.CacheControl)
 		zhtest.AssertEqual(t, time.Minute, cfg.DefaultTTL)
 		zhtest.AssertEqual(t, 10*1024*1024, cfg.MaxBodySize)
-		zhtest.AssertEqual(t, 10000, cfg.MaxEntries)
+		zhtest.AssertEqual(t, 10000, *cfg.MaxEntries)
 		zhtest.AssertTrue(t, *cfg.ETag)
 		zhtest.AssertTrue(t, *cfg.LastModified)
 
@@ -56,7 +56,7 @@ func TestCacheConfigCustomization(t *testing.T) {
 			CacheControl:  "public, max-age=3600",
 			DefaultTTL:    time.Hour,
 			MaxBodySize:   5 * 1024 * 1024,
-			MaxEntries:    5000,
+			MaxEntries:    new(5000),
 			ETag:          new(false),
 			LastModified:  new(false),
 			Vary:          []string{"Accept"},
@@ -68,7 +68,7 @@ func TestCacheConfigCustomization(t *testing.T) {
 		zhtest.AssertEqual(t, "public, max-age=3600", cfg.CacheControl)
 		zhtest.AssertEqual(t, time.Hour, cfg.DefaultTTL)
 		zhtest.AssertEqual(t, 5*1024*1024, cfg.MaxBodySize)
-		zhtest.AssertEqual(t, 5000, cfg.MaxEntries)
+		zhtest.AssertEqual(t, 5000, *cfg.MaxEntries)
 		zhtest.AssertFalse(t, *cfg.ETag)
 		zhtest.AssertFalse(t, *cfg.LastModified)
 		zhtest.AssertEqual(t, customStore, cfg.Store)

@@ -1,10 +1,6 @@
 package metrics
 
-import (
-	"net/http"
-
-	"github.com/alexferl/zerohttp/config"
-)
+import "net/http"
 
 // Config allows customization of metrics behavior.
 type Config struct {
@@ -20,7 +16,7 @@ type Config struct {
 	// ServerAddr is the address for a dedicated metrics server.
 	// Metrics are served on a separate port bound to localhost for security,
 	// preventing exposure of internal metrics to the public internet.
-	// Set to empty string (via config.String("")) to serve metrics on the main application server (not recommended).
+	// Set to empty string (via new("")) to serve metrics on the main application server (not recommended).
 	// Default: "localhost:9090"
 	ServerAddr *string
 
@@ -65,7 +61,7 @@ type Config struct {
 // DefaultConfig contains default values for metrics configuration.
 var DefaultConfig = Config{
 	Endpoint:        "/metrics",
-	ServerAddr:      config.String("localhost:9090"),
+	ServerAddr:      new("localhost:9090"),
 	DurationBuckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
 	SizeBuckets:     []float64{100, 1000, 10000, 100000, 1000000, 10000000},
 	ExcludedPaths:   []string{"/metrics"},

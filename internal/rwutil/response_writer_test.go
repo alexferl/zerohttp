@@ -1,10 +1,14 @@
 package rwutil
 
 import (
+	"bufio"
 	"bytes"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/zhtest"
@@ -193,6 +197,120 @@ func TestResponseWriter_Flush_SupportsSSE(t *testing.T) {
 
 	zhtest.AssertTrue(t, rec.flushed)
 	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+}
+
+type hijackerRecorder struct {
+	*httptest.ResponseRecorder
+	hijacked bool
+}
+
+func (h *hijackerRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h.hijacked = true
+	return nil, nil, nil
+}
+
+type pusherRecorder struct {
+	*httptest.ResponseRecorder
+	target string
+}
+
+func (p *pusherRecorder) Push(target string, _ *http.PushOptions) error {
+	p.target = target
+	return nil
+}
+
+type readerFromRecorder struct {
+	*httptest.ResponseRecorder
+	readFrom bool
+}
+
+func (r *readerFromRecorder) ReadFrom(src io.Reader) (int64, error) {
+	r.readFrom = true
+	return io.Copy(r.ResponseRecorder, src)
+}
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	readDeadline time.Time
+}
+
+func (d *deadlineRecorder) SetReadDeadline(t time.Time) error {
+	d.readDeadline = t
+	return nil
+}
+
+func TestResponseWriter_Unwrap(t *testing.T) {
+	rec := httptest.NewRecorder()
+	rw := NewResponseWriter(rec)
+
+	zhtest.AssertTrue(t, rw.Unwrap() == rec)
+}
+
+func TestResponseWriter_Hijack(t *testing.T) {
+	rec := &hijackerRecorder{ResponseRecorder: httptest.NewRecorder()}
+	rw := NewResponseWriter(rec)
+
+	_, _, err := rw.Hijack()
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, rec.hijacked)
+
+	rw = NewResponseWriter(httptest.NewRecorder())
+	_, _, err = rw.Hijack()
+	zhtest.AssertError(t, err)
+}
+
+func TestResponseWriter_Push(t *testing.T) {
+	rec := &pusherRecorder{ResponseRecorder: httptest.NewRecorder()}
+	rw := NewResponseWriter(rec)
+
+	zhtest.AssertNoError(t, rw.Push("/style.css", nil))
+	zhtest.AssertEqual(t, "/style.css", rec.target)
+
+	rw = NewResponseWriter(httptest.NewRecorder())
+	zhtest.AssertError(t, rw.Push("/style.css", nil))
+}
+
+func TestResponseWriter_ReadFrom(t *testing.T) {
+	rec := &readerFromRecorder{ResponseRecorder: httptest.NewRecorder()}
+	rw := NewResponseWriter(rec)
+
+	n, err := rw.ReadFrom(bytes.NewReader([]byte("hello")))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, int64(5), n)
+	zhtest.AssertTrue(t, rec.readFrom)
+	zhtest.AssertEqual(t, "hello", rec.Body.String())
+
+	plain := httptest.NewRecorder()
+	rw = NewResponseWriter(plain)
+
+	n, err = rw.ReadFrom(bytes.NewReader([]byte("hello")))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, int64(5), n)
+	zhtest.AssertEqual(t, "hello", plain.Body.String())
+	zhtest.AssertTrue(t, rw.HeaderWritten())
+}
+
+func TestResponseWriter_ResponseController(t *testing.T) {
+	rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	rw := NewResponseWriter(rec)
+	rc := http.NewResponseController(rw)
+
+	deadline := time.Now()
+	zhtest.AssertNoError(t, rc.SetReadDeadline(deadline))
+	zhtest.AssertTrue(t, rec.readDeadline.Equal(deadline))
+
+	hrec := &hijackerRecorder{ResponseRecorder: httptest.NewRecorder()}
+	rc = http.NewResponseController(NewResponseWriter(hrec))
+	_, _, err := rc.Hijack()
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, hrec.hijacked)
+}
+
+func TestFlusherResponseWriter_Unwrap(t *testing.T) {
+	rec := httptest.NewRecorder()
+	frw := NewFlusherResponseWriter(rec)
+
+	zhtest.AssertTrue(t, frw.Unwrap() == rec)
 }
 
 func TestIsInformational(t *testing.T) {

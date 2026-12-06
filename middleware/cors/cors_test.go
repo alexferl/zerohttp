@@ -227,7 +227,7 @@ func TestCORSCustomConfig(t *testing.T) {
 		AllowedOrigins: []string{"https://myapp.com"},
 		AllowedMethods: []string{http.MethodGet, http.MethodPost},
 		AllowedHeaders: []string{httpx.HeaderContentType},
-		MaxAge:         3600,
+		MaxAge:         new(3600),
 	})
 	req := httptest.NewRequest(http.MethodOptions, "/test", nil)
 	req.Header.Set(httpx.HeaderOrigin, "https://myapp.com")
@@ -277,15 +277,15 @@ func TestCORSNilExcludedPathsFallback(t *testing.T) {
 	zhtest.AssertWith(t, rr).Header(httpx.HeaderAccessControlAllowOrigin, "*")
 }
 
-func TestCORSZeroMaxAgeFallback(t *testing.T) {
-	mw := New(Config{MaxAge: 0})
+func TestCORSZeroMaxAgeDisablesCaching(t *testing.T) {
+	mw := New(Config{MaxAge: new(0)})
 	req := httptest.NewRequest(http.MethodOptions, "/test", nil)
 	req.Header.Set(httpx.HeaderOrigin, "https://example.com")
 	req.Header.Set(httpx.HeaderAccessControlRequestMethod, http.MethodGet)
 	rr := httptest.NewRecorder()
 	mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})).ServeHTTP(rr, req)
 
-	zhtest.AssertWith(t, rr).Header(httpx.HeaderAccessControlMaxAge, "86400")
+	zhtest.AssertWith(t, rr).Header(httpx.HeaderAccessControlMaxAge, "0")
 }
 
 func TestCORSNoOriginOptionsPassthrough(t *testing.T) {
@@ -546,4 +546,87 @@ func TestCORSBothExcludedAndIncludedPathsPanics(t *testing.T) {
 			IncludedPaths: []string{"/api"},
 		})
 	})
+}
+
+func TestCORS_VaryOrigin(t *testing.T) {
+	tests := []struct {
+		name           string
+		cfg            Config
+		expectVary     bool
+		expectWildcard bool
+	}{
+		{
+			name:       "specific allowed origin sets Vary",
+			cfg:        Config{AllowedOrigins: []string{"https://app.example.com"}},
+			expectVary: true,
+		},
+		{
+			name:           "wildcard without credentials does not set Vary",
+			cfg:            Config{AllowedOrigins: []string{"*"}},
+			expectVary:     false,
+			expectWildcard: true,
+		},
+		{
+			name:           "wildcard with credentials echoes origin and sets Vary",
+			cfg:            Config{AllowedOrigins: []string{"*"}, AllowCredentials: true},
+			expectVary:     true,
+			expectWildcard: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mw := New(tt.cfg)
+			req := httptest.NewRequest(http.MethodGet, "/test", nil)
+			req.Header.Set(httpx.HeaderOrigin, "https://app.example.com")
+			rr := httptest.NewRecorder()
+
+			mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			})).ServeHTTP(rr, req)
+
+			vary := rr.Header().Get(httpx.HeaderVary)
+			if tt.expectVary {
+				zhtest.AssertEqual(t, httpx.HeaderOrigin, vary)
+			} else {
+				zhtest.AssertNotEqual(t, httpx.HeaderOrigin, vary)
+			}
+
+			allowOrigin := rr.Header().Get(httpx.HeaderAccessControlAllowOrigin)
+			if tt.expectWildcard {
+				zhtest.AssertEqual(t, "*", allowOrigin)
+			} else {
+				zhtest.AssertEqual(t, "https://app.example.com", allowOrigin)
+			}
+		})
+	}
+}
+
+func TestCORS_VaryOriginDoesNotDuplicate(t *testing.T) {
+	mw := New(Config{AllowedOrigins: []string{"https://app.example.com"}})
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header.Set(httpx.HeaderOrigin, "https://app.example.com")
+	rr := httptest.NewRecorder()
+
+	// An outer middleware sets Vary before CORS runs; CORS must not add a
+	// duplicate Origin token.
+	outer := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add(httpx.HeaderVary, httpx.HeaderOrigin)
+		w.Header().Add(httpx.HeaderVary, "Accept-Encoding")
+		mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})).ServeHTTP(w, r)
+	})
+	outer.ServeHTTP(rr, req)
+
+	values := rr.Header().Values(httpx.HeaderVary)
+	count := 0
+	for _, value := range values {
+		for token := range strings.SplitSeq(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), httpx.HeaderOrigin) {
+				count++
+			}
+		}
+	}
+	zhtest.AssertEqual(t, 1, count)
 }

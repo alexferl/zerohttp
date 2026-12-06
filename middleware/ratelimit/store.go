@@ -47,10 +47,11 @@ type MemoryStore struct {
 }
 
 // NewMemoryStore creates a new in-memory rate limit store.
-// If maxKeys is 0, a default of 10000 is used.
+// If maxKeys is negative, a default of 10000 is used. If maxKeys is 0, the
+// store has unlimited capacity (not recommended for production).
 func NewMemoryStore(algorithm Algorithm, window time.Duration, rate, maxKeys int) *MemoryStore {
-	if maxKeys <= 0 {
-		maxKeys = 10000
+	if maxKeys < 0 {
+		maxKeys = DefaultMaxKeys
 	}
 
 	return &MemoryStore{

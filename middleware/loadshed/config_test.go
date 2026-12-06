@@ -31,7 +31,7 @@ func TestDefaultConfig(t *testing.T) {
 	zhtest.AssertEqual(t, 0, DefaultConfig.ReservedSlots)
 	zhtest.AssertEqual(t, http.StatusServiceUnavailable, DefaultConfig.StatusCode)
 	zhtest.AssertEqual(t, "Service overloaded", DefaultConfig.Message)
-	zhtest.AssertEqual(t, time.Second, DefaultConfig.RetryAfter)
+	zhtest.AssertEqual(t, time.Second, *DefaultConfig.RetryAfter)
 }
 
 func TestNormalizeConfig(t *testing.T) {
@@ -63,7 +63,7 @@ func TestNormalizeConfig(t *testing.T) {
 			zhtest.AssertEqual(t, 0, got.ReservedSlots)
 			zhtest.AssertEqual(t, DefaultConfig.StatusCode, got.StatusCode)
 			zhtest.AssertEqual(t, DefaultConfig.Message, got.Message)
-			zhtest.AssertEqual(t, time.Duration(0), got.RetryAfter)
+			zhtest.AssertEqual(t, time.Second, *got.RetryAfter)
 		}},
 		{"max below min is raised", Config{MinLimit: 5, MaxLimit: 2}, func(t *testing.T, got Config) {
 			zhtest.AssertEqual(t, 5, got.MaxLimit)
@@ -133,8 +133,8 @@ func TestNormalizeConfig(t *testing.T) {
 		{"empty message uses default", Config{Message: ""}, func(t *testing.T, got Config) {
 			zhtest.AssertEqual(t, DefaultConfig.Message, got.Message)
 		}},
-		{"negative retry after is zero", Config{RetryAfter: -time.Second}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, time.Duration(0), got.RetryAfter)
+		{"negative retry after is zero", Config{RetryAfter: new(-time.Second)}, func(t *testing.T, got Config) {
+			zhtest.AssertEqual(t, time.Duration(0), *got.RetryAfter)
 		}},
 	}
 

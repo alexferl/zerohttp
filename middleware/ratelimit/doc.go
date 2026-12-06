@@ -35,6 +35,16 @@
 //	    KeyExtractor: ratelimit.ContextKeyExtractor("user_id"),
 //	}))
 //
+// IPKeyExtractor uses r.RemoteAddr and ignores forwarding headers, because
+// clients can forge them and bypass the limit. Behind a trusted proxy, add
+// the realip middleware before ratelimit so r.RemoteAddr holds the real
+// client IP:
+//
+//	app.Use(realip.New(realip.Config{
+//	    TrustedProxies: []string{"10.0.0.0/8"},
+//	}))
+//	app.Use(ratelimit.New())
+//
 // # Custom Store
 //
 // Use Redis for distributed rate limiting:

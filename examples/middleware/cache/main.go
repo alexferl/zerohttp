@@ -109,7 +109,7 @@ func main() {
 		cache.New(cache.Config{
 			CacheControl: "public, max-age=10",
 			DefaultTTL:   10 * time.Second,
-			MaxEntries:   1000, // Smaller cache for this route
+			MaxEntries:   new(1000), // Smaller cache for this route
 		}),
 	)
 

@@ -2,6 +2,7 @@ package bind
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -12,6 +13,14 @@ import (
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/zhtest"
 )
+
+type closeErrorFile struct {
+	*bytes.Reader
+}
+
+func (f *closeErrorFile) Close() error {
+	return errors.New("close failed")
+}
 
 func TestFileHeader_Open(t *testing.T) {
 	var body bytes.Buffer
@@ -74,6 +83,19 @@ func TestFileHeader_ReadAll(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 
 	zhtest.AssertEqual(t, "Hello, World!", string(content))
+}
+
+func TestFileHeader_ReadAll_SizeZeroAndCloseError(t *testing.T) {
+	fh := &FileHeader{
+		Filename: "test.txt",
+		Size:     0,
+		File:     &closeErrorFile{Reader: bytes.NewReader([]byte("data"))},
+	}
+
+	data, err := fh.ReadAll()
+	zhtest.AssertError(t, err)
+	zhtest.AssertContains(t, err.Error(), "close failed")
+	zhtest.AssertEqual(t, "data", string(data))
 }
 
 func TestFileHeader_Open_AfterClose(t *testing.T) {

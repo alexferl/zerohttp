@@ -12,9 +12,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
-	"github.com/alexferl/zerohttp/httpx"
+	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/internal/mwutil"
+	"github.com/alexferl/zerohttp/internal/rwutil"
 	"github.com/alexferl/zerohttp/metrics"
 )
 
@@ -27,22 +27,19 @@ type reverseProxy struct {
 	cancelFunc context.CancelFunc // For stopping health checks on shutdown
 }
 
-// proxyResponseRecorder wraps http.ResponseWriter to capture status code
+// proxyResponseRecorder wraps http.ResponseWriter to capture status code.
+//
+// It embeds rwutil.ResponseWriter so optional interfaces (Flusher, Hijacker,
+// Pusher, io.ReaderFrom) and Unwrap keep working. httputil.ReverseProxy uses
+// Hijack for protocol upgrades such as WebSockets and Flush for streaming.
 type proxyResponseRecorder struct {
-	http.ResponseWriter
+	*rwutil.ResponseWriter
 	statusCode int
 }
 
 func (rec *proxyResponseRecorder) WriteHeader(code int) {
 	rec.statusCode = code
 	rec.ResponseWriter.WriteHeader(code)
-}
-
-// Flush implements http.Flusher to support streaming responses like SSE.
-func (rec *proxyResponseRecorder) Flush() {
-	if f, ok := rec.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
 }
 
 // backend represents a single upstream with health tracking
@@ -77,7 +74,7 @@ func New(cfg Config) (func(http.Handler) http.Handler, func()) {
 			if weight <= 0 {
 				weight = 1
 			}
-			rp.initBackend(b.Target, weight, config.BoolOrDefault(b.Healthy, true))
+			rp.initBackend(b.Target, weight, zconfig.OrDefault(b.Healthy, true))
 		}
 	} else {
 		panic("reverse proxy: Target or Targets is required")
@@ -121,7 +118,10 @@ func New(cfg Config) (func(http.Handler) http.Handler, func()) {
 				defer b.activeConns.Add(-1)
 			}
 
-			rec := &proxyResponseRecorder{ResponseWriter: w, statusCode: http.StatusOK}
+			rec := &proxyResponseRecorder{
+				ResponseWriter: rwutil.NewResponseWriter(w),
+				statusCode:     http.StatusOK,
+			}
 			start := time.Now()
 
 			b.proxy.ServeHTTP(rec, r)
@@ -159,7 +159,7 @@ func (rp *reverseProxy) initBackend(target string, weight int, healthy bool) {
 
 	proxy.Rewrite = func(r *httputil.ProxyRequest) {
 		r.SetURL(targetURL)
-		if config.BoolOrDefault(rp.cfg.ForwardHeaders, true) {
+		if zconfig.OrDefault(rp.cfg.ForwardHeaders, true) {
 			r.SetXForwarded()
 		}
 		// Preserve query parameters from original request
@@ -286,24 +286,9 @@ func (rp *reverseProxy) applyModifications(r *http.Request) {
 		r.Header.Set(key, value)
 	}
 
-	if config.BoolOrDefault(cfg.ForwardHeaders, true) {
-		clientIP := r.RemoteAddr
-		if xff := r.Header.Get(httpx.HeaderXForwardedFor); xff != "" {
-			clientIP = xff + ", " + clientIP
-		}
-		r.Header.Set(httpx.HeaderXForwardedFor, clientIP)
-
-		if r.TLS != nil {
-			r.Header.Set(httpx.HeaderXForwardedProto, "https")
-		} else {
-			r.Header.Set(httpx.HeaderXForwardedProto, "http")
-		}
-
-		// Only set X-Forwarded-Host if it's not already set (e.g., by SetXForwarded)
-		if r.Header.Get(httpx.HeaderXForwardedHost) == "" && r.Host != "" {
-			r.Header.Set(httpx.HeaderXForwardedHost, r.Host)
-		}
-	}
+	// X-Forwarded-* headers are set by ProxyRequest.SetXForwarded in Rewrite
+	// when ForwardHeaders is enabled. Do not append them again here; doing so
+	// would duplicate the client IP in X-Forwarded-For.
 
 	if cfg.ModifyRequest != nil {
 		cfg.ModifyRequest(r)

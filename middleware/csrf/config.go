@@ -10,9 +10,11 @@ type Config struct {
 	// Default: "csrf_token"
 	CookieName string
 
-	// CookieMaxAge is the max age of the CSRF cookie in seconds
+	// CookieMaxAge is the max age of the CSRF cookie in seconds.
+	// Set to 0 to use a session cookie.
+	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 86400 (24 hours)
-	CookieMaxAge int
+	CookieMaxAge *int
 
 	// CookieDomain sets the domain for the CSRF cookie
 	// Default: "" (current domain only)
@@ -72,7 +74,7 @@ type Config struct {
 // DefaultConfig contains the default values for CSRF configuration
 var DefaultConfig = Config{
 	CookieName:      "csrf_token",
-	CookieMaxAge:    86400, // 24 hours
+	CookieMaxAge:    new(86400), // 24 hours
 	CookieDomain:    "",
 	CookiePath:      "/",
 	CookieSecure:    new(true),

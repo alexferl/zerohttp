@@ -1,10 +1,12 @@
 package compress
 
 import (
+	"bufio"
 	"compress/flate"
 	"compress/gzip"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +16,100 @@ import (
 	"github.com/alexferl/zerohttp/metrics"
 	"github.com/alexferl/zerohttp/zhtest"
 )
+
+type compressFlusherRecorder struct {
+	*httptest.ResponseRecorder
+	flushed bool
+}
+
+func (f *compressFlusherRecorder) Flush() {
+	f.flushed = true
+}
+
+type compressErrorFlusher struct {
+	flushed bool
+}
+
+func (f *compressErrorFlusher) Write(p []byte) (int, error) {
+	return len(p), nil
+}
+
+func (f *compressErrorFlusher) Flush() error {
+	f.flushed = true
+	return nil
+}
+
+type compressHijackPusher struct {
+	*httptest.ResponseRecorder
+	hijacked bool
+	pushed   string
+}
+
+func (m *compressHijackPusher) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	m.hijacked = true
+	return nil, nil, nil
+}
+
+func (m *compressHijackPusher) Push(target string, _ *http.PushOptions) error {
+	m.pushed = target
+	return nil
+}
+
+func TestCompressResponseWriter_OptionalInterfaces(t *testing.T) {
+	base := &compressHijackPusher{ResponseRecorder: httptest.NewRecorder()}
+	cw := &compressResponseWriter{ResponseWriter: base}
+
+	zhtest.AssertTrue(t, cw.Unwrap() == base)
+
+	_, _, err := cw.Hijack()
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, base.hijacked)
+
+	zhtest.AssertNoError(t, cw.Push("/style.css", nil))
+	zhtest.AssertEqual(t, "/style.css", base.pushed)
+
+	plain := httptest.NewRecorder()
+	cw = &compressResponseWriter{ResponseWriter: plain}
+	_, _, err = cw.Hijack()
+	zhtest.AssertError(t, err)
+	zhtest.AssertError(t, cw.Push("/style.css", nil))
+}
+
+func TestCompressResponseWriter_Flush(t *testing.T) {
+	base := &compressFlusherRecorder{ResponseRecorder: httptest.NewRecorder()}
+	cw := &compressResponseWriter{ResponseWriter: base}
+
+	cw.Flush()
+	zhtest.AssertTrue(t, base.flushed)
+
+	errorFlusher := &compressErrorFlusher{}
+	base = &compressFlusherRecorder{ResponseRecorder: httptest.NewRecorder()}
+	cw = &compressResponseWriter{
+		ResponseWriter: base,
+		w:              errorFlusher,
+		compressible:   true,
+	}
+
+	cw.Flush()
+	zhtest.AssertTrue(t, errorFlusher.flushed)
+	zhtest.AssertTrue(t, base.flushed)
+}
+
+func TestCompressor_SetEncoderPanics(t *testing.T) {
+	c := NewCompressor(6)
+
+	zhtest.AssertPanic(t, func() {
+		c.SetEncoder("", func(w io.Writer, level int) io.Writer { return nil })
+	})
+	zhtest.AssertPanic(t, func() {
+		c.SetEncoder("gzip", nil)
+	})
+}
+
+func TestEncoders_InvalidLevel(t *testing.T) {
+	zhtest.AssertNil(t, encoderGzip(io.Discard, 100))
+	zhtest.AssertNil(t, encoderDeflate(io.Discard, 100))
+}
 
 func TestMatchAcceptEncoding(t *testing.T) {
 	tests := []struct {
