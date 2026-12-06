@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp/examples/jwt_auth_golang_jwt
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v1.0.0
+	github.com/alexferl/zerohttp v1.0.1
 	github.com/golang-jwt/jwt/v5 v5.3.1
 )
 

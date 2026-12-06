@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp/examples/tracing_jaeger
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v1.0.0
+	github.com/alexferl/zerohttp v1.0.1
 	go.opentelemetry.io/otel v1.42.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.42.0
 	go.opentelemetry.io/otel/sdk v1.42.0

@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp/examples/compress_brotli
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v1.0.0
+	github.com/alexferl/zerohttp v1.0.1
 	github.com/andybalholm/brotli v1.2.0
 )
 
