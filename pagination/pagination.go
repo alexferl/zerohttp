@@ -63,9 +63,21 @@ func (p Params) Defaults() Params {
 }
 
 // Offset calculates the database skip offset for the current page.
-// Returns (Page-1) * PerPage.
+// Returns (Page-1) * PerPage, clamped to the maximum int if it would overflow.
+// It applies the same minimum page and per-page defaults as Defaults.
 func (p Params) Offset() int {
-	return (p.Page - 1) * p.PerPage
+	page, perPage := p.Page, p.PerPage
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 {
+		perPage = DefaultPerPage
+	}
+	maxInt := int(^uint(0) >> 1)
+	if page-1 > maxInt/perPage {
+		return maxInt
+	}
+	return (page - 1) * perPage
 }
 
 // LimitSkip returns perPage and offset values for database queries.
@@ -77,12 +89,16 @@ func (p Params) LimitSkip() (limit, skip int) {
 
 // TotalPages calculates total pages from total items count.
 // Returns at least 1 even for empty results to maintain consistent
-// pagination semantics.
+// pagination semantics. A non-positive PerPage uses DefaultPerPage.
 func (p Params) TotalPages(total int) int {
-	if total == 0 {
+	if total <= 0 {
 		return 1
 	}
-	pages := (total + p.PerPage - 1) / p.PerPage
+	perPage := p.PerPage
+	if perPage < 1 {
+		perPage = DefaultPerPage
+	}
+	pages := (total + perPage - 1) / perPage
 	if pages < 1 {
 		return 1
 	}

@@ -16,7 +16,6 @@ func main() {
 
 	// Simple HS256 token store (no refresh tokens, just access tokens)
 	hp := jwtauth.HS256Config{
-		Secret: jwtSecret,
 		Issuer: "zerohttp-example",
 	}
 

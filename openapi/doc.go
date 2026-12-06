@@ -50,7 +50,10 @@
 //	})
 //
 // Matching compares middleware values, so wrapping a middleware hides it from
-// inference. Set Endpoint.Security to override inference for an operation.
+// inference. Config.DefaultMiddlewares and Config.ServerMiddleware are part of
+// every route's reported chain and are inferred normally. Middleware applied by
+// manually wrapping the server or router in your own handler is not visible;
+// set Endpoint.Security for operations protected that way.
 //
 // # Document
 //

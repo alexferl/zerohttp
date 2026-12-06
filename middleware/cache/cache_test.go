@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -218,6 +219,44 @@ func TestCache_VaryHeaders(t *testing.T) {
 
 		zhtest.AssertEqual(t, 2, callCount)
 	})
+}
+
+func TestCache_HostIsPartOfKey(t *testing.T) {
+	callCount := 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		_, _ = w.Write([]byte(r.Host))
+	})
+	cacheMiddleware := New(Config{DefaultTTL: time.Minute})(handler)
+
+	for _, host := range []string{"a.example.com", "b.example.com", "a.example.com"} {
+		req := httptest.NewRequest(http.MethodGet, "/test", nil)
+		req.Host = host
+		w := httptest.NewRecorder()
+		cacheMiddleware.ServeHTTP(w, req)
+		zhtest.AssertEqual(t, host, w.Body.String())
+	}
+
+	zhtest.AssertEqual(t, 2, callCount)
+}
+
+func TestCache_AddsVaryHeader(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	cacheMiddleware := New(Config{
+		DefaultTTL: time.Minute,
+		Vary:       []string{httpx.HeaderAccept, httpx.HeaderAcceptLanguage},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	w := httptest.NewRecorder()
+	cacheMiddleware(handler).ServeHTTP(w, req)
+
+	values := w.Header().Values(httpx.HeaderVary)
+	got := strings.Join(values, ",")
+	zhtest.AssertContains(t, got, httpx.HeaderAccept)
+	zhtest.AssertContains(t, got, httpx.HeaderAcceptLanguage)
 }
 
 func TestCache_HEAD(t *testing.T) {

@@ -39,7 +39,7 @@ func TestHS256Validator_Success(t *testing.T) {
 
 func TestHS256Validator_InvalidSignature(t *testing.T) {
 	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
-	wrongSecret := []byte("wrong-secret")
+	wrongSecret := []byte("wrong-secret-that-is-32-bytes-long!!")
 	opts := HS256Config{}
 
 	generator := HS256Generator(secret, opts)
@@ -381,6 +381,65 @@ func TestHS256TokenStore_Generate_UnsupportedClaimsType(t *testing.T) {
 	// Use unsupported claims type
 	_, err := store.Generate(context.Background(), "not a map", AccessToken, 15*time.Minute)
 	zhtest.AssertError(t, err)
+}
+
+func TestHS256TokenStore_GenerateSetsExpiryAndRefreshType(t *testing.T) {
+	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
+	store := NewHS256Store(secret, HS256Config{})
+
+	token, err := store.Generate(context.Background(), HS256Claims{"sub": "user123"}, RefreshToken, time.Minute)
+	zhtest.AssertNoError(t, err)
+
+	claims, err := store.Validate(context.Background(), token)
+	zhtest.AssertNoError(t, err)
+
+	hsClaims, ok := claims.(HS256Claims)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, TokenTypeRefresh, hsClaims[JWTClaimType])
+
+	exp, ok := hsClaims[JWTClaimExpiration].(float64)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertTrue(t, int64(exp) > time.Now().Unix())
+}
+
+func TestHS256TokenStore_RejectsInvalidExpiryType(t *testing.T) {
+	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
+	store := NewHS256Store(secret, HS256Config{})
+
+	token, err := generateHS256Token(HS256Claims{
+		"sub": "user123",
+		"exp": "never",
+	}, secret, HS256Config{})
+	zhtest.AssertNoError(t, err)
+
+	_, err = store.Validate(context.Background(), token)
+	zhtest.AssertError(t, err)
+}
+
+func TestHS256TokenStore_RejectsTamperedSignature(t *testing.T) {
+	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
+	store := NewHS256Store(secret, HS256Config{})
+
+	token, err := store.Generate(context.Background(), HS256Claims{"sub": "user123"}, AccessToken, time.Minute)
+	zhtest.AssertNoError(t, err)
+
+	parts := strings.Split(token, ".")
+	zhtest.AssertEqual(t, 3, len(parts))
+	parts[2] = base64.RawURLEncoding.EncodeToString([]byte("not-a-real-signature"))
+	_, err = store.Validate(context.Background(), strings.Join(parts, "."))
+	zhtest.AssertError(t, err)
+}
+
+func TestHS256ShortSecretPanics(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		NewHS256Store([]byte("short"), HS256Config{})
+	})
+	zhtest.AssertPanic(t, func() {
+		HS256Validator([]byte("short"), HS256Config{})
+	})
+	zhtest.AssertPanic(t, func() {
+		HS256Generator([]byte("short"), HS256Config{})
+	})
 }
 
 func TestHS256TokenStore_Revoke(t *testing.T) {

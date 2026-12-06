@@ -95,6 +95,10 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Advertise the headers that make up the cache key so downstream caches
+	// honor the same dimensions.
+	addVaryHeaders(w.Header(), m.cfg.Vary)
+
 	// Note: Per RFC 9111, no-cache means revalidate, not bypass. We treat it as
 	// bypass for simplicity, which is a common implementation choice.
 	if r.Header.Get(httpx.HeaderCacheControl) == httpx.CacheControlNoCache || r.Header.Get(httpx.HeaderCacheControl) == httpx.CacheControlNoStore {
@@ -386,6 +390,9 @@ func (c *cacheResponseRecorder) Write(p []byte) (int, error) {
 	if c.hijacked {
 		return c.ResponseWriter.Write(p)
 	}
+	if !c.HasWritten {
+		c.WriteHeader(http.StatusOK)
+	}
 	if !c.ShouldCache() {
 		return c.ResponseWriter.Write(p)
 	}
@@ -450,7 +457,9 @@ func (c *cacheResponseRecorder) Flush() {
 // GET and HEAD share the same cache key per RFC 7231.
 func generateCacheKey(r *http.Request, vary []string) string {
 	var b strings.Builder
-	b.Grow(len(r.URL.Path) + len(r.URL.RawQuery) + 32)
+	b.Grow(len(r.Host) + len(r.URL.Path) + len(r.URL.RawQuery) + 32)
+	b.WriteString(r.Host)
+	b.WriteByte('|')
 	// Treat HEAD as GET for cache key purposes
 	if r.Method == http.MethodHead {
 		b.WriteString(http.MethodGet)
@@ -470,6 +479,27 @@ func generateCacheKey(r *http.Request, vary []string) string {
 		}
 	}
 	return b.String()
+}
+
+// addVaryHeaders adds any missing Vary header values without duplicating them.
+func addVaryHeaders(header http.Header, names []string) {
+	for _, name := range names {
+		found := false
+		for _, value := range header.Values(httpx.HeaderVary) {
+			for token := range strings.SplitSeq(value, ",") {
+				if strings.EqualFold(strings.TrimSpace(token), name) {
+					found = true
+					break
+				}
+			}
+			if found {
+				break
+			}
+		}
+		if !found {
+			header.Add(httpx.HeaderVary, name)
+		}
+	}
 }
 
 // extractVaryHeaders extracts vary header values from request.

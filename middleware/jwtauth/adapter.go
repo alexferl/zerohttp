@@ -37,13 +37,11 @@ var DefaultStorageAdapterConfig = StorageAdapterConfig{
 //	})
 //	revocationStore := jwtauth.NewStorageAdapter(redisStorage)
 //
-//	// Use with HS256Store for revocation support
-//	store := jwtauth.NewHS256StoreWithRevocation(secret, jwtauth.HS256Config{}, revocationStore)
-//
-//	// Or use with a custom Store
+//	// Use the adapter from a Store implementation that calls Revoke and
+//	// IsRevoked with the token's JTI and its remaining lifetime.
 //	type myStore struct {
 //	    jwtauth.RevocationStore
-//	    // ... other fields
+//	    // ... validation and generation fields
 //	}
 func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) RevocationStore {
 	c := DefaultStorageAdapterConfig

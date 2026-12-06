@@ -99,7 +99,6 @@ func main() {
 
 	// HS256 configuration
 	hp := jwtauth.HS256Config{
-		Secret: jwtSecret,
 		Issuer: "zerohttp-example",
 	}
 

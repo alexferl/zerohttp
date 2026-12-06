@@ -32,12 +32,16 @@ type HS256Store struct {
 //	    Store: store,
 //	}
 func NewHS256Store(secret []byte, opts HS256Config) *HS256Store {
-	if len(secret) < 32 {
-		panic(fmt.Sprintf("HS256 secret must be at least 32 bytes, got %d bytes. Use a cryptographically secure random key.", len(secret)))
-	}
+	validateHS256Secret(secret)
 	return &HS256Store{
 		secret: secret,
 		opts:   opts,
+	}
+}
+
+func validateHS256Secret(secret []byte) {
+	if len(secret) < 32 {
+		panic(fmt.Sprintf("HS256 secret must be at least 32 bytes, got %d bytes. Use a cryptographically secure random key.", len(secret)))
 	}
 }
 
@@ -47,7 +51,14 @@ func (s *HS256Store) Validate(_ context.Context, token string) (JWTClaims, error
 }
 
 // Generate creates a new HS256 JWT token for the given claims.
+// It adds the exp claim from ttl and marks refresh tokens with type=refresh.
 func (s *HS256Store) Generate(_ context.Context, claims JWTClaims, tokenType TokenType, ttl time.Duration) (string, error) {
+	if ttl > 0 {
+		claims = addExpirationToClaims(claims, ttl)
+	}
+	if tokenType == RefreshToken {
+		claims = addTypeToClaims(claims, TokenTypeRefresh)
+	}
 	return generateHS256Token(claims, s.secret, s.opts)
 }
 
@@ -80,10 +91,15 @@ func (s *HS256Store) Close() error {
 // production systems requiring asymmetric keys (RS256, ES256, EdDSA), key rotation,
 // or JWKS support, use a proper JWT library like golang-jwt/jwt or lestrrat-go/jwx.
 //
-// The Secret must be kept secure. Use a cryptographically secure random key with
-// at least 256 bits (32 bytes) of entropy. Do not hardcode secrets in source code.
+// The secret passed to NewHS256Store, HS256Validator, or HS256Generator must be
+// kept secure. Use a cryptographically secure random key with at least 256 bits
+// (32 bytes) of entropy. Do not hardcode secrets in source code.
 type HS256Config struct {
-	// Secret is the HMAC secret key. Must be at least 32 bytes for security.
+	// Secret is ignored; pass the secret to NewHS256Store, HS256Validator, or
+	// HS256Generator instead.
+	//
+	// Deprecated: this field was never read by the package and remains only
+	// for source compatibility.
 	Secret []byte
 
 	// Issuer is the JWT issuer (iss claim)
@@ -105,6 +121,7 @@ type HS256Claims map[string]any
 // HS256Validator creates a TokenValidator function for HS256 tokens
 // This provides a zero-dependency JWT implementation using only the standard library
 func HS256Validator(secret []byte, opts HS256Config) func(token string) (JWTClaims, error) {
+	validateHS256Secret(secret)
 	return func(token string) (JWTClaims, error) {
 		return parseHS256Token(token, secret, opts)
 	}
@@ -112,6 +129,7 @@ func HS256Validator(secret []byte, opts HS256Config) func(token string) (JWTClai
 
 // HS256Generator creates a TokenGenerator function for HS256 tokens
 func HS256Generator(secret []byte, opts HS256Config) func(claims JWTClaims, tokenType TokenType) (string, error) {
+	validateHS256Secret(secret)
 	return func(claims JWTClaims, tokenType TokenType) (string, error) {
 		return generateHS256Token(claims, secret, opts)
 	}
@@ -179,18 +197,30 @@ func parseHS256Token(tokenString string, secret []byte, opts HS256Config) (JWTCl
 		return nil, fmt.Errorf("invalid payload JSON: %w", err)
 	}
 
-	expectedSignature := signHS256(headerB64+"."+payloadB64, secret)
-	if signatureB64 != expectedSignature {
+	providedSignature, err := base64.RawURLEncoding.DecodeString(signatureB64)
+	if err != nil {
+		return nil, errors.New("invalid signature encoding")
+	}
+	expectedSignature := signHS256Bytes(headerB64+"."+payloadB64, secret)
+	if !hmac.Equal(providedSignature, expectedSignature) {
 		return nil, errors.New("invalid signature")
 	}
 
-	if exp, ok := claims["exp"].(float64); ok {
-		if time.Now().Unix() > int64(exp) {
+	if raw, ok := claims["exp"]; ok {
+		exp, ok := raw.(float64)
+		if !ok {
+			return nil, errors.New("invalid exp claim")
+		}
+		if time.Now().Unix() >= int64(exp) {
 			return nil, errors.New("token expired")
 		}
 	}
 
-	if nbf, ok := claims["nbf"].(float64); ok {
+	if raw, ok := claims["nbf"]; ok {
+		nbf, ok := raw.(float64)
+		if !ok {
+			return nil, errors.New("invalid nbf claim")
+		}
 		if time.Now().Unix() < int64(nbf) {
 			return nil, errors.New("token not yet valid")
 		}
@@ -279,9 +309,14 @@ func generateHS256Token(claims JWTClaims, secret []byte, opts HS256Config) (stri
 	return headerB64 + "." + payloadB64 + "." + signature, nil
 }
 
-// signHS256 creates an HMAC-SHA256 signature
+// signHS256 creates a base64-encoded HMAC-SHA256 signature.
 func signHS256(data string, secret []byte) string {
+	return base64.RawURLEncoding.EncodeToString(signHS256Bytes(data, secret))
+}
+
+// signHS256Bytes creates the raw HMAC-SHA256 signature.
+func signHS256Bytes(data string, secret []byte) []byte {
 	h := hmac.New(sha256.New, secret)
 	h.Write([]byte(data))
-	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
+	return h.Sum(nil)
 }

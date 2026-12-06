@@ -1,9 +1,13 @@
 package timeout
 
 import (
+	"bufio"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -364,6 +368,93 @@ func TestTimeout_IncludedPaths(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTimeout_OptionalInterfaces(t *testing.T) {
+	var hasHijacker, hasPusher, hasReaderFrom, hasUnwrap bool
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, hasHijacker = w.(http.Hijacker)
+		_, hasPusher = w.(http.Pusher)
+		_, hasReaderFrom = w.(io.ReaderFrom)
+		_, hasUnwrap = w.(interface{ Unwrap() http.ResponseWriter })
+		_, _ = io.WriteString(w, "ok")
+	})
+
+	req := zhtest.NewRequest(http.MethodGet, "/").Build()
+	w := zhtest.Serve(New()(handler), req)
+
+	zhtest.AssertWith(t, w).Status(http.StatusOK).Body("ok")
+	zhtest.AssertTrue(t, hasHijacker)
+	zhtest.AssertTrue(t, hasPusher)
+	zhtest.AssertTrue(t, hasReaderFrom)
+	zhtest.AssertTrue(t, hasUnwrap)
+}
+
+func TestTimeout_ReadFrom(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rf := w.(io.ReaderFrom)
+		n, err := rf.ReadFrom(io.LimitReader(strings.NewReader("streamed"), 8))
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertEqual(t, int64(8), n)
+	})
+
+	req := zhtest.NewRequest(http.MethodGet, "/").Build()
+	w := zhtest.Serve(New()(handler), req)
+
+	zhtest.AssertWith(t, w).Status(http.StatusOK).Body("streamed")
+}
+
+func TestTimeout_Unwrap(t *testing.T) {
+	rec := httptest.NewRecorder()
+	tw := &timeoutWriter{w: rec, h: make(http.Header)}
+
+	zhtest.AssertTrue(t, tw.Unwrap() == rec)
+}
+
+func TestTimeout_PushUnsupported(t *testing.T) {
+	tw := &timeoutWriter{w: httptest.NewRecorder(), h: make(http.Header)}
+	zhtest.AssertError(t, tw.Push("/style.css", nil))
+}
+
+func TestTimeout_HijackUnsupported(t *testing.T) {
+	tw := &timeoutWriter{w: httptest.NewRecorder(), h: make(http.Header)}
+	_, _, err := tw.Hijack()
+	zhtest.AssertError(t, err)
+}
+
+type hijackRecorder struct {
+	*httptest.ResponseRecorder
+	conn net.Conn
+	rw   *bufio.ReadWriter
+}
+
+func (h *hijackRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return h.conn, h.rw, nil
+}
+
+func TestTimeout_Hijack(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hj := w.(http.Hijacker)
+		_, _, err := hj.Hijack()
+		zhtest.AssertNoError(t, err)
+	})
+
+	serverConn, clientConn := net.Pipe()
+	defer func() { _ = serverConn.Close() }()
+	defer func() { _ = clientConn.Close() }()
+
+	base := &hijackRecorder{
+		ResponseRecorder: httptest.NewRecorder(),
+		conn:             serverConn,
+		rw:               bufio.NewReadWriter(bufio.NewReader(serverConn), bufio.NewWriter(serverConn)),
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	New()(handler).ServeHTTP(base, req)
+
+	// No status line or body should be written for a bare hijack.
+	zhtest.AssertEqual(t, 0, base.Body.Len())
 }
 
 func TestTimeout_BothExcludedAndIncludedPathsPanics(t *testing.T) {

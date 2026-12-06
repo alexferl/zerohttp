@@ -35,6 +35,8 @@ type circuit struct {
 type circuitBreakerMiddleware struct {
 	circuits map[string]*circuit
 	config   Config
+	maxKeys  int
+	order    []string
 	mu       sync.RWMutex
 }
 
@@ -45,9 +47,12 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		zconfig.Merge(&c, cfg[0])
 	}
 
+	maxKeys := max(zconfig.OrDefault(c.MaxKeys, DefaultMaxKeys), 0)
+
 	cbm := &circuitBreakerMiddleware{
 		circuits: make(map[string]*circuit),
 		config:   c,
+		maxKeys:  maxKeys,
 	}
 
 	return func(next http.Handler) http.Handler {
@@ -68,8 +73,18 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			wrapped := rwutil.NewResponseWriter(w)
 
-			next.ServeHTTP(wrapped, r)
+			// Record a failure if the handler panics. The deferred call runs
+			// before the panic reaches the recover middleware, so half-open
+			// probes are released instead of blocking future probes forever.
+			completed := false
+			defer func() {
+				if !completed {
+					circ.recordResult(r, http.StatusInternalServerError, reg, key)
+				}
+			}()
 
+			next.ServeHTTP(wrapped, r)
+			completed = true
 			circ.recordResult(r, wrapped.StatusCode(), reg, key)
 		})
 	}
@@ -86,16 +101,32 @@ func (cbm *circuitBreakerMiddleware) getCircuit(key string) *circuit {
 		// Double-check after acquiring write lock
 		c, exists = cbm.circuits[key]
 		if !exists {
+			if cbm.maxKeys > 0 && len(cbm.circuits) >= cbm.maxKeys {
+				cbm.evictOldestLocked()
+			}
 			c = &circuit{
 				state:  StateClosed,
 				config: cbm.config,
 			}
 			cbm.circuits[key] = c
+			cbm.order = append(cbm.order, key)
 		}
 		cbm.mu.Unlock()
 	}
 
 	return c
+}
+
+// evictOldestLocked removes the oldest circuit. The caller must hold cbm.mu.
+func (cbm *circuitBreakerMiddleware) evictOldestLocked() {
+	for len(cbm.order) > 0 {
+		key := cbm.order[0]
+		cbm.order = cbm.order[1:]
+		if _, ok := cbm.circuits[key]; ok {
+			delete(cbm.circuits, key)
+			return
+		}
+	}
 }
 
 // getState returns the current state of the circuit
@@ -116,11 +147,12 @@ func (c *circuit) isOpen() bool {
 	case StateClosed:
 		return false
 	case StateOpen:
-		// Check if we should transition to half-open
+		// Check if we should transition to half-open. The transition request
+		// itself is a probe, so count it as in flight.
 		if time.Since(c.lastFailureTime) >= c.config.RecoveryTimeout {
 			c.state = StateHalfOpen
 			c.successCount = 0
-			c.halfOpenInFlight = 0
+			c.halfOpenInFlight = 1
 			return false
 		}
 		return true
@@ -162,8 +194,10 @@ func (c *circuit) recordResult(r *http.Request, statusCode int, reg metrics.Regi
 		// In open state, requests are blocked
 
 	case StateHalfOpen:
-		// Decrement in-flight counter when request completes
-		c.halfOpenInFlight--
+		// Decrement in-flight counter when request completes.
+		if c.halfOpenInFlight > 0 {
+			c.halfOpenInFlight--
+		}
 
 		if isFailure {
 			c.state = StateOpen

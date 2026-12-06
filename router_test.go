@@ -36,6 +36,15 @@ func testMiddleware(name string, calls *[]string) func(http.Handler) http.Handle
 	}
 }
 
+func headerMiddleware(name, value string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set(name, value)
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 func testHandler(message string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, err := w.Write([]byte(message)); err != nil {
@@ -435,6 +444,59 @@ func TestRouter_Middleware(t *testing.T) {
 		router.ServeHTTP(w, req)
 
 		zhtest.AssertEqual(t, order, []int{1, 2, 0, -2, -1})
+	})
+}
+
+func TestRouter_GroupMiddlewareOnAutoResponses(t *testing.T) {
+	var calls []string
+	rootMw := testMiddleware("root", &calls)
+	groupMw := testMiddleware("group", &calls)
+	routeMw := headerMiddleware("X-Route", "yes")
+
+	router := NewRouter(rootMw)
+	router.Group(func(api Router) {
+		api.Use(groupMw)
+		api.GET("/items", testHandler("items"), routeMw)
+	})
+
+	t.Run("auto OPTIONS includes group middleware once", func(t *testing.T) {
+		calls = nil
+		req := httptest.NewRequest(http.MethodOptions, "/items", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		zhtest.AssertWith(t, w).Status(http.StatusNoContent)
+		zhtest.AssertNotEmpty(t, w.Header().Get(httpx.HeaderAllow))
+		zhtest.AssertEqual(t, []string{"root", "group"}, calls)
+	})
+
+	t.Run("405 includes group middleware once", func(t *testing.T) {
+		calls = nil
+		req := httptest.NewRequest(http.MethodDelete, "/items", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		zhtest.AssertWith(t, w).Status(http.StatusMethodNotAllowed)
+		zhtest.AssertEqual(t, "GET, HEAD, OPTIONS", w.Header().Get(httpx.HeaderAllow))
+		zhtest.AssertEqual(t, []string{"root", "group"}, calls)
+	})
+
+	t.Run("route middleware not applied to auto responses", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodOptions, "/items", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		zhtest.AssertEmpty(t, w.Header().Get("X-Route"))
+	})
+
+	t.Run("404 uses root middleware only", func(t *testing.T) {
+		calls = nil
+		req := httptest.NewRequest(http.MethodGet, "/missing", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		zhtest.AssertWith(t, w).Status(http.StatusNotFound)
+		zhtest.AssertEqual(t, []string{"root"}, calls)
 	})
 }
 

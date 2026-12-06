@@ -123,6 +123,20 @@ func TestMiddleware_ExcludedPaths(t *testing.T) {
 	zhtest.AssertEqual(t, DefaultHeader, rec.Header().Get(httpx.HeaderVary))
 }
 
+func TestMiddleware_NormalizesPathVersion(t *testing.T) {
+	v := newTestVersioning()
+	handler := v.Middleware()(versionMux())
+
+	for _, path := range []string{"/V1/users", "/1/users"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+		zhtest.AssertEqual(t, "v1:/v1/users:"+path, rec.Body.String())
+	}
+}
+
 func TestMiddleware_PathWins(t *testing.T) {
 	v := newTestVersioning()
 	handler := v.Middleware()(versionMux())

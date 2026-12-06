@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/alexferl/zerohttp/httpx"
+	"github.com/alexferl/zerohttp/internal/rwutil"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -154,6 +156,90 @@ func TestMiddleware_ExcludedPath(t *testing.T) {
 			zhtest.AssertNotEqual(t, "/health", m.Labels["path"])
 		}
 	}
+}
+
+func TestMiddleware_IncludedAndWildcardExcludedPaths(t *testing.T) {
+	reg := NewRegistry()
+	middleware := NewMiddleware(reg, Config{
+		IncludedPaths: []string{"/api/"},
+		PathLabelFunc: func(p string) string { return p },
+	})
+
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	for _, path := range []string{"/api/users", "/health", "/health/ready"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+	}
+
+	families := reg.Gather()
+	var requestCounter *MetricFamily
+	for _, f := range families {
+		if f.Name == "http_requests_total" {
+			f := f
+			requestCounter = &f
+			break
+		}
+	}
+	zhtest.AssertNotNil(t, requestCounter)
+	for _, m := range requestCounter.Metrics {
+		zhtest.AssertEqual(t, "/api/users", m.Labels["path"])
+	}
+
+	// ExcludedPaths must support wildcard/prefix patterns too.
+	reg = NewRegistry()
+	middleware = NewMiddleware(reg, Config{
+		ExcludedPaths: []string{"/health*", "/metrics/"},
+		PathLabelFunc: func(p string) string { return p },
+	})
+	handler = middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	for _, path := range []string{"/health", "/health/ready", "/metrics", "/metrics/prom", "/api/users"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	families = reg.Gather()
+	requestCounter = nil
+	for _, f := range families {
+		if f.Name == "http_requests_total" {
+			f := f
+			requestCounter = &f
+			break
+		}
+	}
+	zhtest.AssertNotNil(t, requestCounter)
+	for _, m := range requestCounter.Metrics {
+		zhtest.AssertEqual(t, "/api/users", m.Labels["path"])
+	}
+}
+
+func TestNewMiddleware_BothPathListsPanics(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		NewMiddleware(NewRegistry(), Config{
+			IncludedPaths: []string{"/api/"},
+			ExcludedPaths: []string{"/health"},
+		})
+	})
+}
+
+func TestMiddleware_PreservesOptionalInterfaces(t *testing.T) {
+	middleware := NewMiddleware(NewRegistry())
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, ok := w.(http.Hijacker)
+		zhtest.AssertTrue(t, ok)
+		_, ok = w.(http.Pusher)
+		zhtest.AssertTrue(t, ok)
+		_, ok = w.(io.ReaderFrom)
+		zhtest.AssertTrue(t, ok)
+		_, ok = w.(interface{ Unwrap() http.ResponseWriter })
+		zhtest.AssertTrue(t, ok)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
 }
 
 func TestMiddleware_DifferentStatusCodes(t *testing.T) {
@@ -435,7 +521,7 @@ func TestMiddleware_DefaultStatusCode(t *testing.T) {
 func TestResponseWriter_CaptureStatusAndSize(t *testing.T) {
 	base := httptest.NewRecorder()
 	rw := &responseWriter{
-		ResponseWriter: base,
+		ResponseWriter: rwutil.NewResponseWriter(base),
 		statusCode:     0,
 	}
 
@@ -458,7 +544,7 @@ func TestResponseWriter_CaptureStatusAndSize(t *testing.T) {
 func TestResponseWriter_WriteSetsDefaultStatus(t *testing.T) {
 	base := httptest.NewRecorder()
 	rw := &responseWriter{
-		ResponseWriter: base,
+		ResponseWriter: rwutil.NewResponseWriter(base),
 		statusCode:     0,
 	}
 
@@ -811,7 +897,7 @@ func TestMiddleware_responseWriter_Flush(t *testing.T) {
 
 			// Wrap with responseWriter
 			rw := &responseWriter{
-				ResponseWriter: base,
+				ResponseWriter: rwutil.NewResponseWriter(base),
 			}
 
 			// Call Flush

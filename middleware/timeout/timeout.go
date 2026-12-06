@@ -1,9 +1,13 @@
 package timeout
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"maps"
+	"net"
 	"net/http"
 	"sync"
 
@@ -68,19 +72,21 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				tw.mu.Lock()
 				defer tw.mu.Unlock()
 
-				dst := w.Header()
-				for k, v := range tw.h {
-					dst[k] = v
+				if tw.hijacked {
+					return
 				}
 
-				if !tw.wroteHeader {
-					tw.code = http.StatusOK
-				}
-				w.WriteHeader(tw.code)
+				maps.Copy(w.Header(), tw.h)
+
+				tw.writeHeaderToUnderlyingLocked()
 				_, _ = w.Write(tw.wbuf.Bytes()) // Best effort write
 			case <-ctx.Done():
 				tw.mu.Lock()
 				defer tw.mu.Unlock()
+
+				if tw.hijacked {
+					return
+				}
 
 				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 					metrics.SafeRegistry(metrics.GetRegistry(r.Context())).Counter("timeout_requests_total").Inc()
@@ -100,11 +106,22 @@ type timeoutWriter struct {
 	wbuf bytes.Buffer
 	req  *http.Request
 
-	mu          sync.Mutex
-	err         error
-	wroteHeader bool
-	code        int
+	mu              sync.Mutex
+	err             error
+	wroteHeader     bool
+	wroteUnderlying bool
+	hijacked        bool
+	code            int
 }
+
+var (
+	_ http.ResponseWriter                       = (*timeoutWriter)(nil)
+	_ http.Flusher                              = (*timeoutWriter)(nil)
+	_ http.Hijacker                             = (*timeoutWriter)(nil)
+	_ http.Pusher                               = (*timeoutWriter)(nil)
+	_ io.ReaderFrom                             = (*timeoutWriter)(nil)
+	_ interface{ Unwrap() http.ResponseWriter } = (*timeoutWriter)(nil)
+)
 
 func (tw *timeoutWriter) Header() http.Header {
 	return tw.h
@@ -144,20 +161,32 @@ func (tw *timeoutWriter) writeHeaderLocked(code int) {
 	tw.code = code
 }
 
+// writeHeaderToUnderlyingLocked commits the status line and headers to the
+// wrapped writer exactly once, so later flushes or the final write do not
+// emit a superfluous WriteHeader call.
+func (tw *timeoutWriter) writeHeaderToUnderlyingLocked() {
+	if tw.wroteUnderlying {
+		return
+	}
+	if !tw.wroteHeader {
+		tw.wroteHeader = true
+		tw.code = http.StatusOK
+	}
+	tw.w.WriteHeader(tw.code)
+	tw.wroteUnderlying = true
+}
+
 // Flush implements http.Flusher. Flushes buffered content to the underlying writer.
 func (tw *timeoutWriter) Flush() {
 	tw.mu.Lock()
 	defer tw.mu.Unlock()
 
-	if tw.err != nil {
+	if tw.err != nil || tw.hijacked {
 		return
 	}
 
-	if !tw.wroteHeader {
-		tw.writeHeaderLocked(http.StatusOK)
-	}
-
 	// Flush buffered content to underlying writer
+	tw.writeHeaderToUnderlyingLocked()
 	if tw.wbuf.Len() > 0 {
 		_, _ = tw.w.Write(tw.wbuf.Bytes())
 		tw.wbuf.Reset()
@@ -166,4 +195,56 @@ func (tw *timeoutWriter) Flush() {
 	if f, ok := tw.w.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+// Unwrap returns the underlying ResponseWriter for http.ResponseController.
+func (tw *timeoutWriter) Unwrap() http.ResponseWriter {
+	return tw.w
+}
+
+// Hijack flushes the buffered response and hands the connection to the
+// handler. Timeout enforcement stops after a successful hijack.
+func (tw *timeoutWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	tw.mu.Lock()
+	defer tw.mu.Unlock()
+
+	if tw.err != nil {
+		return nil, nil, tw.err
+	}
+	hj, ok := tw.w.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("timeout: underlying ResponseWriter does not support hijacking")
+	}
+
+	// Commit a response the handler already produced. A bare hijack, such as
+	// a WebSocket upgrade, must not get a status line written before the
+	// handler sends its own handshake.
+	if tw.wroteHeader || tw.wbuf.Len() > 0 {
+		tw.writeHeaderToUnderlyingLocked()
+		if tw.wbuf.Len() > 0 {
+			_, _ = tw.w.Write(tw.wbuf.Bytes())
+			tw.wbuf.Reset()
+		}
+	}
+
+	conn, rw, err := hj.Hijack()
+	if err != nil {
+		return nil, nil, err
+	}
+	tw.hijacked = true
+	tw.err = ErrTimeoutWrite
+	return conn, rw, nil
+}
+
+// Push implements http.Pusher.
+func (tw *timeoutWriter) Push(target string, opts *http.PushOptions) error {
+	if ps, ok := tw.w.(http.Pusher); ok {
+		return ps.Push(target, opts)
+	}
+	return errors.New("timeout: underlying ResponseWriter does not support push")
+}
+
+// ReadFrom implements io.ReaderFrom through the buffered writer.
+func (tw *timeoutWriter) ReadFrom(r io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{tw}, r)
 }

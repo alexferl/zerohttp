@@ -83,7 +83,6 @@ func main() {
 
 	// HS256 configuration using zero-dependency built-in implementation
 	hp := jwtauth.HS256Config{
-		Secret: refreshJWTSecret,
 		Issuer: "zerohttp-example",
 	}
 

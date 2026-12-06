@@ -107,12 +107,16 @@ type Config struct {
 	Logger log.Logger
 
 	// DisableDefaultMiddlewares disables all built-in default middlewares when true.
+	// Set DefaultMiddlewares to provide a replacement chain; a non-nil
+	// DefaultMiddlewares is still applied when this is true.
 	// Default: false (default middlewares are enabled)
 	DisableDefaultMiddlewares bool
 
-	// DefaultMiddlewares is a custom list of middlewares to use. If nil, uses the built-in default middleware list.
-	// The default chain wraps the router at the server level, so it also runs
-	// for 404 responses and pre-router errors.
+	// DefaultMiddlewares adds middleware to the server-level chain that wraps
+	// the router, so it also runs for 404 responses and pre-router errors.
+	// If nil, the built-in defaults are used. If non-nil, these middleware run
+	// after the built-in defaults, unless DisableDefaultMiddlewares is true,
+	// in which case only this list is used.
 	// Default: nil (means use built-in defaults)
 	DefaultMiddlewares []MiddlewareFunc
 
@@ -120,6 +124,9 @@ type Config struct {
 	// server-level default middleware chain, so responses it writes still get
 	// request IDs, security headers, request logging, metrics, and panic
 	// recovery. Unlike Router.Use, it is not tied to a registered route.
+	//
+	// It is included in RouteMiddleware introspection, so OpenAPI security
+	// inference can see authentication middleware installed here.
 	//
 	// Middleware is applied in order, so the first entry is the outermost.
 	// Default: nil

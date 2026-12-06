@@ -39,7 +39,17 @@ type Config struct {
 	// OpenMessage is the message to return when circuit is open.
 	// Default: "Service temporarily unavailable"
 	OpenMessage string
+
+	// MaxKeys limits the number of per-key circuits retained in memory.
+	// The least recently created circuit is evicted when the limit is reached.
+	// Set to 0 for unlimited (not recommended with user-controlled keys).
+	// Use a pointer to distinguish between "not set" and an explicit 0.
+	// Default: 1000
+	MaxKeys *int
 }
+
+// DefaultMaxKeys is the default maximum number of per-key circuits.
+const DefaultMaxKeys = 1000
 
 // DefaultConfig contains the default values for circuit breaker configuration.
 var DefaultConfig = Config{
@@ -55,4 +65,5 @@ var DefaultConfig = Config{
 	},
 	OpenStatusCode: http.StatusServiceUnavailable,
 	OpenMessage:    "Service temporarily unavailable",
+	MaxKeys:        new(DefaultMaxKeys),
 }

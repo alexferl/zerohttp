@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -8,11 +9,16 @@ import (
 	"time"
 
 	zconfig "github.com/alexferl/zerohttp/internal/config"
+	"github.com/alexferl/zerohttp/internal/mwutil"
+	"github.com/alexferl/zerohttp/internal/rwutil"
 )
 
 // responseWriter wraps http.ResponseWriter to capture status and size.
+// It embeds rwutil.ResponseWriter so optional interfaces (Hijacker, Pusher,
+// ReaderFrom, and Unwrap) remain available to handlers and libraries such as
+// WebSocket upgraders.
 type responseWriter struct {
-	http.ResponseWriter
+	*rwutil.ResponseWriter
 	statusCode int
 	size       int64
 }
@@ -33,12 +39,29 @@ func (w *responseWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
+// ReadFrom forwards to the underlying writer while tracking the response size.
+func (w *responseWriter) ReadFrom(r io.Reader) (int64, error) {
+	if w.statusCode == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	n, err := w.ResponseWriter.ReadFrom(r)
+	w.size += n
+	return n, err
+}
+
 // Flush implements http.Flusher to support streaming responses like SSE.
 func (w *responseWriter) Flush() {
-	if f, ok := w.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
+	w.ResponseWriter.Flush()
 }
+
+var (
+	_ http.ResponseWriter                       = (*responseWriter)(nil)
+	_ http.Flusher                              = (*responseWriter)(nil)
+	_ http.Hijacker                             = (*responseWriter)(nil)
+	_ http.Pusher                               = (*responseWriter)(nil)
+	_ io.ReaderFrom                             = (*responseWriter)(nil)
+	_ interface{ Unwrap() http.ResponseWriter } = (*responseWriter)(nil)
+)
 
 // labelSet holds pre-allocated label slices to avoid allocations per request.
 type labelSet struct {
@@ -58,7 +81,8 @@ type Middleware struct {
 
 	DurationBuckets []float64
 	SizeBuckets     []float64
-	ExcludedPaths   map[string]struct{}
+	includedPaths   []string
+	excludedPaths   []string
 	PathLabelFunc   func(string) string
 	RoutePattern    func(method, path string) (string, bool)
 	CustomLabels    func(r *http.Request) map[string]string
@@ -81,16 +105,14 @@ func NewMiddleware(reg Registry, cfg ...Config) func(http.Handler) http.Handler 
 		zconfig.Merge(&c, cfg[0])
 	}
 
-	excludePaths := make(map[string]struct{})
-	for _, p := range c.ExcludedPaths {
-		excludePaths[p] = struct{}{}
-	}
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Metrics")
 
 	mm := &Middleware{
 		reg:             reg,
 		DurationBuckets: c.DurationBuckets,
 		SizeBuckets:     c.SizeBuckets,
-		ExcludedPaths:   excludePaths,
+		includedPaths:   c.IncludedPaths,
+		excludedPaths:   c.ExcludedPaths,
 		PathLabelFunc:   c.PathLabelFunc,
 		RoutePattern:    c.RoutePattern,
 		CustomLabels:    c.CustomLabels,
@@ -108,14 +130,15 @@ func NewMiddleware(reg Registry, cfg ...Config) func(http.Handler) http.Handler 
 			// Add registry to context so other middleware can access it
 			r = r.WithContext(WithRegistry(r.Context(), reg))
 
-			if _, excluded := mm.ExcludedPaths[r.URL.Path]; excluded {
+			requestPath := mwutil.OriginalPath(r)
+			if !mwutil.ShouldProcessMiddleware(requestPath, mm.includedPaths, mm.excludedPaths) {
 				next.ServeHTTP(w, r)
 				return
 			}
 
-			path := mm.PathLabelFunc(r.URL.Path)
+			path := mm.PathLabelFunc(requestPath)
 			if mm.RoutePattern != nil {
-				if pattern, ok := mm.RoutePattern(r.Method, r.URL.Path); ok {
+				if pattern, ok := mm.RoutePattern(r.Method, requestPath); ok {
 					path = pattern
 				}
 			}
@@ -135,7 +158,7 @@ func NewMiddleware(reg Registry, cfg ...Config) func(http.Handler) http.Handler 
 
 			// Wrap writer to capture status and size
 			wrapped := &responseWriter{
-				ResponseWriter: w,
+				ResponseWriter: rwutil.NewResponseWriter(w),
 				statusCode:     0,
 			}
 

@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -133,6 +134,55 @@ func TestReverseProxy_Rewrite(t *testing.T) {
 	mw(nil).ServeHTTP(rec, req)
 
 	zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("path: /new/path")
+}
+
+func TestReverseProxy_RewriteCaptures(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("path: " + r.URL.Path))
+	}))
+	defer upstream.Close()
+
+	mw, _ := New(Config{
+		Target: upstream.URL,
+		Rewrites: []RewriteRule{
+			{Pattern: "/old/*/details", Replacement: "/new/$1/info"},
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/old/users/details", nil)
+	rec := httptest.NewRecorder()
+	mw(nil).ServeHTTP(rec, req)
+
+	zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("path: /new/users/info")
+}
+
+func TestReverseProxy_RewriteCapturesAcrossSegments(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("path: " + r.URL.Path))
+	}))
+	defer upstream.Close()
+
+	mw, _ := New(Config{
+		Target: upstream.URL,
+		Rewrites: []RewriteRule{
+			{Pattern: "/api/v1/*", Replacement: "/api/v2/$1"},
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/users/42/details", nil)
+	rec := httptest.NewRecorder()
+	mw(nil).ServeHTTP(rec, req)
+
+	zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("path: /api/v2/users/42/details")
+}
+
+func TestHealthCheckURLPreservesTargetPrefix(t *testing.T) {
+	target, err := url.Parse("http://example.com/api/v1?token=x")
+	zhtest.AssertNoError(t, err)
+
+	got, err := healthCheckURL(target, "/health?deep=true")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, "http://example.com/api/v1/health?deep=true", got)
 }
 
 func TestReverseProxy_SetHeaders(t *testing.T) {

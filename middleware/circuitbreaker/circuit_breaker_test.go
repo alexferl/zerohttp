@@ -3,11 +3,13 @@ package circuitbreaker
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/alexferl/zerohttp/httpx"
+	"github.com/alexferl/zerohttp/metrics"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -69,6 +71,59 @@ func TestCircuitBreaker_FailureThreshold(t *testing.T) {
 		Header(httpx.HeaderContentType, "application/problem+json")
 
 	zhtest.AssertEqual(t, 3, handler.getCallCount())
+}
+
+func TestCircuitBreaker_HalfOpenTransitionCountsProbe(t *testing.T) {
+	c := &circuit{
+		state:           StateOpen,
+		lastFailureTime: time.Now().Add(-time.Minute),
+		config: Config{
+			RecoveryTimeout:     time.Second,
+			MaxHalfOpenRequests: 1,
+			SuccessThreshold:    3,
+			FailureThreshold:    5,
+			IsFailure:           func(*http.Request, int) bool { return false },
+		},
+	}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	reg := metrics.SafeRegistry(nil)
+
+	if c.isOpen() {
+		t.Fatal("expected transition to half-open")
+	}
+	zhtest.AssertEqual(t, 1, c.halfOpenInFlight)
+
+	c.recordResult(req, http.StatusOK, reg, "key")
+	zhtest.AssertEqual(t, 0, c.halfOpenInFlight)
+
+	// The next probe should be admitted, and only that one.
+	zhtest.AssertFalse(t, c.isOpen())
+	zhtest.AssertEqual(t, 1, c.halfOpenInFlight)
+	zhtest.AssertTrue(t, c.isOpen())
+
+	c.recordResult(req, http.StatusOK, reg, "key")
+	zhtest.AssertEqual(t, 0, c.halfOpenInFlight)
+}
+
+func TestCircuitBreaker_MaxKeysEviction(t *testing.T) {
+	cbm := &circuitBreakerMiddleware{
+		circuits: make(map[string]*circuit),
+		config:   DefaultConfig,
+		maxKeys:  2,
+	}
+
+	cbm.getCircuit("a")
+	cbm.getCircuit("b")
+	zhtest.AssertEqual(t, 2, len(cbm.circuits))
+
+	cbm.getCircuit("c")
+	zhtest.AssertEqual(t, 2, len(cbm.circuits))
+	_, ok := cbm.circuits["a"]
+	zhtest.AssertFalse(t, ok)
+	_, ok = cbm.circuits["b"]
+	zhtest.AssertTrue(t, ok)
+	_, ok = cbm.circuits["c"]
+	zhtest.AssertTrue(t, ok)
 }
 
 func TestCircuitBreaker_RecoveryTimeout(t *testing.T) {

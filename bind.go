@@ -2,6 +2,7 @@ package zerohttp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -79,6 +80,16 @@ func (b *defaultBinder) JSON(r io.Reader, dst any) error {
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(dst)
 	if err == nil {
+		// A JSON body must contain exactly one value. Reject trailing data so
+		// request smuggling and ambiguous payloads cannot be hidden after the
+		// first object.
+		var extra any
+		if err := decoder.Decode(&extra); err != io.EOF {
+			if err == nil {
+				return errors.New("unexpected data after JSON value")
+			}
+			return fmt.Errorf("unexpected data after JSON value: %w", err)
+		}
 		return nil
 	}
 
