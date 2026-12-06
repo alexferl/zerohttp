@@ -49,6 +49,11 @@ type Config struct {
 	// Default: 10
 	MinSamples int
 
+	// MaxSamples is the maximum number of latency samples retained per
+	// limiter. It bounds memory use.
+	// Default: 1024
+	MaxSamples int
+
 	// IncreaseStep is added to the limit when the estimated queue is at or
 	// below IncreaseThreshold.
 	// Default: 1
@@ -64,6 +69,51 @@ type Config struct {
 	// whether the service has recovered. Set to 0 to disable probes.
 	// Default: 0
 	MaxProbes int
+
+	// ProbeProbability is the probability that a request that would otherwise
+	// be shed is admitted as a probe when MaxProbes is greater than zero.
+	// Default: 0.1
+	ProbeProbability float64
+
+	// FailureThreshold is the fraction of failed requests (5xx) in a window
+	// that triggers a decrease when the limiter was recently saturated.
+	// Default: 0.5
+	FailureThreshold float64
+
+	// Warmup is how long after startup the limit grows aggressively and is
+	// never reduced. Set to 0 to disable warm-up.
+	// Default: 0
+	Warmup time.Duration
+
+	// WarmupFactor multiplies the limit during warm-up.
+	// Default: 2
+	WarmupFactor float64
+
+	// Jitter randomizes increases by this fraction to avoid synchronized
+	// adjustments across instances. It must be between 0 and 1.
+	// Default: 0
+	Jitter float64
+
+	// KeyExtractor returns the limiter key for a request. Each key gets an
+	// independent limit. When nil, a single global limiter is used.
+	// Default: nil
+	KeyExtractor func(*http.Request) string
+
+	// MaxKeys bounds the number of per-key limiters retained in memory.
+	// The least recently used limiter is evicted when the limit is exceeded.
+	// Default: 1000
+	MaxKeys int
+
+	// PriorityFunc reports whether a request is high priority. High-priority
+	// requests may use the full limit while low-priority requests are capped
+	// at limit - ReservedSlots.
+	// Default: nil (all requests are high priority)
+	PriorityFunc func(*http.Request) bool
+
+	// ReservedSlots is the number of concurrency slots reserved for
+	// high-priority requests.
+	// Default: 0
+	ReservedSlots int
 
 	// StatusCode is returned when a request is shed.
 	// Default: 503 (Service Unavailable)
@@ -103,9 +153,13 @@ var DefaultConfig = Config{
 	IncreaseThreshold: 1,
 	DecreaseThreshold: 2,
 	MinSamples:        10,
+	MaxSamples:        1024,
 	IncreaseStep:      1,
 	DecreaseFactor:    0.9,
-	MaxProbes:         0,
+	ProbeProbability:  0.1,
+	FailureThreshold:  0.5,
+	WarmupFactor:      2,
+	MaxKeys:           1000,
 	StatusCode:        http.StatusServiceUnavailable,
 	Message:           "Service overloaded",
 	RetryAfter:        time.Second,
@@ -152,6 +206,12 @@ func normalizeConfig(c Config) Config {
 	if c.MinSamples < 1 {
 		c.MinSamples = DefaultConfig.MinSamples
 	}
+	if c.MaxSamples <= 0 {
+		c.MaxSamples = DefaultConfig.MaxSamples
+	}
+	if c.MaxSamples < c.MinSamples {
+		c.MaxSamples = c.MinSamples
+	}
 	if c.IncreaseStep <= 0 {
 		c.IncreaseStep = DefaultConfig.IncreaseStep
 	}
@@ -160,6 +220,30 @@ func normalizeConfig(c Config) Config {
 	}
 	if c.MaxProbes < 0 {
 		c.MaxProbes = 0
+	}
+	if c.ProbeProbability <= 0 || c.ProbeProbability > 1 {
+		c.ProbeProbability = DefaultConfig.ProbeProbability
+	}
+	if c.FailureThreshold <= 0 || c.FailureThreshold > 1 {
+		c.FailureThreshold = DefaultConfig.FailureThreshold
+	}
+	if c.Warmup < 0 {
+		c.Warmup = 0
+	}
+	if c.WarmupFactor <= 1 {
+		c.WarmupFactor = DefaultConfig.WarmupFactor
+	}
+	if c.Jitter < 0 || c.Jitter >= 1 {
+		c.Jitter = 0
+	}
+	if c.MaxKeys <= 0 {
+		c.MaxKeys = DefaultConfig.MaxKeys
+	}
+	if c.ReservedSlots < 0 {
+		c.ReservedSlots = 0
+	}
+	if c.ReservedSlots >= c.MaxLimit {
+		c.ReservedSlots = c.MaxLimit - 1
 	}
 	if c.StatusCode < 400 || c.StatusCode > 599 {
 		c.StatusCode = DefaultConfig.StatusCode
