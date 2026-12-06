@@ -67,6 +67,7 @@ Demonstrations of built-in and custom middleware.
 - [**`jwtauth_golang_jwt/`**](middleware/jwtauth_golang_jwt/) - golang-jwt integration (has go.mod)
 - [**`jwtauth_lestrrat_jwx/`**](middleware/jwtauth_lestrrat_jwx/) - lestrrat-go/jwx integration (has go.mod)
 - [**`jwtauth_refresh/`**](middleware/jwtauth_refresh/) - JWT refresh token flow
+- [**`loadshed/`**](middleware/loadshed/) - Adaptive load shedding with an AIMD concurrency limit
 - [**`mediatype/`**](middleware/mediatype/) - Media type negotiation for content versioning
 - [**`mtls/`**](middleware/mtls/) - Mutual TLS with client certificate verification and CRL checks
 - [**`nocache/`**](middleware/nocache/) - Cache control headers

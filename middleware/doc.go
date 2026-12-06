@@ -44,6 +44,7 @@
 // Traffic Management:
 //   - [github.com/alexferl/zerohttp/middleware/ratelimit] - Token bucket or sliding window rate limiting
 //   - [github.com/alexferl/zerohttp/middleware/circuitbreaker] - Circuit breaker pattern for fault tolerance
+//   - [github.com/alexferl/zerohttp/middleware/loadshed] - Adaptive load shedding with an AIMD concurrency limit
 //   - [github.com/alexferl/zerohttp/middleware/timeout] - Request timeout handling
 //   - [github.com/alexferl/zerohttp/middleware/reverseproxy] - Reverse proxy with load balancing
 //
