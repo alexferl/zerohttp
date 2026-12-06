@@ -54,6 +54,10 @@ func (s *Server) ListenAndServeHTTP3(certFile, keyFile string) error {
 		log.F("cert_file", certFile),
 		log.F("key_file", keyFile))
 
+	// Apply the TLS options to the HTTP/3 server so QUIC traffic enforces the
+	// same settings as the HTTPS server.
+	s.applyHTTP3TLSConfig(nil)
+
 	return s.http3Server.ListenAndServeTLS(certFile, keyFile)
 }
 

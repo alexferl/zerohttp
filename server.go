@@ -498,8 +498,10 @@ func (s *Server) Start() error {
 			s.logger.Info("Starting HTTP/3 server...",
 				log.F("cert_file", s.certFile),
 				log.F("key_file", s.keyFile))
-			// Pass empty strings - certs are already loaded in TLSConfig.Certificates
-			if err := s.http3Server.ListenAndServeTLS("", ""); err != nil {
+			// Pass the certificate files: quic-go's ListenAndServeTLS loads them
+			// itself and ignores the TLS config's Certificates. Adapters fall
+			// back to the TLS config when no files are configured.
+			if err := s.http3Server.ListenAndServeTLS(s.certFile, s.keyFile); err != nil {
 				s.logger.Error("HTTP/3 server error", log.E(err))
 			}
 		}()
@@ -511,8 +513,7 @@ func (s *Server) Start() error {
 			s.logger.Info("Starting WebTransport server...",
 				log.F("cert_file", s.certFile),
 				log.F("key_file", s.keyFile))
-			// Pass empty strings - certs are already loaded in TLSConfig.Certificates
-			if err := s.webTransportServer.ListenAndServeTLS("", ""); err != nil {
+			if err := s.webTransportServer.ListenAndServeTLS(s.certFile, s.keyFile); err != nil {
 				s.logger.Error("WebTransport server error", log.E(err))
 			}
 		}()
@@ -980,17 +981,18 @@ type quicTLSServer interface {
 // The ALPN protocols are left alone: QUIC servers advertise "h3", which the
 // HTTPS server's NextProtos must not override.
 //
-// A config is only created when manager is non-nil. StartAutoTLS starts the
-// QUIC servers through their ServerWithAutocert method, which uses an existing
-// TLSConfig as-is; the created config therefore carries the manager's
+// A config is created when the server has none, so the TLS options apply in
+// cert-file mode too: the adapter is then responsible for loading the
+// certificate into that config (or for using the certificate files it is
+// given). In AutoTLS mode the created config carries the manager's
 // GetCertificate hook, otherwise the servers would have no certificate source.
-// Without a manager (cert-file mode) the QUIC server's own TLS setup is left
-// in charge.
 //
 // In AutoTLS mode the GetCertificate hook is also installed on an existing
 // config: adapters such as http3.NewWithAutocert create the config with the
 // raw manager's hook before zerohttp sees it, which would bypass the
 // ECDSA-only normalization and let HTTP/3 clients trigger RSA issuance.
+// Without a manager the hook is left alone; setting it to a nil manager's
+// method would panic.
 func applyQUICTLSConfig(cfg TLSConfig, srv quicTLSServer, manager autocert.Manager) {
 	// The HTTPS ALPN protocols must not leak into the QUIC server, which
 	// negotiates "h3" itself.
@@ -999,9 +1001,6 @@ func applyQUICTLSConfig(cfg TLSConfig, srv quicTLSServer, manager autocert.Manag
 
 	tc := srv.GetTLSConfig()
 	if tc == nil {
-		if manager == nil {
-			return
-		}
 		// Build the config completely before publishing it, so a server that
 		// starts using the returned pointer never sees a half-configured
 		// tls.Config.
@@ -1010,11 +1009,15 @@ func applyQUICTLSConfig(cfg TLSConfig, srv quicTLSServer, manager autocert.Manag
 			NextProtos: []string{"h3"},
 		}
 		applyTLSOptions(&quicCfg, tc)
-		tc.GetCertificate = manager.GetCertificate
+		if manager != nil {
+			tc.GetCertificate = manager.GetCertificate
+		}
 		srv.SetTLSConfig(tc)
 		return
 	}
-	tc.GetCertificate = manager.GetCertificate
+	if manager != nil {
+		tc.GetCertificate = manager.GetCertificate
+	}
 	applyTLSOptions(&quicCfg, tc)
 }
 
