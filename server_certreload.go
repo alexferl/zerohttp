@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
+	zconfig "github.com/alexferl/zerohttp/internal/config"
 	zlog "github.com/alexferl/zerohttp/log"
 )
 
@@ -110,7 +110,7 @@ func (s *Server) loadTLSCertificate(certFile, keyFile string) error {
 		}
 	}
 
-	if config.BoolOrDefault(s.tlsOptions.ReloadCertificates, false) &&
+	if zconfig.OrDefault(s.tlsOptions.ReloadCertificates, false) &&
 		s.tlsServer.TLSConfig.GetCertificate == nil {
 		reloader, err := newCertReloader(certFile, keyFile, s.logger)
 		if err != nil {

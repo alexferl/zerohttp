@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/internal/mwutil"
@@ -89,7 +88,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "ServerTiming")
 
-	includeTotal := config.BoolOrDefault(c.IncludeTotal, true)
+	includeTotal := zconfig.OrDefault(c.IncludeTotal, true)
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

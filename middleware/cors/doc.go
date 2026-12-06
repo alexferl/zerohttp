@@ -16,7 +16,7 @@
 //	    AllowedMethods: []string{http.MethodGet, http.MethodPost, http.MethodPut},
 //	    AllowedHeaders: []string{"Authorization", "Content-Type"},
 //	    AllowCredentials: true,
-//	    MaxAge: 3600,
+//	    MaxAge: new(3600),
 //	}))
 //
 //	// Dynamic origin validation

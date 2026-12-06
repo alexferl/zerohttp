@@ -104,7 +104,7 @@ curl -X POST http://localhost:8080/submit \
     <pre>app.Use(csrf.New(csrf.Config{
     TokenLookup:    "form:csrf_token",
     CookieName:     "csrf_token",
-    CookieMaxAge:   86400,
+    CookieMaxAge:   new(86400),
     CookieSecure:   new(true),
     CookieSameSite: http.SameSiteStrictMode,
     ExcludedPaths:    []string{"/api/webhook"},

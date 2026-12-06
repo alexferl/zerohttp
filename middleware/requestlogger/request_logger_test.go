@@ -2,6 +2,7 @@ package requestlogger
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,12 @@ import (
 	"github.com/alexferl/zerohttp/log"
 	"github.com/alexferl/zerohttp/zhtest"
 )
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) {
+	return 0, errors.New("read failed")
+}
 
 type logEntry struct {
 	message string
@@ -274,7 +281,7 @@ func TestDefaultRequestLoggerConfig(t *testing.T) {
 		FieldDurationHuman, FieldRemoteAddr, FieldClientIP, FieldRequestID,
 	}
 	zhtest.AssertEqual(t, expectedFields, cfg.Fields)
-	zhtest.AssertEqual(t, 1024, cfg.MaxBodySize)
+	zhtest.AssertEqual(t, 1024, *cfg.MaxBodySize)
 	zhtest.AssertNotEmpty(t, cfg.SensitiveFields)
 }
 
@@ -404,7 +411,7 @@ func TestRequestLogger_MaxBodySize(t *testing.T) {
 		middleware := New(logger, Config{
 			Fields:         []LogField{FieldRequestBody},
 			LogRequestBody: true,
-			MaxBodySize:    10,
+			MaxBodySize:    new(10),
 		})(handler)
 
 		req := zhtest.NewRequest(http.MethodPost, "/test").
@@ -427,7 +434,7 @@ func TestRequestLogger_MaxBodySize(t *testing.T) {
 		middleware := New(logger, Config{
 			Fields:          []LogField{FieldResponseBody},
 			LogResponseBody: true,
-			MaxBodySize:     10,
+			MaxBodySize:     new(10),
 		})(handler)
 
 		req := zhtest.NewRequest(http.MethodGet, "/test").Build()
@@ -448,7 +455,7 @@ func TestRequestLogger_MaxBodySize(t *testing.T) {
 		middleware := New(logger, Config{
 			Fields:          []LogField{FieldResponseBody},
 			LogResponseBody: true,
-			MaxBodySize:     -1, // Unlimited
+			MaxBodySize:     new(-1), // Unlimited
 		})(handler)
 
 		req := zhtest.NewRequest(http.MethodGet, "/test").Build()
@@ -467,7 +474,7 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 		middleware := New(logger, Config{
 			Fields:         []LogField{FieldRequestBody},
 			LogRequestBody: true,
-			MaxBodySize:    1024,
+			MaxBodySize:    new(1024),
 		})(handler)
 
 		req := zhtest.NewRequest(http.MethodPost, "/login").
@@ -608,6 +615,52 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 		// With empty sensitive fields list, password should NOT be masked
 		zhtest.AssertContains(t, body, "secret")
 	})
+}
+
+func TestMaskSensitiveData_NestedArray(t *testing.T) {
+	in := `{"users":[{"password":"secret","name":"a"},[{"token":"t"}]]}`
+	out := maskSensitiveData(in, []string{"password", "token"})
+
+	zhtest.AssertNotContains(t, out, "secret")
+	zhtest.AssertNotContains(t, out, `"t"`)
+	zhtest.AssertContains(t, out, "[REDACTED]")
+	zhtest.AssertContains(t, out, `"name":"a"`)
+}
+
+func TestMaskObject_Nil(t *testing.T) {
+	zhtest.AssertNil(t, maskObject(nil, []string{"password"}))
+	zhtest.AssertNil(t, maskArray(nil, []string{"password"}))
+}
+
+func TestCaptureRequestBody_EdgeCases(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	zhtest.AssertEqual(t, "", captureRequestBody(req, 10))
+
+	req.Body = nil
+	zhtest.AssertEqual(t, "", captureRequestBody(req, 10))
+
+	req = httptest.NewRequest(http.MethodPost, "/", strings.NewReader("hello"))
+	zhtest.AssertEqual(t, "", captureRequestBody(req, 0))
+	zhtest.AssertEqual(t, "hello", captureRequestBody(req, 10))
+
+	req = httptest.NewRequest(http.MethodPost, "/", strings.NewReader("hello world"))
+	zhtest.AssertEqual(t, "hello...", captureRequestBody(req, 5))
+
+	req = httptest.NewRequest(http.MethodPost, "/", nil)
+	req.Body = io.NopCloser(failingReader{})
+	zhtest.AssertEqual(t, "", captureRequestBody(req, 10))
+}
+
+func TestBodyCapturingResponseWriter_Truncation(t *testing.T) {
+	rec := httptest.NewRecorder()
+	rw := newBodyCapturingResponseWriter(rec, 5)
+
+	_, _ = rw.Write([]byte("hello world"))
+	_, _ = rw.Write([]byte("more"))
+	zhtest.AssertEqual(t, "hello...", rw.bodyString())
+
+	empty := &bodyCapturingResponseWriter{ResponseWriter: rwutil.NewResponseWriter(rec)}
+	zhtest.AssertEqual(t, "", empty.bodyString())
 }
 
 func TestRequestLogger_BothBodies(t *testing.T) {

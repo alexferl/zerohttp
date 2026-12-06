@@ -77,8 +77,9 @@ type Config struct {
 
 	// MaxEntries is the maximum number of entries to keep in the in-memory cache.
 	// Set to 0 for unlimited (not recommended for production).
+	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 10000
-	MaxEntries int
+	MaxEntries *int
 
 	// ETag enables automatic ETag generation (SHA256 hash of body).
 	// Use a pointer to distinguish between "not set" and "explicitly false".
@@ -123,6 +124,10 @@ type Config struct {
 	CacheStatusHeader *string
 }
 
+// DefaultMaxEntries is the default maximum number of entries in the in-memory
+// cache.
+const DefaultMaxEntries = 10000
+
 // DefaultConfig is the default configuration for the cache middleware.
 var DefaultConfig = Config{
 	CacheControl:  "private, max-age=60",
@@ -130,7 +135,7 @@ var DefaultConfig = Config{
 	StaleTTL:      0,
 	Singleflight:  new(true),
 	MaxBodySize:   10 * 1024 * 1024,
-	MaxEntries:    10000,
+	MaxEntries:    new(DefaultMaxEntries),
 	ETag:          new(true),
 	LastModified:  new(true),
 	Vary:          []string{httpx.HeaderAccept, httpx.HeaderAcceptEncoding, httpx.HeaderAcceptLanguage},

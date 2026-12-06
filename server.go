@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/extensions/autocert"
 	"github.com/alexferl/zerohttp/extensions/http3"
 	"github.com/alexferl/zerohttp/extensions/websocket"
@@ -287,7 +286,7 @@ func New(cfg ...Config) *Server {
 		keyFile:         c.TLS.KeyFile,
 		redirectHTTP:    c.TLS.RedirectHTTP,
 		autocertManager: c.Extensions.AutocertManager,
-		autocertRSALegacyFallback: config.BoolOrDefault(
+		autocertRSALegacyFallback: zconfig.OrDefault(
 			c.Extensions.AutocertRSALegacyFallback, false),
 		tlsOptions:         c.TLS,
 		http3Server:        c.Extensions.HTTP3Server,
@@ -298,7 +297,7 @@ func New(cfg ...Config) *Server {
 		sseProvider:        c.Extensions.SSEProvider,
 		metricsRegistry:    registry,
 		metricsServer:      metricsServer,
-		metricsServerAddr:  config.StringOrDefault(c.Metrics.ServerAddr, ""),
+		metricsServerAddr:  zconfig.OrDefault(c.Metrics.ServerAddr, ""),
 		validator:          c.Validator,
 		logger:             logger,
 		preStartupHooks:    c.Lifecycle.PreStartupHooks,
@@ -1017,7 +1016,7 @@ func createMetricsServer(c Config, registry metrics.Registry, logger log.Logger)
 	if registry == nil {
 		return nil
 	}
-	serverAddr := config.StringOrDefault(c.Metrics.ServerAddr, "localhost:9090")
+	serverAddr := zconfig.OrDefault(c.Metrics.ServerAddr, "localhost:9090")
 	if serverAddr == "" {
 		return nil // Metrics on main server, not a separate server
 	}
@@ -1085,7 +1084,7 @@ func setupServerHandlers(s *Server, router Router) {
 
 	if s.tlsServer != nil {
 		var handler http.Handler = router
-		if config.BoolOrDefault(s.altSvc.Enabled, true) {
+		if zconfig.OrDefault(s.altSvc.Enabled, true) {
 			handler = s.withAltSvc(router)
 		}
 		s.tlsServer.Handler = handler

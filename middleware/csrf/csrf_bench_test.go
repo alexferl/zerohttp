@@ -264,7 +264,7 @@ func BenchmarkCSRF_ParseTokenLookup(b *testing.B) {
 func BenchmarkCSRF_SetCookie(b *testing.B) {
 	cfg := Config{
 		CookieName:     "csrf_token",
-		CookieMaxAge:   86400,
+		CookieMaxAge:   new(86400),
 		CookiePath:     "/",
 		CookieDomain:   "",
 		CookieSecure:   boolPtr(true),

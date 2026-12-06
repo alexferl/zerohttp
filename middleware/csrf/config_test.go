@@ -11,7 +11,7 @@ func TestCSRFConfig_DefaultValues(t *testing.T) {
 	cfg := DefaultConfig
 
 	zhtest.AssertEqual(t, "csrf_token", cfg.CookieName)
-	zhtest.AssertEqual(t, 86400, cfg.CookieMaxAge)
+	zhtest.AssertEqual(t, 86400, *cfg.CookieMaxAge)
 	zhtest.AssertEqual(t, "/", cfg.CookiePath)
 	zhtest.AssertEmpty(t, cfg.CookieDomain)
 	zhtest.AssertNotNil(t, cfg.CookieSecure)
@@ -36,9 +36,9 @@ func TestCSRFConfig_CustomValues(t *testing.T) {
 
 	t.Run("custom cookie max age", func(t *testing.T) {
 		cfg := Config{
-			CookieMaxAge: 3600,
+			CookieMaxAge: new(3600),
 		}
-		zhtest.AssertEqual(t, 3600, cfg.CookieMaxAge)
+		zhtest.AssertEqual(t, 3600, *cfg.CookieMaxAge)
 	})
 
 	t.Run("custom cookie path", func(t *testing.T) {

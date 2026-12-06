@@ -144,10 +144,12 @@ func TestInMemoryStore_MultipleKeys(t *testing.T) {
 	zhtest.AssertFalse(t, allowed)
 }
 
-// TestInMemoryStore_DefaultMaxKeys tests default max keys (0 = 10000)
-func TestInMemoryStore_DefaultMaxKeys(t *testing.T) {
+func TestInMemoryStore_MaxKeys(t *testing.T) {
 	store := NewMemoryStore(TokenBucket, time.Second, 10, 0)
-	zhtest.AssertEqual(t, 10000, store.maxKeys)
+	zhtest.AssertEqual(t, 0, store.maxKeys) // 0 = unlimited
+
+	store = NewMemoryStore(TokenBucket, time.Second, 10, -1)
+	zhtest.AssertEqual(t, DefaultMaxKeys, store.maxKeys)
 }
 
 // mockStore is a test implementation of Store
@@ -227,7 +229,7 @@ func TestRateLimit_WithMaxKeysConfig(t *testing.T) {
 		Rate:      10,
 		Window:    time.Minute,
 		Algorithm: TokenBucket,
-		MaxKeys:   3,
+		MaxKeys:   new(3),
 	})
 
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

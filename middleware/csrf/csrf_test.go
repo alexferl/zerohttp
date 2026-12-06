@@ -80,7 +80,6 @@ func TestCSRF_DefaultValues(t *testing.T) {
 	csrf := New(Config{
 		HMACKey:         testHMACKey,
 		CookieName:      "",
-		CookieMaxAge:    0,
 		CookiePath:      "",
 		TokenLookup:     "",
 		ExcludedMethods: nil,
@@ -107,6 +106,33 @@ func TestCSRF_DefaultValues(t *testing.T) {
 	zhtest.AssertNotNil(t, csrfCookie)
 	zhtest.AssertEqual(t, "/", csrfCookie.Path)
 	zhtest.AssertEqual(t, 86400, csrfCookie.MaxAge)
+}
+
+func TestCSRF_SessionCookie(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	csrf := New(Config{
+		HMACKey:      testHMACKey,
+		CookieMaxAge: new(0),
+	})(handler)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rr := httptest.NewRecorder()
+	csrf.ServeHTTP(rr, req)
+
+	cookies := rr.Result().Cookies()
+	var csrfCookie *http.Cookie
+	for _, c := range cookies {
+		if c.Name == "csrf_token" {
+			csrfCookie = c
+			break
+		}
+	}
+
+	zhtest.AssertNotNil(t, csrfCookie)
+	zhtest.AssertEqual(t, 0, csrfCookie.MaxAge)
 }
 
 func TestCSRF_TokenGeneration(t *testing.T) {
@@ -461,7 +487,7 @@ func TestCSRF_CustomCookieOptions(t *testing.T) {
 	csrf := New(Config{
 		HMACKey:        testHMACKey,
 		CookieName:     "custom_csrf",
-		CookieMaxAge:   3600,
+		CookieMaxAge:   new(3600),
 		CookieDomain:   "example.com",
 		CookiePath:     "/api",
 		CookieSecure:   new(false),

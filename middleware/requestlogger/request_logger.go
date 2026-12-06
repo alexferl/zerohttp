@@ -26,6 +26,8 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 		logger.Panic("RequestLogger: cannot set both ExcludedPaths and IncludedPaths")
 	}
 
+	maxBodySize := zconfig.OrDefault(c.MaxBodySize, 1024)
+
 	fieldMap := make(map[LogField]bool)
 	for _, field := range c.Fields {
 		fieldMap[field] = true
@@ -46,12 +48,12 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 
 			var requestBody string
 			if c.LogRequestBody && bodyLoggingAllowed {
-				requestBody = captureRequestBody(r, c.MaxBodySize)
+				requestBody = captureRequestBody(r, maxBodySize)
 			}
 
 			var wrapped *bodyCapturingResponseWriter
 			if c.LogResponseBody && bodyLoggingAllowed {
-				wrapped = newBodyCapturingResponseWriter(w, c.MaxBodySize)
+				wrapped = newBodyCapturingResponseWriter(w, maxBodySize)
 				next.ServeHTTP(wrapped, r)
 			} else {
 				wrapped = &bodyCapturingResponseWriter{

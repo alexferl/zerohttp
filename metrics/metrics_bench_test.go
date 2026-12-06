@@ -80,7 +80,7 @@ func BenchmarkCounter_LabelCardinality(b *testing.B) {
 
 	for _, card := range cardinalities {
 		b.Run(fmt.Sprintf("Cardinality%d", card), func(b *testing.B) {
-			reg := NewRegistry(RegistryConfig{MaxCardinality: card})
+			reg := NewRegistry(RegistryConfig{MaxCardinality: new(card)})
 			counter := reg.Counter("test_counter", "id")
 
 			// Pre-populate with all label values
@@ -449,7 +449,7 @@ func BenchmarkRegistry_Gather(b *testing.B) {
 	})
 
 	b.Run("ManyLabelValues", func(b *testing.B) {
-		reg := NewRegistry(RegistryConfig{MaxCardinality: 1000})
+		reg := NewRegistry(RegistryConfig{MaxCardinality: new(1000)})
 		counter := reg.Counter("test_counter", "id")
 		for i := range 1000 {
 			counter.WithLabelValues(fmt.Sprintf("id%d", i)).Inc()

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/internal/mwutil"
@@ -43,11 +42,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	if c.Store != nil {
 		store = c.Store
 	} else {
-		maxKeys := c.MaxKeys
-		if maxKeys == 0 {
-			maxKeys = DefaultMaxKeys
-		}
-		store = NewMemoryStore(c.Algorithm, c.Window, c.Rate, maxKeys)
+		store = NewMemoryStore(c.Algorithm, c.Window, c.Rate, zconfig.OrDefault(c.MaxKeys, DefaultMaxKeys))
 	}
 
 	return func(next http.Handler) http.Handler {
@@ -66,7 +61,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			// Skip headers for SSE connections to avoid interfering with streaming responses
 			isSSE := r.Header.Get(httpx.HeaderAccept) == httpx.MIMETextEventStream
 
-			if config.BoolOrDefault(c.IncludeHeaders, true) && !isSSE {
+			if zconfig.OrDefault(c.IncludeHeaders, true) && !isSSE {
 				switch c.HeaderStyle {
 				case HeaderStyleStandard:
 					setStandardHeaders(w, c, remaining, resetTime)

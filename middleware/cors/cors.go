@@ -44,7 +44,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	allowedMethodsHeader := strings.Join(c.AllowedMethods, ", ")
 	allowedHeadersHeader := strings.Join(c.AllowedHeaders, ", ")
 	exposedHeadersHeader := strings.Join(c.ExposedHeaders, ", ")
-	maxAgeHeader := strconv.Itoa(c.MaxAge)
+	maxAgeHeader := strconv.Itoa(zconfig.OrDefault(c.MaxAge, 86400))
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

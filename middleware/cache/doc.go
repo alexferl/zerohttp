@@ -13,7 +13,7 @@
 //
 //	// Custom configuration
 //	app.Use(cache.New(cache.Config{
-//	    MaxEntries: 10000,
+//	    MaxEntries: new(10000),
 //	    DefaultTTL: 5 * time.Minute,
 //	    StatusCodes: []int{200, 201, 404},
 //	}))

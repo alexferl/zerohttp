@@ -120,6 +120,12 @@ type Config struct {
 	// Default: "DENY"
 	XFrameOptions string
 
+	// DisableHeaders lists header names to omit, even when their value is set.
+	// Names are compared case-insensitively. This is useful for disabling a
+	// secure-by-default header without clearing its configured value.
+	// Default: []
+	DisableHeaders []string
+
 	// ExcludedPaths contains paths to skip security headers.
 	// Supports exact matches, prefixes (ending with /), and wildcards (ending with *).
 	// Cannot be used with IncludedPaths - setting both will panic.
@@ -146,6 +152,7 @@ var DefaultConfig = Config{
 	StrictTransportSecurity:   DefaultStrictTransportSecurity,
 	XContentTypeOptions:       "nosniff",
 	XFrameOptions:             "DENY",
+	DisableHeaders:            []string{},
 	ExcludedPaths:             []string{},
 	IncludedPaths:             []string{},
 }

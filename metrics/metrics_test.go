@@ -449,7 +449,7 @@ func TestHistogramVec_Concurrent(t *testing.T) {
 }
 
 func TestCounter_CardinalityLimit(t *testing.T) {
-	reg := NewRegistry(RegistryConfig{MaxCardinality: 3}).(*registry)
+	reg := NewRegistry(RegistryConfig{MaxCardinality: new(3)}).(*registry)
 	c := reg.Counter("limited_counter", "label")
 
 	// Add 3 unique values (at limit)
@@ -491,7 +491,7 @@ func TestCounter_CardinalityLimit(t *testing.T) {
 }
 
 func TestGauge_CardinalityLimit(t *testing.T) {
-	reg := NewRegistry(RegistryConfig{MaxCardinality: 2}).(*registry)
+	reg := NewRegistry(RegistryConfig{MaxCardinality: new(2)}).(*registry)
 	g := reg.Gauge("limited_gauge", "label")
 
 	// Add 2 unique values (at limit)
@@ -520,7 +520,7 @@ func TestGauge_CardinalityLimit(t *testing.T) {
 }
 
 func TestHistogram_CardinalityLimit(t *testing.T) {
-	reg := NewRegistry(RegistryConfig{MaxCardinality: 2}).(*registry)
+	reg := NewRegistry(RegistryConfig{MaxCardinality: new(2)}).(*registry)
 	h := reg.Histogram("limited_histogram", []float64{0.1, 0.5}, "method")
 
 	// Add 2 unique values (at limit)
@@ -550,8 +550,8 @@ func TestHistogram_CardinalityLimit(t *testing.T) {
 
 func TestRegistry_DifferentMetricsDifferentLimits(t *testing.T) {
 	// Create two registries with different cardinality limits
-	reg1 := NewRegistry(RegistryConfig{MaxCardinality: 5}).(*registry)
-	reg2 := NewRegistry(RegistryConfig{MaxCardinality: 2}).(*registry)
+	reg1 := NewRegistry(RegistryConfig{MaxCardinality: new(5)}).(*registry)
+	reg2 := NewRegistry(RegistryConfig{MaxCardinality: new(2)}).(*registry)
 
 	c1 := reg1.Counter("test_counter", "label")
 	c2 := reg2.Counter("test_counter", "label")
@@ -584,7 +584,7 @@ func TestRegistry_DifferentMetricsDifferentLimits(t *testing.T) {
 
 func TestCounter_CardinalityUnlimited(t *testing.T) {
 	// maxCardinality = 0 means unlimited
-	reg := NewRegistry(RegistryConfig{MaxCardinality: 0}).(*registry)
+	reg := NewRegistry(RegistryConfig{MaxCardinality: new(0)}).(*registry)
 	c := reg.Counter("unlimited_counter", "label")
 
 	// Add many values

@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/alexferl/zerohttp/config"
 )
 
 // BenchmarkReverseProxy_Baseline measures basic proxy overhead
@@ -419,7 +417,7 @@ func BenchmarkReverseProxy_UnhealthyBackends(b *testing.B) {
 				targets[i] = Backend{
 					Target:  upstreams[i].URL,
 					Weight:  1,
-					Healthy: config.Bool(i < tc.healthyCount),
+					Healthy: new(i < tc.healthyCount),
 				}
 			}
 

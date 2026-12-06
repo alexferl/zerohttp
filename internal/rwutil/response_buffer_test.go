@@ -3,6 +3,7 @@ package rwutil
 import (
 	"bufio"
 	"bytes"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -356,6 +357,39 @@ func BenchmarkResponseBuffer_Write(b *testing.B) {
 			_, _ = buf.Write(data)
 		}
 	})
+}
+
+func TestResponseBuffer_Unwrap(t *testing.T) {
+	rec := httptest.NewRecorder()
+	buf := NewResponseBuffer(rec, 1024)
+
+	zhtest.AssertTrue(t, buf.Unwrap() == rec)
+}
+
+func TestResponseBuffer_ReadFrom(t *testing.T) {
+	rec := httptest.NewRecorder()
+	buf := NewResponseBuffer(rec, 1024)
+
+	n, err := buf.ReadFrom(bytes.NewReader([]byte("hello")))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, int64(5), n)
+	zhtest.AssertTrue(t, buf.HasWritten)
+	zhtest.AssertEqual(t, "hello", buf.Buf.String())
+	zhtest.AssertEmpty(t, rec.Body.String())
+
+	buf.Commit()
+	zhtest.AssertEqual(t, "hello", rec.Body.String())
+}
+
+func TestResponseBuffer_ReadFromOverflow(t *testing.T) {
+	rec := httptest.NewRecorder()
+	buf := NewResponseBuffer(rec, 4)
+
+	n, err := buf.ReadFrom(io.LimitReader(bytes.NewReader([]byte("hello")), 5))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, int64(5), n)
+	zhtest.AssertFalse(t, buf.Buffering)
+	zhtest.AssertEqual(t, "hello", rec.Body.String())
 }
 
 func TestResponseBuffer_Informational(t *testing.T) {

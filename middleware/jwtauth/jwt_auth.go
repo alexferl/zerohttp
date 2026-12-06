@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/internal/mwutil"
@@ -418,8 +417,8 @@ func SetCookie(w http.ResponseWriter, token string, cfg Config) {
 		Path:     cookieCfg.Path,
 		Domain:   cookieCfg.Domain,
 		MaxAge:   maxAge,
-		Secure:   config.BoolOrDefault(cookieCfg.Secure, true),
-		HttpOnly: config.BoolOrDefault(cookieCfg.HttpOnly, true),
+		Secure:   zconfig.OrDefault(cookieCfg.Secure, true),
+		HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
 		SameSite: cookieCfg.SameSite,
 	}
 	http.SetCookie(w, cookie)
@@ -441,8 +440,8 @@ func DeleteCookie(w http.ResponseWriter, cfg Config) {
 		Path:     cookieCfg.Path,
 		Domain:   cookieCfg.Domain,
 		MaxAge:   -1,
-		Secure:   config.BoolOrDefault(cookieCfg.Secure, true),
-		HttpOnly: config.BoolOrDefault(cookieCfg.HttpOnly, true),
+		Secure:   zconfig.OrDefault(cookieCfg.Secure, true),
+		HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
 		SameSite: cookieCfg.SameSite,
 	}
 	http.SetCookie(w, cookie)
@@ -476,8 +475,8 @@ func SetRefreshCookie(w http.ResponseWriter, token string, cfg Config) {
 		Path:     path,
 		Domain:   cookieCfg.Domain,
 		MaxAge:   maxAge,
-		Secure:   config.BoolOrDefault(cookieCfg.Secure, true),
-		HttpOnly: config.BoolOrDefault(cookieCfg.HttpOnly, true),
+		Secure:   zconfig.OrDefault(cookieCfg.Secure, true),
+		HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
 		SameSite: cookieCfg.SameSite,
 	}
 	http.SetCookie(w, cookie)
@@ -671,8 +670,8 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 				Path:     accessPath,
 				Domain:   cookieCfg.Domain,
 				MaxAge:   int(accessTTL.Seconds()),
-				Secure:   config.BoolOrDefault(cookieCfg.Secure, true),
-				HttpOnly: config.BoolOrDefault(cookieCfg.HttpOnly, true),
+				Secure:   zconfig.OrDefault(cookieCfg.Secure, true),
+				HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
 				SameSite: cookieCfg.SameSite,
 			}
 			http.SetCookie(w, accessCookie)
@@ -696,8 +695,8 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 				Path:     refreshPath,
 				Domain:   cookieCfg.Domain,
 				MaxAge:   int(refreshTTL.Seconds()),
-				Secure:   config.BoolOrDefault(cookieCfg.Secure, true),
-				HttpOnly: config.BoolOrDefault(cookieCfg.HttpOnly, true),
+				Secure:   zconfig.OrDefault(cookieCfg.Secure, true),
+				HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
 				SameSite: cookieCfg.SameSite,
 			}
 			http.SetCookie(w, refreshCookie)
@@ -745,8 +744,8 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 				Path:     accessPath,
 				Domain:   cookieCfg.Domain,
 				MaxAge:   -1,
-				Secure:   config.BoolOrDefault(cookieCfg.Secure, true),
-				HttpOnly: config.BoolOrDefault(cookieCfg.HttpOnly, true),
+				Secure:   zconfig.OrDefault(cookieCfg.Secure, true),
+				HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
 				SameSite: cookieCfg.SameSite,
 			}
 			http.SetCookie(w, accessCookie)
@@ -766,8 +765,8 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 				Path:     refreshPath,
 				Domain:   cookieCfg.Domain,
 				MaxAge:   -1,
-				Secure:   config.BoolOrDefault(cookieCfg.Secure, true),
-				HttpOnly: config.BoolOrDefault(cookieCfg.HttpOnly, true),
+				Secure:   zconfig.OrDefault(cookieCfg.Secure, true),
+				HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
 				SameSite: cookieCfg.SameSite,
 			}
 			http.SetCookie(w, refreshCookie)

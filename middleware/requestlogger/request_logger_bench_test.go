@@ -85,7 +85,7 @@ func BenchmarkRequestLogger_BodyCapturing(b *testing.B) {
 			mw := New(logger, Config{
 				Fields:         []LogField{FieldMethod, FieldRequestBody},
 				LogRequestBody: true,
-				MaxBodySize:    1024,
+				MaxBodySize:    new(1024),
 			})
 
 			bodyData := bytes.Repeat([]byte("x"), bs.size)
@@ -110,7 +110,7 @@ func BenchmarkRequestLogger_BodyCapturing(b *testing.B) {
 			mw := New(logger, Config{
 				Fields:          []LogField{FieldMethod, FieldResponseBody},
 				LogResponseBody: true,
-				MaxBodySize:     1024,
+				MaxBodySize:     new(1024),
 			})
 
 			bodyData := bytes.Repeat([]byte("x"), bs.size)
@@ -153,7 +153,7 @@ func BenchmarkRequestLogger_SensitiveDataMasking(b *testing.B) {
 			mw := New(logger, Config{
 				Fields:          []LogField{FieldMethod, FieldRequestBody},
 				LogRequestBody:  true,
-				MaxBodySize:     4096,
+				MaxBodySize:     new(4096),
 				SensitiveFields: sensitiveFields,
 			})
 

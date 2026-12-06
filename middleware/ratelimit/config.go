@@ -107,8 +107,9 @@ type Config struct {
 
 	// MaxKeys limits the number of unique keys stored in the default
 	// in-memory store. Set to 0 for unlimited (not recommended).
+	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 10000
-	MaxKeys int
+	MaxKeys *int
 }
 
 // DefaultConfig contains the default values for rate limit configuration.
@@ -125,4 +126,5 @@ var DefaultConfig = Config{
 	PolicyName:     "default",
 	ExcludedPaths:  []string{},
 	IncludedPaths:  []string{},
+	MaxKeys:        new(DefaultMaxKeys),
 }

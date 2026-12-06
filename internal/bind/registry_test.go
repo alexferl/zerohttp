@@ -556,6 +556,62 @@ func TestMixedEmbeddedAndRegular(t *testing.T) {
 	zhtest.AssertTrue(t, tags["b"])
 }
 
+func TestGetTypeInfo_FileHeaderValueError(t *testing.T) {
+	type Bad struct {
+		File FileHeader
+	}
+
+	_, err := TypeRegistry.GetTypeInfo(reflect.TypeOf(Bad{}))
+	zhtest.AssertError(t, err)
+	zhtest.AssertContains(t, err.Error(), "must be a pointer")
+}
+
+func TestGetTypeInfo_EmbeddedFileHeaderValueError(t *testing.T) {
+	type Bad struct {
+		File FileHeader
+	}
+	type Outer struct {
+		Bad
+	}
+
+	_, err := TypeRegistry.GetTypeInfo(reflect.TypeOf(Outer{}))
+	zhtest.AssertError(t, err)
+}
+
+func TestGetTypeInfo_EmbeddingDepthExceeded(t *testing.T) {
+	type L1 struct{ V string }
+	type L2 struct{ L1 }
+	type L3 struct{ L2 }
+	type L4 struct{ L3 }
+	type L5 struct{ L4 }
+	type L6 struct{ L5 }
+
+	_, err := TypeRegistry.GetTypeInfo(reflect.TypeOf(L6{}))
+	zhtest.AssertError(t, err)
+	zhtest.AssertContains(t, err.Error(), "max nesting depth")
+}
+
+func TestFileBindableField_FormTagDash(t *testing.T) {
+	type S struct {
+		File *FileHeader `form:"-"`
+	}
+
+	info, err := TypeRegistry.GetTypeInfo(reflect.TypeOf(S{}))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, 0, len(info.FileBindableFields))
+}
+
+func TestFileBindableField_DefaultTag(t *testing.T) {
+	type S struct {
+		MyFile *FileHeader
+	}
+
+	info, err := TypeRegistry.GetTypeInfo(reflect.TypeOf(S{}))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, 1, len(info.FileBindableFields))
+	zhtest.AssertEqual(t, "my_file", info.FileBindableFields[0].Tag)
+}
+
 func TestCamelToSnake(t *testing.T) {
 	tests := []struct {
 		input    string

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/config"
+	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -113,16 +113,16 @@ func TestNewWithPartialConfig(t *testing.T) {
 
 func TestDefaultConfig(t *testing.T) {
 	zhtest.AssertEqual(t, "/debug/pprof", DefaultConfig.Prefix)
-	zhtest.AssertTrue(t, config.BoolOrDefault(DefaultConfig.EnableIndex, false))
-	zhtest.AssertTrue(t, config.BoolOrDefault(DefaultConfig.EnableCmdline, false))
-	zhtest.AssertTrue(t, config.BoolOrDefault(DefaultConfig.EnableProfile, false))
-	zhtest.AssertTrue(t, config.BoolOrDefault(DefaultConfig.EnableSymbol, false))
-	zhtest.AssertTrue(t, config.BoolOrDefault(DefaultConfig.EnableTrace, false))
-	zhtest.AssertTrue(t, config.BoolOrDefault(DefaultConfig.EnableHeap, false))
-	zhtest.AssertTrue(t, config.BoolOrDefault(DefaultConfig.EnableGoroutine, false))
-	zhtest.AssertTrue(t, config.BoolOrDefault(DefaultConfig.EnableThreadCreate, false))
-	zhtest.AssertTrue(t, config.BoolOrDefault(DefaultConfig.EnableBlock, false))
-	zhtest.AssertTrue(t, config.BoolOrDefault(DefaultConfig.EnableMutex, false))
+	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableIndex, false))
+	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableCmdline, false))
+	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableProfile, false))
+	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableSymbol, false))
+	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableTrace, false))
+	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableHeap, false))
+	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableGoroutine, false))
+	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableThreadCreate, false))
+	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableBlock, false))
+	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableMutex, false))
 	zhtest.AssertNil(t, DefaultConfig.Auth)
 	zhtest.AssertEqual(t, 2, len(DefaultConfig.AllowedIPs))
 }

@@ -88,8 +88,9 @@ type Config struct {
 
 	// MaxKeys limits the number of unique keys stored in the default
 	// in-memory store. Set to 0 for unlimited (not recommended).
+	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 10000
-	MaxKeys int
+	MaxKeys *int
 
 	// LockRetryInterval is the initial interval between retries when waiting for
 	// an in-flight request to complete. Uses exponential backoff with jitter.
@@ -120,7 +121,7 @@ var DefaultConfig = Config{
 	Required:              false,
 	ExcludedPaths:         []string{},
 	IncludedPaths:         []string{},
-	MaxKeys:               10000,
+	MaxKeys:               new(10000),
 	LockRetryInterval:     10 * time.Millisecond,
 	LockMaxRetries:        300,
 	LockMaxInterval:       500 * time.Millisecond,

@@ -3,7 +3,6 @@ package recover
 import (
 	"testing"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -116,7 +115,7 @@ func TestRecoverConfig_UsageScenarios(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := Config{
 				StackSize:        tt.stackSize,
-				EnableStackTrace: config.Bool(tt.enableStackTrace),
+				EnableStackTrace: new(tt.enableStackTrace),
 			}
 
 			zhtest.AssertEqual(t, tt.stackSize, cfg.StackSize)

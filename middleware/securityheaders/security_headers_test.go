@@ -3,6 +3,7 @@ package securityheaders
 import (
 	"crypto/tls"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -112,6 +113,24 @@ func TestSecurityHeaders_HSTSWithNestedOptions(t *testing.T) {
 
 	zhtest.AssertWith(t, w).Status(http.StatusOK)
 	zhtest.AssertWith(t, w).Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload")
+}
+
+func TestSecurityHeaders_DisableHeaders(t *testing.T) {
+	mw := New(Config{
+		DisableHeaders: []string{
+			httpx.HeaderContentSecurityPolicy,
+			"x-frame-options", // case-insensitive
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rr := httptest.NewRecorder()
+	mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})).ServeHTTP(rr, req)
+
+	zhtest.AssertWith(t, rr).
+		HeaderNotExists(httpx.HeaderContentSecurityPolicy).
+		HeaderNotExists(httpx.HeaderXFrameOptions).
+		HeaderExists(httpx.HeaderXContentTypeOptions)
 }
 
 func TestSecurityHeaders_ExcludedPaths(t *testing.T) {

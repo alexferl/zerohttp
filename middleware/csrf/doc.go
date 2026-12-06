@@ -13,7 +13,7 @@
 //	// Custom configuration
 //	app.Use(csrf.New(csrf.Config{
 //	    CookieName: "csrf",
-//	    MaxAge:     24 * time.Hour,
+//	    CookieMaxAge: new(86400),
 //	    HMACKey:    []byte("your-secret-32-byte-key-here!!"),
 //	}))
 //

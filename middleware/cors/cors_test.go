@@ -227,7 +227,7 @@ func TestCORSCustomConfig(t *testing.T) {
 		AllowedOrigins: []string{"https://myapp.com"},
 		AllowedMethods: []string{http.MethodGet, http.MethodPost},
 		AllowedHeaders: []string{httpx.HeaderContentType},
-		MaxAge:         3600,
+		MaxAge:         new(3600),
 	})
 	req := httptest.NewRequest(http.MethodOptions, "/test", nil)
 	req.Header.Set(httpx.HeaderOrigin, "https://myapp.com")
@@ -277,15 +277,15 @@ func TestCORSNilExcludedPathsFallback(t *testing.T) {
 	zhtest.AssertWith(t, rr).Header(httpx.HeaderAccessControlAllowOrigin, "*")
 }
 
-func TestCORSZeroMaxAgeFallback(t *testing.T) {
-	mw := New(Config{MaxAge: 0})
+func TestCORSZeroMaxAgeDisablesCaching(t *testing.T) {
+	mw := New(Config{MaxAge: new(0)})
 	req := httptest.NewRequest(http.MethodOptions, "/test", nil)
 	req.Header.Set(httpx.HeaderOrigin, "https://example.com")
 	req.Header.Set(httpx.HeaderAccessControlRequestMethod, http.MethodGet)
 	rr := httptest.NewRecorder()
 	mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})).ServeHTTP(rr, req)
 
-	zhtest.AssertWith(t, rr).Header(httpx.HeaderAccessControlMaxAge, "86400")
+	zhtest.AssertWith(t, rr).Header(httpx.HeaderAccessControlMaxAge, "0")
 }
 
 func TestCORSNoOriginOptionsPassthrough(t *testing.T) {

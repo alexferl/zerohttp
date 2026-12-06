@@ -31,7 +31,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	if c.Store != nil {
 		store = c.Store
 	} else {
-		store = NewMemoryStore(c.MaxKeys)
+		store = NewMemoryStore(zconfig.OrDefault(c.MaxKeys, 10000))
 	}
 
 	stateChangingMethods := map[string]bool{

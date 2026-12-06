@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/internal/mwutil"
@@ -41,17 +40,17 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	}
 
 	// Determine cache status header name (empty string means disabled)
-	cacheStatusHeader := config.StringOrDefault(c.CacheStatusHeader, httpx.HeaderXCache)
+	cacheStatusHeader := zconfig.OrDefault(c.CacheStatusHeader, httpx.HeaderXCache)
 
 	var store Store
 	if c.Store != nil {
 		store = c.Store
 	} else {
-		store = NewMemoryStore(c.MaxEntries)
+		store = NewMemoryStore(zconfig.OrDefault(c.MaxEntries, DefaultMaxEntries))
 	}
 
 	cacheControl := cacheControlValue(c)
-	singleflightEnabled := config.BoolOrDefault(c.Singleflight, true)
+	singleflightEnabled := zconfig.OrDefault(c.Singleflight, true)
 
 	return func(next http.Handler) http.Handler {
 		m := &cacheMiddleware{
@@ -266,7 +265,7 @@ func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, 
 			VaryHeaders:  extractVaryHeaders(r, m.cfg.Vary),
 		}
 
-		if config.BoolOrDefault(m.cfg.ETag, true) {
+		if zconfig.OrDefault(m.cfg.ETag, true) {
 			hash := sha256.Sum256(record.Body)
 			eTag = fmt.Sprintf(`"%s"`, hex.EncodeToString(hash[:]))
 			record.ETag = eTag
@@ -286,7 +285,7 @@ func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, 
 	}
 
 	// Finalize writes the response with proper headers
-	recorder.Finalize(eTag, m.cacheControl, config.BoolOrDefault(m.cfg.ETag, true), config.BoolOrDefault(m.cfg.LastModified, true), lastModified)
+	recorder.Finalize(eTag, m.cacheControl, zconfig.OrDefault(m.cfg.ETag, true), zconfig.OrDefault(m.cfg.LastModified, true), lastModified)
 
 	return result
 }

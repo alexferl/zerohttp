@@ -16,7 +16,7 @@ func TestCORSConfig_DefaultValues(t *testing.T) {
 	zhtest.AssertEqual(t, 5, len(cfg.AllowedHeaders))
 	zhtest.AssertEqual(t, 0, len(cfg.ExposedHeaders))
 	zhtest.AssertFalse(t, cfg.AllowCredentials)
-	zhtest.AssertEqual(t, 86400, cfg.MaxAge)
+	zhtest.AssertEqual(t, 86400, *cfg.MaxAge)
 	zhtest.AssertFalse(t, cfg.OptionsPassthrough)
 	zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))
 	zhtest.AssertEqual(t, 0, len(cfg.IncludedPaths))
@@ -128,9 +128,9 @@ func TestCORSConfig_StructAssignment(t *testing.T) {
 			AllowedOrigins: DefaultConfig.AllowedOrigins,
 			AllowedMethods: DefaultConfig.AllowedMethods,
 			AllowedHeaders: DefaultConfig.AllowedHeaders,
-			MaxAge:         3600,
+			MaxAge:         new(3600),
 		}
-		zhtest.AssertEqual(t, 3600, cfg.MaxAge)
+		zhtest.AssertEqual(t, 3600, *cfg.MaxAge)
 	})
 
 	t.Run("excluded paths", func(t *testing.T) {
@@ -171,7 +171,7 @@ func TestCORSConfig_MultipleFields(t *testing.T) {
 		AllowedHeaders:     headers,
 		ExposedHeaders:     exposedHeaders,
 		AllowCredentials:   true,
-		MaxAge:             7200,
+		MaxAge:             new(7200),
 		OptionsPassthrough: true,
 		ExcludedPaths:      excludedPaths,
 		IncludedPaths:      includedPaths,
@@ -182,7 +182,7 @@ func TestCORSConfig_MultipleFields(t *testing.T) {
 	zhtest.AssertEqual(t, headers, cfg.AllowedHeaders)
 	zhtest.AssertEqual(t, exposedHeaders, cfg.ExposedHeaders)
 	zhtest.AssertTrue(t, cfg.AllowCredentials)
-	zhtest.AssertEqual(t, 7200, cfg.MaxAge)
+	zhtest.AssertEqual(t, 7200, *cfg.MaxAge)
 	zhtest.AssertTrue(t, cfg.OptionsPassthrough)
 	zhtest.AssertEqual(t, excludedPaths, cfg.ExcludedPaths)
 	zhtest.AssertEqual(t, includedPaths, cfg.IncludedPaths)
@@ -238,9 +238,9 @@ func TestCORSConfig_EdgeCases(t *testing.T) {
 				AllowedOrigins: DefaultConfig.AllowedOrigins,
 				AllowedMethods: DefaultConfig.AllowedMethods,
 				AllowedHeaders: DefaultConfig.AllowedHeaders,
-				MaxAge:         maxAge,
+				MaxAge:         new(maxAge),
 			}
-			zhtest.AssertEqual(t, maxAge, cfg.MaxAge)
+			zhtest.AssertEqual(t, maxAge, *cfg.MaxAge)
 		}
 	})
 

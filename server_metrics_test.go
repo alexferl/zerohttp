@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/metrics"
 	"github.com/alexferl/zerohttp/zhtest"
 )
@@ -52,12 +51,12 @@ func TestServer_MetricsServerAddrDefault(t *testing.T) {
 }
 
 // TestServer_MetricsExplicitEmptyServerAddr verifies that explicitly setting ServerAddr to empty
-// string (via config.String("")) serves metrics on the main server.
+// string (via new("")) serves metrics on the main server.
 func TestServer_MetricsExplicitEmptyServerAddr(t *testing.T) {
 	srv := New(Config{
 		Metrics: metrics.Config{
-			Enabled:    new(true),         // Explicitly enable metrics
-			ServerAddr: config.String(""), // Explicitly empty - use main server
+			Enabled:    new(true), // Explicitly enable metrics
+			ServerAddr: new(""),   // Explicitly empty - use main server
 		},
 	})
 
@@ -104,7 +103,7 @@ func TestServer_MetricsDedicatedServer(t *testing.T) {
 		Addr: mainAddr,
 		Metrics: metrics.Config{
 			Enabled:    new(true), // Explicitly enable metrics
-			ServerAddr: config.String(metricsAddr),
+			ServerAddr: new(metricsAddr),
 			Endpoint:   "/metrics",
 		},
 	})
@@ -177,7 +176,7 @@ func TestServer_MetricsDedicatedServerNotExposedOnMainServer(t *testing.T) {
 		Addr: mainAddr,
 		Metrics: metrics.Config{
 			Enabled:    new(true), // Explicitly enable metrics
-			ServerAddr: config.String(metricsAddr),
+			ServerAddr: new(metricsAddr),
 			Endpoint:   "/metrics",
 		},
 	})
@@ -286,8 +285,8 @@ func TestServer_RequestContextCancellation(t *testing.T) {
 func TestServer_MetricsRecordsErrors(t *testing.T) {
 	app := New(Config{
 		Metrics: metrics.Config{
-			Enabled:    new(true),         // Explicitly enable metrics
-			ServerAddr: config.String(""), // Empty to use main server for metrics
+			Enabled:    new(true), // Explicitly enable metrics
+			ServerAddr: new(""),   // Empty to use main server for metrics
 		},
 	})
 
@@ -352,8 +351,8 @@ func TestServer_MetricsRecordsErrors(t *testing.T) {
 func TestServer_MetricsRecordsPanic(t *testing.T) {
 	app := New(Config{
 		Metrics: metrics.Config{
-			Enabled:    new(true),         // Explicitly enable metrics
-			ServerAddr: config.String(""), // Empty to use main server for metrics
+			Enabled:    new(true), // Explicitly enable metrics
+			ServerAddr: new(""),   // Empty to use main server for metrics
 		},
 	})
 

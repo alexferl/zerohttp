@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -41,7 +40,7 @@ func TestMetricsConfig_CustomLabels(t *testing.T) {
 
 	cfg := Config{
 		Endpoint:        "/custom-metrics",
-		ServerAddr:      config.String("localhost:9091"),
+		ServerAddr:      new("localhost:9091"),
 		DurationBuckets: []float64{0.1, 0.5, 1.0},
 		SizeBuckets:     []float64{1000, 10000},
 		ExcludedPaths:   []string{"/health", "/readyz"},
@@ -67,7 +66,7 @@ func TestMetricsConfig_CustomLabels(t *testing.T) {
 func TestMetricsConfig_EmptyServerAddr(t *testing.T) {
 	// Empty ServerAddr means metrics are served on the main server
 	cfg := Config{
-		ServerAddr: config.String(""),
+		ServerAddr: new(""),
 		Endpoint:   "/metrics",
 	}
 
