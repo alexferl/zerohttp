@@ -3,13 +3,11 @@ package cache
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,12 +19,13 @@ import (
 	"github.com/alexferl/zerohttp/internal/singleflight"
 	"github.com/alexferl/zerohttp/log"
 	"github.com/alexferl/zerohttp/metrics"
-	"github.com/alexferl/zerohttp/middleware/etag"
 )
 
-// New creates an HTTP caching middleware with the provided configuration that provides
-// automatic ETag generation, conditional requests, cache-control handling,
-// stale-while-revalidate, and singleflight request coalescing.
+// New creates an HTTP caching middleware with the provided configuration that
+// follows the origin's Cache-Control, Expires, and Vary headers, generates
+// ETags, handles conditional requests and revalidation, supports
+// stale-while-revalidate and stale-if-error, invalidates entries after unsafe
+// methods, and coalesces concurrent misses.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
 	if len(cfg) > 0 {
@@ -78,6 +77,9 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	cacheControl := cacheControlValue(c)
 	singleflightEnabled := zconfig.OrDefault(c.Singleflight, true)
 	cacheAuthenticated := zconfig.OrDefault(c.CacheAuthenticated, false)
+	respectOrigin := zconfig.OrDefault(c.RespectOrigin, true)
+	cachePrivate := zconfig.OrDefault(c.CachePrivate, false)
+	cacheSetCookie := zconfig.OrDefault(c.CacheSetCookie, false)
 
 	return func(next http.Handler) http.Handler {
 		m := &cacheMiddleware{
@@ -93,6 +95,9 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			staleTTL:           c.StaleTTL,
 			singleflight:       singleflightEnabled,
 			cacheAuthenticated: cacheAuthenticated,
+			respectOrigin:      respectOrigin,
+			cachePrivate:       cachePrivate,
+			cacheSetCookie:     cacheSetCookie,
 			group:              &singleflight.Group{},
 		}
 		return http.HandlerFunc(m.serveHTTP)
@@ -113,6 +118,9 @@ type cacheMiddleware struct {
 	staleTTL           time.Duration
 	singleflight       bool
 	cacheAuthenticated bool
+	respectOrigin      bool
+	cachePrivate       bool
+	cacheSetCookie     bool
 	group              *singleflight.Group
 	refreshing         sync.Map
 }
@@ -122,11 +130,31 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		m.setCacheStatus(w, CacheStatus{Fwd: "method"})
+		if invalidates(r.Method) {
+			sw := &cacheStatusWriter{ResponseWriter: w}
+			m.next.ServeHTTP(sw, r)
+			status := sw.status
+			if status == 0 {
+				status = http.StatusOK
+			}
+			if status >= http.StatusOK && status < http.StatusBadRequest {
+				m.invalidate(r)
+			}
+			return
+		}
 		m.next.ServeHTTP(w, r)
 		return
 	}
 
 	if !mwutil.ShouldProcessMiddleware(mwutil.OriginalPath(r), m.cfg.IncludedPaths, m.cfg.ExcludedPaths) {
+		m.next.ServeHTTP(w, r)
+		return
+	}
+
+	// Range and protocol upgrade requests cannot be served from a stored full
+	// response.
+	if r.Header.Get(httpx.HeaderRange) != "" || r.Header.Get(httpx.HeaderUpgrade) != "" {
+		m.setCacheStatus(w, CacheStatus{Fwd: "bypass"})
 		m.next.ServeHTTP(w, r)
 		return
 	}
@@ -146,75 +174,225 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	// honor the same dimensions.
 	addVaryHeaders(w.Header(), m.cfg.Vary)
 
-	// Note: Per RFC 9111, no-cache means revalidate, not bypass. We treat it as
-	// bypass for simplicity, which is a common implementation choice.
-	if r.Header.Get(httpx.HeaderCacheControl) == httpx.CacheControlNoCache || r.Header.Get(httpx.HeaderCacheControl) == httpx.CacheControlNoStore {
+	reqCC := ParseCacheControl(r.Header.Values(httpx.HeaderCacheControl))
+	forceRefresh := false
+	if m.respectOrigin {
+		forceRefresh = reqCC.NoCache ||
+			(reqCC.MaxAge != nil && *reqCC.MaxAge == 0) ||
+			strings.EqualFold(strings.TrimSpace(r.Header.Get(httpx.HeaderPragma)), httpx.CacheControlNoCache)
+
+		// A request no-store forbids reading or writing the cache.
+		if reqCC.NoStore {
+			m.setCacheStatus(w, CacheStatus{Fwd: "bypass"})
+			m.next.ServeHTTP(w, r)
+			return
+		}
+	} else if r.Header.Get(httpx.HeaderCacheControl) == httpx.CacheControlNoCache ||
+		r.Header.Get(httpx.HeaderCacheControl) == httpx.CacheControlNoStore {
+		// Preserve the pre-origin behavior: a request no-cache or no-store
+		// bypasses the cache entirely. Other request directives are ignored.
 		m.setCacheStatus(w, CacheStatus{Fwd: "bypass"})
 		m.next.ServeHTTP(w, r)
 		return
 	}
 
-	key := generateCacheKey(r, m.cfg.Vary)
-
-	record, found, err := m.store.Get(r.Context(), key)
+	base := baseCacheKey(r)
+	meta, metaFound, err := m.store.Get(r.Context(), metaCacheKey(base))
 	if err != nil {
 		// Log error and continue to handler on cache fetch failure
 		// (fail open - better to serve fresh content than error)
 		log.GetGlobalLogger().Error("Cache store get failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
-	} else if found {
-		switch m.freshness(record) {
-		case freshnessFresh:
-			reg.Counter("cache_requests_total", "result").WithLabelValues("hit").Inc()
-			ttl := m.cfg.DefaultTTL
-			if !record.StoredAt.IsZero() {
-				ttl -= time.Since(record.StoredAt)
-			}
-			ttl = max(ttl, 0)
-			m.writeRecord(w, r, record, CacheStatus{Hit: true, TTL: &ttl})
-			return
-		case freshnessStale:
-			reg.Counter("cache_requests_total", "result").WithLabelValues("stale").Inc()
-			ttl := StaleTTL(time.Since(record.StoredAt) - m.cfg.DefaultTTL)
-			m.writeRecord(w, r, record, CacheStatus{
-				Hit:    true,
-				TTL:    &ttl,
-				Detail: httpx.CacheControlStaleWhileRevalidate,
-			})
-			m.refresh(r, key)
-			return
-		case freshnessExpired:
-			// The entry outlived both windows. Treat it as a miss.
+		metaFound = false
+	}
+
+	var vary []string
+	if metaFound {
+		if fields, ok := metaVary(meta); ok {
+			vary = fields
+		} else {
+			metaFound = false
 		}
 	}
 
+	var record Record
+	var found bool
+	var key string
+	if metaFound {
+		key = variantCacheKey(base, vary, r)
+		record, found, err = m.store.Get(r.Context(), key)
+		if err != nil {
+			log.GetGlobalLogger().Error("Cache store get failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
+			found = false
+		}
+	}
+
+	now := time.Now()
+	var staleRecord *Record
+	if found {
+		headers := http.Header(record.Headers)
+		d := ParseCacheControl(headers.Values(httpx.HeaderCacheControl))
+		age := CurrentAge(record, now)
+		if !m.respectOrigin {
+			// Legacy mode ages records by time spent in the cache only; a
+			// missing StoredAt is treated as fresh.
+			age = 0
+			if !record.StoredAt.IsZero() {
+				age = max(now.Sub(record.StoredAt), 0)
+			}
+		}
+		freshness := m.freshnessLifetime(record, d)
+
+		if m.respectOrigin {
+			if reqCC.MaxAge != nil && age > *reqCC.MaxAge {
+				forceRefresh = true
+			}
+			if reqCC.MinFresh != nil && freshness-age < *reqCC.MinFresh {
+				forceRefresh = true
+			}
+		}
+
+		fresh := age < freshness
+		if !m.respectOrigin && (m.staleTTL <= 0 || record.StoredAt.IsZero()) {
+			// Legacy mode without a stale window treats every stored record as
+			// fresh, regardless of age.
+			fresh = true
+		}
+		if fresh && !forceRefresh {
+			reg.Counter("cache_requests_total", "result").WithLabelValues("hit").Inc()
+			ttl := max(freshness-age, 0)
+			m.writeRecord(w, r, record, CacheStatus{Hit: true, TTL: &ttl}, age)
+			return
+		}
+
+		if !forceRefresh {
+			if window, ok := m.staleWindow(d); ok && staleWithin(&window, age, freshness) {
+				reg.Counter("cache_requests_total", "result").WithLabelValues("stale").Inc()
+				ttl := StaleTTL(age - freshness)
+				m.writeRecord(w, r, record, CacheStatus{
+					Hit:    true,
+					TTL:    &ttl,
+					Detail: httpx.CacheControlStaleWhileRevalidate,
+				}, age)
+				m.refresh(r, base, key, record)
+				return
+			}
+			if m.respectOrigin && requestAllowsStale(reqCC, d, age, freshness) {
+				reg.Counter("cache_requests_total", "result").WithLabelValues("stale").Inc()
+				ttl := StaleTTL(age - freshness)
+				m.writeRecord(w, r, record, CacheStatus{
+					Hit:    true,
+					TTL:    &ttl,
+					Detail: cacheStatusDetailRequestMaxStale,
+				}, age)
+				return
+			}
+		}
+
+		if m.respectOrigin && reqCC.OnlyIfCached {
+			m.gatewayTimeout(w, r)
+			return
+		}
+
+		if m.respectOrigin {
+			allowSIE := !forceRefresh && !d.NoCache && !d.MustRevalidate && !d.ProxyRevalidate &&
+				staleWithin(d.StaleIfError, age, freshness)
+			if hasValidators(record) {
+				reason := "stale"
+				if forceRefresh {
+					reason = "request"
+				}
+				m.revalidate(w, r, base, key, record, reason, allowSIE)
+				return
+			}
+			if allowSIE {
+				rec := record
+				staleRecord = &rec
+			}
+		}
+	}
+
+	if m.respectOrigin && reqCC.OnlyIfCached {
+		m.gatewayTimeout(w, r)
+		return
+	}
+
 	reg.Counter("cache_requests_total", "result").WithLabelValues("miss").Inc()
-	m.serveMiss(w, r, key)
+	m.serveMiss(w, r, base, key, staleRecord)
 }
 
-type freshness int
-
-const (
-	freshnessFresh freshness = iota
-	freshnessStale
-	freshnessExpired
-)
-
-// freshness reports whether a cached record is fresh, stale but usable, or
-// past its stale window.
-func (m *cacheMiddleware) freshness(record Record) freshness {
-	if m.staleTTL <= 0 || record.StoredAt.IsZero() {
-		return freshnessFresh
+// invalidates reports whether a method invalidates the target URI on success,
+// as required for unsafe methods by RFC 9111 §4.4.
+func invalidates(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
 	}
+	return false
+}
 
-	age := time.Since(record.StoredAt)
-	switch {
-	case age < m.cfg.DefaultTTL:
-		return freshnessFresh
-	case age < m.cfg.DefaultTTL+m.staleTTL:
-		return freshnessStale
-	default:
-		return freshnessExpired
+// invalidate makes every stored variant of the request's URL unreachable. The
+// metadata record is the entry point for every variant, so removing it forces
+// the next GET to fetch a new representation.
+func (m *cacheMiddleware) invalidate(r *http.Request) {
+	key := metaCacheKey(getBaseCacheKey(r))
+	ctx := context.WithoutCancel(r.Context())
+	if err := m.store.Delete(ctx, key); err != nil {
+		log.GetGlobalLogger().Error("Cache invalidate failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
+		return
 	}
+	metrics.SafeRegistry(metrics.GetRegistry(r.Context())).
+		Counter("cache_invalidations_total").Inc()
+}
+
+// freshnessLifetime returns how long the stored response stays fresh. In legacy
+// mode the configured TTL wins; otherwise the origin directives decide.
+func (m *cacheMiddleware) freshnessLifetime(record Record, d Directives) time.Duration {
+	if !m.respectOrigin {
+		return m.cfg.DefaultTTL
+	}
+	return d.FreshnessLifetime(http.Header(record.Headers), m.cfg.DefaultTTL, record.StoredAt)
+}
+
+// staleWindow returns the allowed stale window and whether stale serving is
+// permitted at all.
+func (m *cacheMiddleware) staleWindow(d Directives) (time.Duration, bool) {
+	if !m.respectOrigin {
+		if m.staleTTL > 0 {
+			return m.staleTTL, true
+		}
+		return 0, false
+	}
+	if d.NoCache || d.MustRevalidate || d.ProxyRevalidate {
+		return 0, false
+	}
+	// Origin mode serves stale only when the stored response permits it. When
+	// the origin omitted Cache-Control, the fallback header injected at store
+	// time already carries the configured stale-while-revalidate window.
+	if d.StaleWhileRevalidate != nil {
+		return *d.StaleWhileRevalidate, true
+	}
+	return 0, false
+}
+
+// requestAllowsStale reports whether the request's max-stale directive permits
+// serving a stale response.
+func requestAllowsStale(cc, d Directives, age, freshness time.Duration) bool {
+	if cc.MaxStale == nil && !cc.MaxStaleAny {
+		return false
+	}
+	if d.NoCache || d.MustRevalidate || d.ProxyRevalidate {
+		return false
+	}
+	if cc.MaxStaleAny {
+		return true
+	}
+	return max(age-freshness, 0) <= *cc.MaxStale
+}
+
+func (m *cacheMiddleware) gatewayTimeout(w http.ResponseWriter, r *http.Request) {
+	metrics.SafeRegistry(metrics.GetRegistry(r.Context())).
+		Counter("cache_requests_total", "result").WithLabelValues("miss").Inc()
+	w.WriteHeader(http.StatusGatewayTimeout)
 }
 
 // setCacheStatus writes the configured cache status header(s).
@@ -240,31 +418,16 @@ func (m *cacheMiddleware) setCacheStatus(w http.ResponseWriter, status CacheStat
 }
 
 // writeRecord writes a cached record to the response writer.
-func (m *cacheMiddleware) writeRecord(w http.ResponseWriter, r *http.Request, record Record, status CacheStatus) {
+func (m *cacheMiddleware) writeRecord(w http.ResponseWriter, r *http.Request, record Record, status CacheStatus, age time.Duration) {
 	m.setCacheStatus(w, status)
+	w.Header().Set(httpx.HeaderAge, strconv.FormatInt(int64(max(age.Seconds(), 0)), 10))
 
-	// Only return 304 if If-None-Match was actually provided
-	if ifNoneMatch := r.Header.Get(httpx.HeaderIfNoneMatch); ifNoneMatch != "" && etag.Matches(ifNoneMatch, record.ETag) {
-		if record.ETag != "" {
-			w.Header().Set(httpx.HeaderETag, record.ETag)
-		}
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-
-	if ifModifiedSince := r.Header.Get(httpx.HeaderIfModifiedSince); ifModifiedSince != "" {
-		if parsedTime, err := http.ParseTime(ifModifiedSince); err == nil {
-			if !record.LastModified.IsZero() && !record.LastModified.After(parsedTime) {
-				w.Header().Set(httpx.HeaderLastModified, record.LastModified.UTC().Format(http.TimeFormat))
-				w.WriteHeader(http.StatusNotModified)
-				return
-			}
-		}
-	}
+	notModified := clientNotModified(r, record)
 
 	// Replay headers from cache, skipping keys already set by other middleware.
 	// Vary is merged instead of skipped so cache hits and misses advertise the
-	// same dimensions.
+	// same dimensions. A 304 must carry the metadata that would have been sent
+	// with the stored response, including Cache-Control and Expires.
 	for k, v := range record.Headers {
 		if strings.EqualFold(k, httpx.HeaderVary) {
 			mergeVaryHeaders(w.Header(), v)
@@ -280,7 +443,20 @@ func (m *cacheMiddleware) writeRecord(w http.ResponseWriter, r *http.Request, re
 	if record.ETag != "" {
 		w.Header().Set(httpx.HeaderETag, record.ETag)
 	}
-	w.Header().Set(httpx.HeaderCacheControl, m.cacheControl)
+	if !record.LastModified.IsZero() && w.Header().Get(httpx.HeaderLastModified) == "" {
+		w.Header().Set(httpx.HeaderLastModified, record.LastModified.UTC().Format(http.TimeFormat))
+	}
+	if !m.respectOrigin ||
+		(w.Header().Get(httpx.HeaderCacheControl) == "" && w.Header().Get(httpx.HeaderExpires) == "") {
+		w.Header().Set(httpx.HeaderCacheControl, m.cacheControl)
+	}
+
+	if notModified {
+		w.Header().Del(httpx.HeaderContentLength)
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+
 	w.WriteHeader(record.StatusCode)
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(record.Body)
@@ -291,27 +467,38 @@ type fetchResult struct {
 	record    Record
 	cacheable bool
 	stored    bool
+	base      string
+	key       string
+	vary      []string
+	stale     *Record
+	fwdStatus int
 }
 
 // serveMiss fetches the response from the origin, coalescing concurrent
-// misses for the same key when singleflight is enabled.
-func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, key string) {
+// misses for the same key when singleflight is enabled. fallback is set when a
+// stale response may replace a failed origin response.
+func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, base, key string, fallback *Record) {
 	// Provisional status so responses that cannot be buffered (and therefore
 	// finalize before the outcome is known) still describe the outcome. It is
 	// replaced with fwd-status and stored once a buffered response completes.
 	m.setCacheStatus(w, CacheStatus{Fwd: "miss"})
 
+	sfKey := key
+	if sfKey == "" {
+		sfKey = base
+	}
+
 	if !m.singleflight {
-		m.fetchAndWrite(w, r, key)
+		m.fetchAndWrite(w, r, base, fallback)
 		return
 	}
 
-	v, err, leader := m.group.Do(key, func() (any, error) {
-		return m.fetchAndWrite(w, r, key), nil
+	v, err, leader := m.group.Do(sfKey, func() (any, error) {
+		return m.fetchAndWrite(w, r, base, fallback), nil
 	})
 	if err != nil {
 		// The leader panicked. Serve this request independently.
-		m.fetchAndWrite(w, r, key)
+		m.fetchAndWrite(w, r, base, fallback)
 		return
 	}
 	if leader {
@@ -320,98 +507,171 @@ func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, key 
 	}
 
 	result := v.(fetchResult)
-	if result.cacheable {
-		m.writeRecord(w, r, result.record, CacheStatus{
-			Fwd:       "miss",
-			FwdStatus: result.record.StatusCode,
-			Stored:    result.stored,
-		})
+	if result.stale != nil {
+		m.serveStaleOnError(w, r, *result.stale, result.fwdStatus, "stale")
 		return
+	}
+	if result.cacheable {
+		// When the group key was the base key, the leader may have stored a
+		// variant for different Vary values. Only replay a matching response.
+		if variantCacheKey(result.base, result.vary, r) == result.key {
+			m.writeRecord(w, r, result.record, CacheStatus{
+				Fwd:       "miss",
+				FwdStatus: result.record.StatusCode,
+				Stored:    result.stored,
+			}, CurrentAge(result.record, time.Now()))
+			return
+		}
 	}
 	// Non-cacheable responses cannot be replayed safely, so execute the
 	// handler independently.
-	m.fetchAndWrite(w, r, key)
+	m.fetchAndWrite(w, r, base, fallback)
+}
+
+// responseStorable reports whether a fetched response may enter the cache.
+func (m *cacheMiddleware) responseStorable(status int, headers http.Header) bool {
+	if !m.statusCodeMap[status] || status == http.StatusNotModified {
+		return false
+	}
+	if !m.respectOrigin {
+		return true
+	}
+	d := ParseCacheControl(headers.Values(httpx.HeaderCacheControl))
+	if !m.directivesStorable(d, headers) {
+		return false
+	}
+	// A response that is never fresh needs validators to be worth storing.
+	if d.FreshnessLifetime(headers, m.cfg.DefaultTTL, time.Now()) <= 0 &&
+		headers.Get(httpx.HeaderETag) == "" && headers.Get(httpx.HeaderLastModified) == "" {
+		return false
+	}
+	return true
+}
+
+// directivesStorable reports whether the origin directives allow a shared
+// cache to store the response.
+func (m *cacheMiddleware) directivesStorable(d Directives, headers http.Header) bool {
+	if d.NoStore {
+		return false
+	}
+	if len(headers.Values(httpx.HeaderSetCookie)) > 0 && !m.cacheSetCookie {
+		return false
+	}
+	if d.Private && !m.cachePrivate {
+		return false
+	}
+	if _, star := ParseVary(headers.Values(httpx.HeaderVary)); star {
+		return false
+	}
+	return true
 }
 
 // fetchAndWrite runs the handler, stores the response when cacheable, and
-// writes it to w.
-func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, key string) fetchResult {
+// writes it to w. When fallback is set, the response is buffered so a 5xx can
+// be replaced by the stale record.
+func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, base string, fallback *Record) fetchResult {
 	recorder := &cacheResponseRecorder{
 		ResponseBuffer:     rwutil.NewResponseBuffer(w, m.cfg.MaxBodySize),
 		statusCodeMap:      m.statusCodeMap,
 		cacheStatusHeader:  m.cacheStatusHeader,
 		legacyStatusHeader: m.legacyStatusHeader,
+		storable:           m.responseStorable,
+		bufferAll:          fallback != nil,
+		suppressBody:       r.Method == http.MethodHead,
+	}
+	if recorder.bufferAll {
+		recorder.baseHeaders = cloneHeader(w.Header())
 	}
 
 	m.next.ServeHTTP(recorder, r)
+	if r.Context().Err() != nil {
+		// The request was canceled or the background refresh timed out; never
+		// store a response that may be incomplete.
+		return fetchResult{}
+	}
+
+	if recorder.hijacked {
+		return fetchResult{}
+	}
+
+	// A failed origin response may be replaced by stale content. The response
+	// was buffered only when the request allowed that fallback.
+	if fallback != nil && recorder.Buffering && recorder.Status >= http.StatusInternalServerError {
+		recorder.restoreHeaders()
+		m.serveStaleOnError(w, r, *fallback, recorder.Status, "stale")
+		return fetchResult{stale: fallback, fwdStatus: recorder.Status}
+	}
 
 	var result fetchResult
-	var eTag string
-	var lastModified time.Time
+	var outcome storedResponse
 	stored := false
 
 	// A response that overflowed MaxBodySize or was flushed before storing has
 	// already been committed to the client; never store its (reset) buffer.
-	if recorder.shouldCache && recorder.Buffering {
-		lastModified = time.Now().UTC().Truncate(time.Second)
-		record := Record{
-			StatusCode:   recorder.Status,
-			Headers:      recorder.headers,
-			Body:         slices.Clone(recorder.Buf.Bytes()),
-			LastModified: lastModified,
-			StoredAt:     time.Now(),
-			VaryHeaders:  extractVaryHeaders(r, m.cfg.Vary),
+	if recorder.shouldCache && recorder.Buffering && r.Method != http.MethodHead {
+		outcome = m.storeBuffered(r, base, recorder, time.Now())
+		stored = outcome.stored
+		if outcome.record.StatusCode != 0 {
+			result = fetchResult{
+				record:    outcome.record,
+				cacheable: true,
+				stored:    stored,
+				base:      base,
+				key:       outcome.key,
+				vary:      outcome.vary,
+			}
 		}
-
-		if zconfig.OrDefault(m.cfg.ETag, true) {
-			hash := sha256.Sum256(record.Body)
-			eTag = fmt.Sprintf(`"%s"`, hex.EncodeToString(hash[:]))
-			record.ETag = eTag
-		}
-
-		ttl := m.cfg.DefaultTTL
-		if m.staleTTL > 0 {
-			ttl += m.staleTTL
-		}
-		if err := m.store.Set(context.WithoutCancel(r.Context()), key, record, ttl); err != nil {
-			// Log error but don't fail the request
-			// (better to serve the response than fail because cache is unavailable)
-			log.GetGlobalLogger().Error("Cache store set failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
-		} else {
-			stored = true
-		}
-
-		result = fetchResult{record: record, cacheable: true, stored: stored}
 	}
 
-	if !recorder.hijacked {
-		m.setCacheStatus(recorder, CacheStatus{
-			Fwd:       "miss",
-			FwdStatus: recorder.Status,
-			Stored:    stored,
-		})
-	}
+	m.setCacheStatus(recorder, CacheStatus{
+		Fwd:       "miss",
+		FwdStatus: recorder.Status,
+		Stored:    stored,
+	})
 
+	finalCacheControl := m.cacheControl
+	if m.respectOrigin &&
+		(recorder.Header().Get(httpx.HeaderCacheControl) != "" || recorder.Header().Get(httpx.HeaderExpires) != "") {
+		finalCacheControl = ""
+	}
 	// Finalize writes the response with proper headers
-	recorder.Finalize(eTag, m.cacheControl, zconfig.OrDefault(m.cfg.ETag, true), zconfig.OrDefault(m.cfg.LastModified, true), lastModified)
+	recorder.Finalize(outcome.etag, finalCacheControl, zconfig.OrDefault(m.cfg.ETag, true), zconfig.OrDefault(m.cfg.LastModified, true), outcome.lastModified)
 
 	return result
 }
 
 // refresh revalidates a stale entry in the background.
-func (m *cacheMiddleware) refresh(r *http.Request, key string) {
-	if _, loaded := m.refreshing.LoadOrStore(key, struct{}{}); loaded {
+func (m *cacheMiddleware) refresh(r *http.Request, base, key string, record Record) {
+	sfKey := key
+	if sfKey == "" {
+		sfKey = base
+	}
+	if _, loaded := m.refreshing.LoadOrStore(sfKey, struct{}{}); loaded {
 		return
 	}
 
 	// Detach the request from the client connection so the refresh can finish
-	// after the stale response has been written.
-	req := r.Clone(context.WithoutCancel(r.Context()))
+	// after the stale response has been written, but bound the refresh so a
+	// stalled origin cannot block future refreshes for this key.
+	timeout := m.cfg.RefreshTimeout
+	if timeout <= 0 {
+		timeout = DefaultRefreshTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
+	req := r.Clone(ctx)
 
 	go func() {
-		defer m.refreshing.Delete(key)
-		_, _, _ = m.group.Do(key, func() (any, error) {
-			m.fetchAndWrite(&discardWriter{}, req, key)
+		defer cancel()
+		defer m.refreshing.Delete(sfKey)
+		if m.respectOrigin && hasValidators(record) {
+			_, _, _ = m.group.Do(sfKey, func() (any, error) {
+				m.doRevalidate(&discardWriter{}, req, base, key, record, "stale", false, true)
+				return nil, nil
+			})
+			return
+		}
+		_, _, _ = m.group.Do(sfKey, func() (any, error) {
+			m.fetchAndWrite(&discardWriter{}, req, base, nil)
 			return nil, nil
 		})
 	}()
@@ -434,10 +694,42 @@ func (d *discardWriter) Write(p []byte) (int, error) { return len(p), nil }
 
 func (d *discardWriter) WriteHeader(int) {}
 
+// cacheStatusWriter records the response status while passing it through. It is
+// used to decide whether an unsafe request should invalidate the cache.
+type cacheStatusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *cacheStatusWriter) WriteHeader(code int) {
+	if rwutil.IsInformational(code) {
+		w.ResponseWriter.WriteHeader(code)
+		return
+	}
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+// Write is intentionally not overridden. The embedded ResponseWriter promotes
+// it, so the wrapper is not an output sink. A handler that writes without an
+// explicit WriteHeader is treated as an implicit 200 by the caller.
+
+func (w *cacheStatusWriter) Flush() {
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+func (w *cacheStatusWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 // cacheControlValue appends stale-while-revalidate to the configured
 // Cache-Control header when stale responses are enabled.
 func cacheControlValue(c Config) string {
-	if c.StaleTTL <= 0 || strings.Contains(strings.ToLower(c.CacheControl), "stale-while-revalidate") {
+	if c.StaleTTL <= 0 || strings.Contains(strings.ToLower(c.CacheControl), httpx.CacheControlStaleWhileRevalidate) {
 		return c.CacheControl
 	}
 	seconds := int(c.StaleTTL / time.Second)
@@ -458,7 +750,14 @@ type cacheResponseRecorder struct {
 	statusCodeMap      map[int]bool
 	cacheStatusHeader  string
 	legacyStatusHeader string
-	hijacked           bool
+	storable           func(status int, headers http.Header) bool
+	// bufferAll defers the response even when it is not storable, so a
+	// revalidation or stale-if-error fallback can inspect it first.
+	bufferAll   bool
+	baseHeaders http.Header
+	// suppressBody drops the buffered body from HEAD responses.
+	suppressBody bool
+	hijacked     bool
 }
 
 // WriteHeader captures the status code and determines if response should be cached.
@@ -466,34 +765,31 @@ func (c *cacheResponseRecorder) WriteHeader(statusCode int) {
 	if c.HasWritten || c.hijacked {
 		return
 	}
+	if rwutil.IsInformational(statusCode) {
+		c.ResponseBuffer.WriteHeader(statusCode)
+		return
+	}
 	c.ResponseBuffer.WriteHeader(statusCode)
 	c.shouldCache = c.statusCodeMap[statusCode]
+	if c.shouldCache && c.storable != nil && !c.storable(statusCode, c.Header()) {
+		c.shouldCache = false
+	}
 
 	if c.shouldCache {
 		c.headers = make(map[string][]string)
 		for k, v := range c.Header() {
-			// Cache status headers are diagnostics for this response, not stored
-			// content.
-			if c.cacheStatusHeader != "" && strings.EqualFold(k, c.cacheStatusHeader) {
-				continue
-			}
-			if c.legacyStatusHeader != "" && strings.EqualFold(k, c.legacyStatusHeader) {
-				continue
-			}
-			// Skip hop-by-hop and sensitive headers per RFC 9111
-			switch k {
-			case httpx.HeaderSetCookie, httpx.HeaderConnection, httpx.HeaderKeepAlive,
-				httpx.HeaderAuthorization, httpx.HeaderProxyAuthenticate, httpx.HeaderProxyAuthorization,
-				httpx.HeaderTE, httpx.HeaderTrailer, httpx.HeaderTransferEncoding, httpx.HeaderUpgrade:
+			if skipStoredHeader(k, c.cacheStatusHeader, c.legacyStatusHeader) {
 				continue
 			}
 			copied := make([]string, len(v))
 			copy(copied, v)
 			c.headers[k] = copied
 		}
-		// Don't write header yet - defer until Finalize (we're caching)
-	} else if !c.HeaderWritten {
-		// Not caching - write through immediately to avoid status code loss
+	}
+
+	// Defer writing while buffering, either to store the response or because a
+	// stale-if-error fallback may need to replace it.
+	if !c.shouldCache && !c.bufferAll && !c.HeaderWritten {
 		c.ResponseWriter.WriteHeader(statusCode)
 		c.HeaderWritten = true
 	}
@@ -510,7 +806,7 @@ func (c *cacheResponseRecorder) Write(p []byte) (int, error) {
 	if !c.HasWritten && c.Buffering {
 		c.WriteHeader(http.StatusOK)
 	}
-	if !c.ShouldCache() {
+	if !c.Buffering || (!c.shouldCache && !c.bufferAll) {
 		return c.ResponseWriter.Write(p)
 	}
 	return c.ResponseBuffer.Write(p)
@@ -535,8 +831,9 @@ func (c *cacheResponseRecorder) Finalize(etag, cacheControl string, enableETag, 
 		return
 	}
 
-	// If we're not caching, the response has already been written through
-	if !c.shouldCache {
+	// If we're not caching and were not asked to buffer everything, the
+	// response has already been written through.
+	if !c.shouldCache && !c.bufferAll {
 		return
 	}
 
@@ -546,17 +843,31 @@ func (c *cacheResponseRecorder) Finalize(etag, cacheControl string, enableETag, 
 	}
 
 	// Set cache headers before writing
-	if cacheControl != "" {
-		c.ResponseWriter.Header().Set(httpx.HeaderCacheControl, cacheControl)
-	}
-	if enableETag && etag != "" {
-		c.ResponseWriter.Header().Set(httpx.HeaderETag, etag)
-	}
-	if enableLastMod && !lastModified.IsZero() {
-		c.ResponseWriter.Header().Set(httpx.HeaderLastModified, lastModified.UTC().Format(http.TimeFormat))
+	if c.shouldCache {
+		if cacheControl != "" {
+			c.ResponseWriter.Header().Set(httpx.HeaderCacheControl, cacheControl)
+		}
+		if enableETag && etag != "" {
+			c.ResponseWriter.Header().Set(httpx.HeaderETag, etag)
+		}
+		if enableLastMod && !lastModified.IsZero() {
+			c.ResponseWriter.Header().Set(httpx.HeaderLastModified, lastModified.UTC().Format(http.TimeFormat))
+		}
 	}
 
+	if c.suppressBody {
+		c.Buf.Reset()
+	}
 	c.Commit()
+}
+
+// restoreHeaders rolls the client's header map back to its pre-request state.
+// It is used when a failed origin response is replaced by a stale record.
+func (c *cacheResponseRecorder) restoreHeaders() {
+	if c.baseHeaders == nil || c.ResponseWriter == nil {
+		return
+	}
+	replaceHeaders(c.Header(), c.baseHeaders)
 }
 
 func (c *cacheResponseRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
@@ -573,36 +884,11 @@ func (c *cacheResponseRecorder) Flush() {
 	}
 
 	c.shouldCache = false
+	if c.suppressBody {
+		c.Buf.Reset()
+	}
 	flusher, _ := c.ResponseWriter.(http.Flusher)
 	c.FlushTo(flusher, nil)
-}
-
-// generateCacheKey creates a cache key from request method, URL, and vary headers.
-// GET and HEAD share the same cache key per RFC 7231.
-func generateCacheKey(r *http.Request, vary []string) string {
-	var b strings.Builder
-	b.Grow(len(r.Host) + len(r.URL.Path) + len(r.URL.RawQuery) + 32)
-	b.WriteString(r.Host)
-	b.WriteByte('|')
-	// Treat HEAD as GET for cache key purposes
-	if r.Method == http.MethodHead {
-		b.WriteString(http.MethodGet)
-	} else {
-		b.WriteString(r.Method)
-	}
-	b.WriteByte('|')
-	b.WriteString(r.URL.Path)
-	b.WriteByte('|')
-	b.WriteString(r.URL.RawQuery)
-	for _, header := range vary {
-		if value := r.Header.Get(header); value != "" {
-			b.WriteByte('|')
-			b.WriteString(header)
-			b.WriteByte('=')
-			b.WriteString(value)
-		}
-	}
-	return b.String()
 }
 
 // mergeVaryHeaders appends Vary values that are not already present, comparing

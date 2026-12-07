@@ -379,7 +379,6 @@ func TestCache_CacheStatusHeader(t *testing.T) {
 		for name, headers := range map[string]map[string]string{
 			"Authorization": {httpx.HeaderAuthorization: "Bearer token"},
 			"Cookie":        {httpx.HeaderCookie: "session=1"},
-			"no-cache":      {httpx.HeaderCacheControl: httpx.CacheControlNoCache},
 			"no-store":      {httpx.HeaderCacheControl: httpx.CacheControlNoStore},
 		} {
 			t.Run(name, func(t *testing.T) {
@@ -392,6 +391,13 @@ func TestCache_CacheStatusHeader(t *testing.T) {
 				assertCacheStatus(t, w.Header(), "fwd=bypass")
 			})
 		}
+
+		// no-cache revalidates by fetching again; it does not bypass the cache.
+		req := httptest.NewRequest(http.MethodGet, "/test", nil)
+		req.Header.Set(httpx.HeaderCacheControl, httpx.CacheControlNoCache)
+		w := httptest.NewRecorder()
+		cacheMiddleware(handler).ServeHTTP(w, req)
+		assertCacheStatus(t, w.Header(), "fwd=miss")
 	})
 
 	t.Run("custom header name", func(t *testing.T) {
@@ -450,10 +456,13 @@ func TestCache_CacheStatusHeader(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/legacy-stale", nil)
 		stale := Record{
 			StatusCode: http.StatusOK,
-			Body:       []byte("stale"),
-			StoredAt:   time.Now().Add(-90 * time.Second),
+			Headers: map[string][]string{
+				httpx.HeaderCacheControl: {"public, max-age=60, stale-while-revalidate=60"},
+			},
+			Body:     []byte("stale"),
+			StoredAt: time.Now().Add(-90 * time.Second),
 		}
-		zhtest.AssertNoError(t, store.Set(context.Background(), generateCacheKey(req, DefaultConfig.Vary), stale, 2*time.Minute))
+		seedCache(t, store, req, DefaultConfig.Vary, stale, 2*time.Minute)
 
 		w := httptest.NewRecorder()
 		cacheMiddleware(handler).ServeHTTP(w, req)
@@ -558,7 +567,7 @@ func TestCache_CacheStatusNotStored(t *testing.T) {
 			w := httptest.NewRecorder()
 			cacheMiddleware(handler).ServeHTTP(w, req)
 
-			record, found, err := store.Get(context.Background(), generateCacheKey(req, DefaultConfig.Vary))
+			record, found, err := store.Get(context.Background(), testCacheKey(req, DefaultConfig.Vary))
 			zhtest.AssertNoError(t, err)
 			zhtest.AssertTrue(t, found)
 			for name := range record.Headers {
@@ -568,6 +577,19 @@ func TestCache_CacheStatusNotStored(t *testing.T) {
 			}
 		})
 	}
+}
+
+func testCacheKey(r *http.Request, vary []string) string {
+	return variantCacheKey(baseCacheKey(r), vary, r)
+}
+
+func seedCache(t *testing.T, store Store, r *http.Request, vary []string, record Record, ttl time.Duration) string {
+	t.Helper()
+	base := baseCacheKey(r)
+	zhtest.AssertNoError(t, store.Set(context.Background(), metaCacheKey(base), newMetaRecord(vary), max(ttl, time.Hour)))
+	key := variantCacheKey(base, vary, r)
+	zhtest.AssertNoError(t, store.Set(context.Background(), key, record, ttl))
+	return key
 }
 
 // assertCacheStatus checks that the Cache-Status header contains every given

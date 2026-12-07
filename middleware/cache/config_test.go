@@ -14,6 +14,7 @@ func TestDefaultCacheConfig(t *testing.T) {
 
 		zhtest.AssertEqual(t, "private, max-age=60", cfg.CacheControl)
 		zhtest.AssertEqual(t, time.Minute, cfg.DefaultTTL)
+		zhtest.AssertEqual(t, DefaultRefreshTimeout, cfg.RefreshTimeout)
 		zhtest.AssertEqual(t, 10*1024*1024, cfg.MaxBodySize)
 		zhtest.AssertEqual(t, 10000, *cfg.MaxEntries)
 		zhtest.AssertTrue(t, *cfg.ETag)
