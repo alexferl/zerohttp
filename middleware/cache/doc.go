@@ -72,6 +72,15 @@
 // variant for its URL, as required by RFC 9111 §4.4. Range and protocol upgrade
 // requests bypass the cache.
 //
+// To invalidate a URL programmatically, call [Invalidate] with the configured
+// store. The URL must be absolute, and its host, path, and query must match the
+// incoming request. Variant records expire according to their own TTL:
+//
+//	u, _ := url.Parse("https://example.com/assets/app.js")
+//	if err := cache.Invalidate(ctx, store, u); err != nil {
+//	    return err
+//	}
+//
 // # Stale-While-Revalidate
 //
 // Set StaleTTL to keep serving a cached response after DefaultTTL while it is
