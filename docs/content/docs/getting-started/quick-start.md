@@ -89,6 +89,7 @@ curl -X POST http://localhost:8080/users \
 
 ## Next
 
+- [Quick Start with OpenAPI]({{< ref "/docs/getting-started/quick-start-openapi" >}}): the same API with typed handlers and a generated spec.
 - [Routing]({{< ref "/docs/guides/routing" >}})
 - [Request binding and validation]({{< ref "/docs/guides/binding-and-validation" >}})
 - [Error handling]({{< ref "/docs/guides/errors" >}})

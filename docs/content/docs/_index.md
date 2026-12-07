@@ -14,6 +14,7 @@ on `net/http` rather than replacing it: your handlers are standard
   {{< card link="getting-started/quick-start" title="Quick Start" icon="lightning-bolt" >}}
   {{< card link="guides" title="Guides" icon="code" >}}
   {{< card link="middleware" title="Middleware" icon="server" >}}
+  {{< card link="openapi" title="OpenAPI 3.1" icon="book-open" >}}
   {{< card link="benchmarks" title="Benchmarks" icon="chart-bar" >}}
   {{< card link="examples" title="Examples" icon="terminal" >}}
 {{< /cards >}}
@@ -28,7 +29,7 @@ on `net/http` rather than replacing it: your handlers are standard
   Problem Details automatically.
 - **Batteries included.** 37 middleware packages covering auth, caching,
   rate limiting, compression, resilience, and HTTP standards.
-- **OpenAPI 3.1.** Generate a spec from typed handlers and the same structs
-  used for binding and validation.
+- **[OpenAPI 3.1]({{< ref "/docs/openapi" >}}).** Generate a spec from typed
+  handlers and the same structs used for binding and validation.
 
 API reference lives on [pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp).

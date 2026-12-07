@@ -16,7 +16,7 @@ layout: hextra-home
 
 <div style="margin-bottom: 3rem;">
 {{< hextra/hero-subtitle >}}
-  Built on net/http with zero external dependencies. Typed handlers, RFC 9457 errors, validation, and secure defaults out of the box.
+  Built on net/http with zero external dependencies. Typed handlers, OpenAPI 3.1, RFC 9457 errors, validation, and secure defaults out of the box.
 {{< /hextra/hero-subtitle >}}
 </div>
 

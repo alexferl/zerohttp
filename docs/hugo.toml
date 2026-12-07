@@ -38,12 +38,12 @@ base = "https://github.com/alexferl/zerohttp/edit/master/docs/content"
 
 [menu]
 [[menu.main]]
-name = "Docs"
+name = "Documentation"
 pageRef = "/docs"
 weight = 1
 [[menu.main]]
-name = "Benchmarks"
-pageRef = "/docs/benchmarks"
+name = "API Reference"
+url = "https://pkg.go.dev/github.com/alexferl/zerohttp"
 weight = 2
 [[menu.main]]
 name = "GitHub"
