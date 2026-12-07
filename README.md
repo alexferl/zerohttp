@@ -104,7 +104,7 @@ curl http://localhost:8080/hello/world
 ## Examples
 
 See the [`examples/`](examples/) directory for focused examples, or
-[`zerohttp-example`](https://github.com/alexferl/zerohttp-example) for a complete
+[`zerohttp-example-shop`](https://github.com/alexferl/zerohttp-example-shop) for a complete
 service using MongoDB, Redis, JWT authentication, rate limiting, and
 observability. Integrations built on zerohttp — Redis storage, JWT/JWKS
 authentication, OpenTelemetry tracing, and distributed rate-limit stores — live
