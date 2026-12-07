@@ -712,12 +712,9 @@ func (w *cacheStatusWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
-func (w *cacheStatusWriter) Write(p []byte) (int, error) {
-	if w.status == 0 {
-		w.status = http.StatusOK
-	}
-	return w.ResponseWriter.Write(p)
-}
+// Write is intentionally not overridden. The embedded ResponseWriter promotes
+// it, so the wrapper is not an output sink. A handler that writes without an
+// explicit WriteHeader is treated as an implicit 200 by the caller.
 
 func (w *cacheStatusWriter) Flush() {
 	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
