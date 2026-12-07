@@ -18,6 +18,26 @@
 //	    StatusCodes: []int{200, 201, 404},
 //	}))
 //
+// # Headers
+//
+// Standard RFC 9211 Cache-Status headers are sent by default:
+//
+//	Cache-Status: zerohttp; fwd=miss; fwd-status=200; stored
+//	Cache-Status: zerohttp; hit; ttl=59
+//
+// Select a different style with HeaderStyle:
+//
+//	// Legacy X-Cache: HIT/MISS/STALE
+//	cache.New(cache.Config{HeaderStyle: cache.HeaderStyleLegacy})
+//
+//	// Both header sets
+//	cache.New(cache.Config{HeaderStyle: cache.HeaderStyleBoth})
+//
+// CacheStatusHeader overrides the primary header name (the standard header,
+// or the legacy header in legacy mode); in both mode the legacy header is
+// always X-Cache. CacheName overrides the cache identifier used in standard
+// output.
+//
 // # Stale-While-Revalidate
 //
 // Set StaleTTL to keep serving a cached response after DefaultTTL while it is
@@ -28,9 +48,10 @@
 //	    StaleTTL:   5 * time.Minute,
 //	}))
 //
-// Stale responses are marked with "X-Cache: STALE", and the Cache-Control
-// header advertises stale-while-revalidate. Only one background refresh runs
-// per key.
+// Stale responses carry an RFC 9211 Cache-Status entry such as
+// "zerohttp; hit; ttl=-1; detail=stale-while-revalidate", and the
+// Cache-Control header advertises stale-while-revalidate. Only one background
+// refresh runs per key.
 //
 // # Singleflight
 //

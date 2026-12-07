@@ -48,6 +48,21 @@ type Record struct {
 	StoredAt time.Time
 }
 
+// HeaderStyle selects which cache status headers are sent.
+type HeaderStyle string
+
+const (
+	// HeaderStyleLegacy sends the legacy X-Cache header with HIT, MISS, or
+	// STALE values.
+	HeaderStyleLegacy HeaderStyle = "legacy"
+
+	// HeaderStyleStandard sends the RFC 9211 Cache-Status header.
+	HeaderStyleStandard HeaderStyle = "standard"
+
+	// HeaderStyleBoth sends both the legacy and standard headers.
+	HeaderStyleBoth HeaderStyle = "both"
+)
+
 // Config configures the HTTP cache middleware.
 type Config struct {
 	// CacheControl sets the Cache-Control header on responses.
@@ -126,10 +141,25 @@ type Config struct {
 	// Default: [200, 201, 204, 301, 302, 304, 307, 308]
 	StatusCodes []int
 
-	// CacheStatusHeader adds a header to responses indicating cache hit/miss.
-	// Set to empty string to disable.
-	// Default: "X-Cache"
+	// CacheStatusHeader sets the name of the cache status header.
+	// In standard mode it is the RFC 9211 Cache-Status header and defaults to
+	// "Cache-Status". In legacy mode it names the legacy header and defaults
+	// to "X-Cache". In both mode it names the standard header and the legacy
+	// header is always "X-Cache". Set to empty string to disable cache status
+	// headers in every mode.
+	// Default: "Cache-Status" (standard, both); "X-Cache" (legacy)
 	CacheStatusHeader *string
+
+	// HeaderStyle selects which cache status headers are sent. Unknown values
+	// fall back to HeaderStyleStandard.
+	// Default: HeaderStyleStandard
+	HeaderStyle HeaderStyle
+
+	// CacheName identifies this cache in the Cache-Status header (RFC 9211).
+	// It should be a valid Structured Fields token, such as "zerohttp" or
+	// "edge-cache".
+	// Default: "zerohttp"
+	CacheName string
 }
 
 // DefaultMaxEntries is the default maximum number of entries in the in-memory
@@ -150,4 +180,6 @@ var DefaultConfig = Config{
 	ExcludedPaths: []string{},
 	IncludedPaths: []string{},
 	StatusCodes:   []int{200, 201, 204, 301, 302, 304, 307, 308},
+	HeaderStyle:   HeaderStyleStandard,
+	CacheName:     DefaultCacheName,
 }
