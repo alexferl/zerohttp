@@ -341,119 +341,112 @@ func TestCache_Metrics(t *testing.T) {
 	})
 }
 
-func TestCache_XCacheHeader(t *testing.T) {
-	t.Run("sets X-Cache header on miss", func(t *testing.T) {
-		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("response"))
-		})
-
-		cacheMiddleware := New(Config{
-			DefaultTTL: time.Minute,
-		})
-
-		req := httptest.NewRequest(http.MethodGet, "/test", nil)
-		w := httptest.NewRecorder()
-		cacheMiddleware(handler).ServeHTTP(w, req)
-
-		zhtest.AssertEqual(t, httpx.XCacheMiss, w.Header().Get(httpx.HeaderXCache))
+func TestCache_CacheStatusHeader(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("response"))
 	})
 
-	t.Run("sets X-Cache header on hit", func(t *testing.T) {
-		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("response"))
-		})
+	t.Run("reports a miss", func(t *testing.T) {
+		cacheMiddleware := New(Config{DefaultTTL: time.Minute})
 
-		cacheMiddleware := New(Config{
-			DefaultTTL: time.Minute,
-		})
+		w := httptest.NewRecorder()
+		cacheMiddleware(handler).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/test", nil))
 
-		// First request - cache miss
-		req1 := httptest.NewRequest(http.MethodGet, "/test", nil)
+		assertCacheStatus(t, w.Header(), "zerohttp", "fwd=miss", "fwd-status=200", "stored")
+		zhtest.AssertFalse(t, strings.Contains(w.Header().Get(httpx.HeaderCacheStatus), "hit"))
+	})
+
+	t.Run("reports a hit", func(t *testing.T) {
+		cacheMiddleware := New(Config{DefaultTTL: time.Minute})
+
 		w1 := httptest.NewRecorder()
-		cacheMiddleware(handler).ServeHTTP(w1, req1)
+		cacheMiddleware(handler).ServeHTTP(w1, httptest.NewRequest(http.MethodGet, "/test", nil))
+		assertCacheStatus(t, w1.Header(), "fwd=miss")
 
-		zhtest.AssertEqual(t, httpx.XCacheMiss, w1.Header().Get(httpx.HeaderXCache))
-
-		// Second request - cache hit
-		req2 := httptest.NewRequest(http.MethodGet, "/test", nil)
 		w2 := httptest.NewRecorder()
-		cacheMiddleware(handler).ServeHTTP(w2, req2)
-
-		zhtest.AssertEqual(t, httpx.XCacheHit, w2.Header().Get(httpx.HeaderXCache))
+		cacheMiddleware(handler).ServeHTTP(w2, httptest.NewRequest(http.MethodGet, "/test", nil))
+		assertCacheStatus(t, w2.Header(), "zerohttp", "hit", "ttl=")
 	})
 
-	t.Run("does not set X-Cache header on bypassed requests", func(t *testing.T) {
-		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("response"))
-		})
+	t.Run("reports bypassed requests", func(t *testing.T) {
+		cacheMiddleware := New(Config{DefaultTTL: time.Minute})
 
-		cacheMiddleware := New(Config{
-			DefaultTTL: time.Minute,
-		})
+		post := httptest.NewRecorder()
+		cacheMiddleware(handler).ServeHTTP(post, httptest.NewRequest(http.MethodPost, "/test", nil))
+		assertCacheStatus(t, post.Header(), "fwd=method")
 
-		// POST request - should bypass cache
-		req := httptest.NewRequest(http.MethodPost, "/test", nil)
-		w := httptest.NewRecorder()
-		cacheMiddleware(handler).ServeHTTP(w, req)
-
-		zhtest.AssertEmpty(t, w.Header().Get(httpx.HeaderXCache))
+		for name, headers := range map[string]map[string]string{
+			"Authorization": {httpx.HeaderAuthorization: "Bearer token"},
+			"Cookie":        {httpx.HeaderCookie: "session=1"},
+			"no-cache":      {httpx.HeaderCacheControl: httpx.CacheControlNoCache},
+			"no-store":      {httpx.HeaderCacheControl: httpx.CacheControlNoStore},
+		} {
+			t.Run(name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodGet, "/test", nil)
+				for k, v := range headers {
+					req.Header.Set(k, v)
+				}
+				w := httptest.NewRecorder()
+				cacheMiddleware(handler).ServeHTTP(w, req)
+				assertCacheStatus(t, w.Header(), "fwd=bypass")
+			})
+		}
 	})
 
 	t.Run("custom header name", func(t *testing.T) {
-		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("response"))
-		})
-
 		cacheMiddleware := New(Config{
 			DefaultTTL:        time.Minute,
 			CacheStatusHeader: new("X-My-Cache"),
 		})
 
-		// First request - cache miss
-		req1 := httptest.NewRequest(http.MethodGet, "/test", nil)
 		w1 := httptest.NewRecorder()
-		cacheMiddleware(handler).ServeHTTP(w1, req1)
+		cacheMiddleware(handler).ServeHTTP(w1, httptest.NewRequest(http.MethodGet, "/test", nil))
+		zhtest.AssertContains(t, w1.Header().Get("X-My-Cache"), "fwd=miss")
+		zhtest.AssertEmpty(t, w1.Header().Get(httpx.HeaderCacheStatus))
 
-		zhtest.AssertEqual(t, httpx.XCacheMiss, w1.Header().Get("X-My-Cache"))
-		zhtest.AssertEmpty(t, w1.Header().Get(httpx.HeaderXCache))
-
-		// Second request - cache hit
-		req2 := httptest.NewRequest(http.MethodGet, "/test", nil)
 		w2 := httptest.NewRecorder()
-		cacheMiddleware(handler).ServeHTTP(w2, req2)
+		cacheMiddleware(handler).ServeHTTP(w2, httptest.NewRequest(http.MethodGet, "/test", nil))
+		zhtest.AssertContains(t, w2.Header().Get("X-My-Cache"), "hit")
+	})
 
-		zhtest.AssertEqual(t, httpx.XCacheHit, w2.Header().Get("X-My-Cache"))
+	t.Run("custom cache name", func(t *testing.T) {
+		cacheMiddleware := New(Config{DefaultTTL: time.Minute, CacheName: "edge-cache"})
+
+		w := httptest.NewRecorder()
+		cacheMiddleware(handler).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/test", nil))
+		zhtest.AssertTrue(t, strings.HasPrefix(w.Header().Get(httpx.HeaderCacheStatus), "edge-cache; "))
 	})
 
 	t.Run("disabled header", func(t *testing.T) {
-		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("response"))
-		})
-
 		cacheMiddleware := New(Config{
 			DefaultTTL:        time.Minute,
 			CacheStatusHeader: new(""),
 		})
 
-		// First request - cache miss but no header
-		req1 := httptest.NewRequest(http.MethodGet, "/test", nil)
 		w1 := httptest.NewRecorder()
-		cacheMiddleware(handler).ServeHTTP(w1, req1)
+		cacheMiddleware(handler).ServeHTTP(w1, httptest.NewRequest(http.MethodGet, "/test", nil))
+		zhtest.AssertEmpty(t, w1.Header().Get(httpx.HeaderCacheStatus))
 
-		zhtest.AssertEmpty(t, w1.Header().Get(httpx.HeaderXCache))
-
-		// Second request - cache hit but no header
-		req2 := httptest.NewRequest(http.MethodGet, "/test", nil)
 		w2 := httptest.NewRecorder()
-		cacheMiddleware(handler).ServeHTTP(w2, req2)
-
-		zhtest.AssertEmpty(t, w2.Header().Get(httpx.HeaderXCache))
+		cacheMiddleware(handler).ServeHTTP(w2, httptest.NewRequest(http.MethodGet, "/test", nil))
+		zhtest.AssertEmpty(t, w2.Header().Get(httpx.HeaderCacheStatus))
 	})
+}
+
+// assertCacheStatus checks that the Cache-Status header contains every given
+// parameter.
+func assertCacheStatus(t *testing.T, header http.Header, params ...string) {
+	t.Helper()
+	value := header.Get(httpx.HeaderCacheStatus)
+	if value == "" {
+		t.Fatalf("expected a %s header, got none", httpx.HeaderCacheStatus)
+	}
+	for _, param := range params {
+		if !strings.Contains(value, param) {
+			t.Fatalf("expected %q to contain %q", value, param)
+		}
+	}
 }
 
 func TestCache_NonCacheableResponseBody(t *testing.T) {

@@ -28,9 +28,10 @@
 //	    StaleTTL:   5 * time.Minute,
 //	}))
 //
-// Stale responses are marked with "X-Cache: STALE", and the Cache-Control
-// header advertises stale-while-revalidate. Only one background refresh runs
-// per key.
+// Stale responses carry an RFC 9211 Cache-Status entry such as
+// "zerohttp; hit; ttl=-1; detail=stale-while-revalidate", and the
+// Cache-Control header advertises stale-while-revalidate. Only one background
+// refresh runs per key.
 //
 // # Singleflight
 //

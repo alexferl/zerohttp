@@ -179,7 +179,7 @@ func TestCache_StaleWhileRevalidate(t *testing.T) {
 
 	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
 	zhtest.AssertEqual(t, "stale", rec.Body.String())
-	zhtest.AssertEqual(t, httpx.XCacheStale, rec.Header().Get(httpx.HeaderXCache))
+	assertCacheStatus(t, rec.Header(), "hit", "ttl=-", "detail=stale-while-revalidate")
 	zhtest.AssertContains(t, rec.Header().Get(httpx.HeaderCacheControl), "stale-while-revalidate=60")
 
 	waitFor(t, 2*time.Second, func() bool { return calls.Load() == 1 })
@@ -194,7 +194,7 @@ func TestCache_StaleWhileRevalidate(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/swr", nil))
 
 	zhtest.AssertEqual(t, "fresh", rec.Body.String())
-	zhtest.AssertEqual(t, httpx.XCacheHit, rec.Header().Get(httpx.HeaderXCache))
+	assertCacheStatus(t, rec.Header(), "hit")
 
 	families := reg.Gather()
 	var staleCount uint64
@@ -297,7 +297,7 @@ func TestCache_StaleBeyondWindow(t *testing.T) {
 
 	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
 	zhtest.AssertEqual(t, "fresh", rec.Body.String())
-	zhtest.AssertEqual(t, httpx.XCacheMiss, rec.Header().Get(httpx.HeaderXCache))
+	assertCacheStatus(t, rec.Header(), "fwd=miss")
 	zhtest.AssertEqual(t, int32(1), calls.Load())
 }
 
@@ -332,7 +332,7 @@ func TestCache_StaleDisabledTreatsOldAsFresh(t *testing.T) {
 	h.ServeHTTP(rec, req)
 
 	zhtest.AssertEqual(t, "stale", rec.Body.String())
-	zhtest.AssertEqual(t, httpx.XCacheHit, rec.Header().Get(httpx.HeaderXCache))
+	assertCacheStatus(t, rec.Header(), "hit")
 	zhtest.AssertEqual(t, int32(0), calls.Load())
 }
 

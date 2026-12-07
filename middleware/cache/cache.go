@@ -41,7 +41,11 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	}
 
 	// Determine cache status header name (empty string means disabled)
-	cacheStatusHeader := zconfig.OrDefault(c.CacheStatusHeader, httpx.HeaderXCache)
+	cacheStatusHeader := zconfig.OrDefault(c.CacheStatusHeader, httpx.HeaderCacheStatus)
+	cacheName := c.CacheName
+	if cacheName == "" {
+		cacheName = DefaultCacheName
+	}
 
 	var store Store
 	if c.Store != nil {
@@ -61,6 +65,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			store:              store,
 			statusCodeMap:      statusCodeMap,
 			cacheStatusHeader:  cacheStatusHeader,
+			cacheName:          cacheName,
 			cacheControl:       cacheControl,
 			staleTTL:           c.StaleTTL,
 			singleflight:       singleflightEnabled,
@@ -78,6 +83,7 @@ type cacheMiddleware struct {
 	store              Store
 	statusCodeMap      map[int]bool
 	cacheStatusHeader  string
+	cacheName          string
 	cacheControl       string
 	staleTTL           time.Duration
 	singleflight       bool
@@ -90,6 +96,7 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	reg := metrics.SafeRegistry(metrics.GetRegistry(r.Context()))
 
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		m.setCacheStatus(w, CacheStatus{Fwd: "method"})
 		m.next.ServeHTTP(w, r)
 		return
 	}
@@ -105,6 +112,7 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	// another.
 	if !m.cacheAuthenticated &&
 		(r.Header.Get(httpx.HeaderAuthorization) != "" || r.Header.Get(httpx.HeaderCookie) != "") {
+		m.setCacheStatus(w, CacheStatus{Fwd: "bypass"})
 		m.next.ServeHTTP(w, r)
 		return
 	}
@@ -116,6 +124,7 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	// Note: Per RFC 9111, no-cache means revalidate, not bypass. We treat it as
 	// bypass for simplicity, which is a common implementation choice.
 	if r.Header.Get(httpx.HeaderCacheControl) == httpx.CacheControlNoCache || r.Header.Get(httpx.HeaderCacheControl) == httpx.CacheControlNoStore {
+		m.setCacheStatus(w, CacheStatus{Fwd: "bypass"})
 		m.next.ServeHTTP(w, r)
 		return
 	}
@@ -131,11 +140,21 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		switch m.freshness(record) {
 		case freshnessFresh:
 			reg.Counter("cache_requests_total", "result").WithLabelValues("hit").Inc()
-			m.writeRecord(w, r, record, httpx.XCacheHit)
+			ttl := m.cfg.DefaultTTL
+			if !record.StoredAt.IsZero() {
+				ttl -= time.Since(record.StoredAt)
+			}
+			ttl = max(ttl, 0)
+			m.writeRecord(w, r, record, CacheStatus{Hit: true, TTL: &ttl})
 			return
 		case freshnessStale:
 			reg.Counter("cache_requests_total", "result").WithLabelValues("stale").Inc()
-			m.writeRecord(w, r, record, httpx.XCacheStale)
+			ttl := StaleTTL(time.Since(record.StoredAt) - m.cfg.DefaultTTL)
+			m.writeRecord(w, r, record, CacheStatus{
+				Hit:    true,
+				TTL:    &ttl,
+				Detail: httpx.CacheControlStaleWhileRevalidate,
+			})
 			m.refresh(r, key)
 			return
 		case freshnessExpired:
@@ -173,11 +192,18 @@ func (m *cacheMiddleware) freshness(record Record) freshness {
 	}
 }
 
-// writeRecord writes a cached record to the response writer.
-func (m *cacheMiddleware) writeRecord(w http.ResponseWriter, r *http.Request, record Record, cacheStatus string) {
-	if m.cacheStatusHeader != "" {
-		w.Header().Set(m.cacheStatusHeader, cacheStatus)
+// setCacheStatus writes an RFC 9211 Cache-Status header when enabled.
+func (m *cacheMiddleware) setCacheStatus(w http.ResponseWriter, status CacheStatus) {
+	if m.cacheStatusHeader == "" {
+		return
 	}
+	status.Name = m.cacheName
+	w.Header().Set(m.cacheStatusHeader, status.String())
+}
+
+// writeRecord writes a cached record to the response writer.
+func (m *cacheMiddleware) writeRecord(w http.ResponseWriter, r *http.Request, record Record, status CacheStatus) {
+	m.setCacheStatus(w, status)
 
 	// Only return 304 if If-None-Match was actually provided
 	if ifNoneMatch := r.Header.Get(httpx.HeaderIfNoneMatch); ifNoneMatch != "" && etag.Matches(ifNoneMatch, record.ETag) {
@@ -226,14 +252,16 @@ func (m *cacheMiddleware) writeRecord(w http.ResponseWriter, r *http.Request, re
 type fetchResult struct {
 	record    Record
 	cacheable bool
+	stored    bool
 }
 
 // serveMiss fetches the response from the origin, coalescing concurrent
 // misses for the same key when singleflight is enabled.
 func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, key string) {
-	if m.cacheStatusHeader != "" {
-		w.Header().Set(m.cacheStatusHeader, httpx.XCacheMiss)
-	}
+	// Provisional status so responses that cannot be buffered (and therefore
+	// finalize before the outcome is known) still describe the outcome. It is
+	// replaced with fwd-status and stored once a buffered response completes.
+	m.setCacheStatus(w, CacheStatus{Fwd: "miss"})
 
 	if !m.singleflight {
 		m.fetchAndWrite(w, r, key)
@@ -255,7 +283,11 @@ func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, key 
 
 	result := v.(fetchResult)
 	if result.cacheable {
-		m.writeRecord(w, r, result.record, httpx.XCacheMiss)
+		m.writeRecord(w, r, result.record, CacheStatus{
+			Fwd:       "miss",
+			FwdStatus: result.record.StatusCode,
+			Stored:    result.stored,
+		})
 		return
 	}
 	// Non-cacheable responses cannot be replayed safely, so execute the
@@ -267,8 +299,9 @@ func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, key 
 // writes it to w.
 func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, key string) fetchResult {
 	recorder := &cacheResponseRecorder{
-		ResponseBuffer: rwutil.NewResponseBuffer(w, m.cfg.MaxBodySize),
-		statusCodeMap:  m.statusCodeMap,
+		ResponseBuffer:    rwutil.NewResponseBuffer(w, m.cfg.MaxBodySize),
+		statusCodeMap:     m.statusCodeMap,
+		cacheStatusHeader: m.cacheStatusHeader,
 	}
 
 	m.next.ServeHTTP(recorder, r)
@@ -276,6 +309,7 @@ func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, 
 	var result fetchResult
 	var eTag string
 	var lastModified time.Time
+	stored := false
 
 	// A response that overflowed MaxBodySize or was flushed before storing has
 	// already been committed to the client; never store its (reset) buffer.
@@ -304,9 +338,19 @@ func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, 
 			// Log error but don't fail the request
 			// (better to serve the response than fail because cache is unavailable)
 			log.GetGlobalLogger().Error("Cache store set failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
+		} else {
+			stored = true
 		}
 
-		result = fetchResult{record: record, cacheable: true}
+		result = fetchResult{record: record, cacheable: true, stored: stored}
+	}
+
+	if !recorder.hijacked {
+		m.setCacheStatus(recorder, CacheStatus{
+			Fwd:       "miss",
+			FwdStatus: recorder.Status,
+			Stored:    stored,
+		})
 	}
 
 	// Finalize writes the response with proper headers
@@ -370,10 +414,11 @@ func cacheControlValue(c Config) string {
 // cacheResponseRecorder captures response data for caching.
 type cacheResponseRecorder struct {
 	*rwutil.ResponseBuffer
-	headers       map[string][]string
-	shouldCache   bool
-	statusCodeMap map[int]bool
-	hijacked      bool
+	headers           map[string][]string
+	shouldCache       bool
+	statusCodeMap     map[int]bool
+	cacheStatusHeader string
+	hijacked          bool
 }
 
 // WriteHeader captures the status code and determines if response should be cached.
@@ -387,6 +432,10 @@ func (c *cacheResponseRecorder) WriteHeader(statusCode int) {
 	if c.shouldCache {
 		c.headers = make(map[string][]string)
 		for k, v := range c.Header() {
+			// Cache-Status is a diagnostic for this response, not stored content.
+			if c.cacheStatusHeader != "" && strings.EqualFold(k, c.cacheStatusHeader) {
+				continue
+			}
 			// Skip hop-by-hop and sensitive headers per RFC 9111
 			switch k {
 			case httpx.HeaderSetCookie, httpx.HeaderConnection, httpx.HeaderKeepAlive,

@@ -126,10 +126,16 @@ type Config struct {
 	// Default: [200, 201, 204, 301, 302, 304, 307, 308]
 	StatusCodes []int
 
-	// CacheStatusHeader adds a header to responses indicating cache hit/miss.
-	// Set to empty string to disable.
-	// Default: "X-Cache"
+	// CacheStatusHeader adds an RFC 9211 Cache-Status header to responses
+	// describing the cache outcome. Set to empty string to disable.
+	// Default: "Cache-Status"
 	CacheStatusHeader *string
+
+	// CacheName identifies this cache in the Cache-Status header (RFC 9211).
+	// It should be a valid Structured Fields token, such as "zerohttp" or
+	// "edge-cache".
+	// Default: "zerohttp"
+	CacheName string
 }
 
 // DefaultMaxEntries is the default maximum number of entries in the in-memory
@@ -150,4 +156,5 @@ var DefaultConfig = Config{
 	ExcludedPaths: []string{},
 	IncludedPaths: []string{},
 	StatusCodes:   []int{200, 201, 204, 301, 302, 304, 307, 308},
+	CacheName:     DefaultCacheName,
 }
