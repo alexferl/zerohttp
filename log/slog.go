@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"runtime"
+	"time"
 )
 
 // Ensure SlogLogger implements Logger
@@ -80,7 +82,28 @@ func (l *SlogLogger) log(level slog.Level, msg string, fields []Field) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	l.logger.Log(ctx, level, msg, fieldsToArgs(fields)...)
+	if !l.logger.Enabled(ctx, level) {
+		return
+	}
+
+	// Build the record explicitly so fields are attached as attributes and the
+	// handler remains responsible for level filtering and output.
+	var pcs [1]uintptr
+	runtime.Callers(3, pcs[:])
+	record := slog.NewRecord(time.Now(), level, msg, pcs[0])
+	record.AddAttrs(fieldsToAttrs(fields)...)
+	_ = l.logger.Handler().Handle(ctx, record)
+}
+
+func fieldsToAttrs(fields []Field) []slog.Attr {
+	if len(fields) == 0 {
+		return nil
+	}
+	attrs := make([]slog.Attr, 0, len(fields))
+	for _, field := range fields {
+		attrs = append(attrs, slog.Any(field.Key, field.Value))
+	}
+	return attrs
 }
 
 func fieldsToArgs(fields []Field) []any {
