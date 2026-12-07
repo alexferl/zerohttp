@@ -33,8 +33,10 @@
 //	// Both header sets
 //	cache.New(cache.Config{HeaderStyle: cache.HeaderStyleBoth})
 //
-// CacheStatusHeader overrides the header name for the selected style and
-// CacheName overrides the cache identifier used in standard output.
+// CacheStatusHeader overrides the primary header name (the standard header,
+// or the legacy header in legacy mode); in both mode the legacy header is
+// always X-Cache. CacheName overrides the cache identifier used in standard
+// output.
 //
 // # Stale-While-Revalidate
 //

@@ -142,9 +142,10 @@ type Config struct {
 	StatusCodes []int
 
 	// CacheStatusHeader sets the name of the cache status header.
-	// In standard and both modes it is the RFC 9211 Cache-Status header and
-	// defaults to "Cache-Status". In legacy mode it names the legacy header
-	// and defaults to "X-Cache". Set to empty string to disable cache status
+	// In standard mode it is the RFC 9211 Cache-Status header and defaults to
+	// "Cache-Status". In legacy mode it names the legacy header and defaults
+	// to "X-Cache". In both mode it names the standard header and the legacy
+	// header is always "X-Cache". Set to empty string to disable cache status
 	// headers in every mode.
 	// Default: "Cache-Status" (standard, both); "X-Cache" (legacy)
 	CacheStatusHeader *string
