@@ -29,6 +29,7 @@
 // All middleware are in subpackages under middleware/:
 //
 // Authentication:
+//   - [github.com/alexferl/zerohttp/middleware/apikeyauth] - API key authentication with constant-time comparison
 //   - [github.com/alexferl/zerohttp/middleware/basicauth] - HTTP Basic Authentication
 //   - [github.com/alexferl/zerohttp/middleware/jwtauth] - JWT token authentication with pluggable TokenStore
 //   - [github.com/alexferl/zerohttp/middleware/hmacauth] - HMAC request signing (AWS Signature v4 style)
@@ -64,7 +65,7 @@
 //   - [github.com/alexferl/zerohttp/middleware/digest] - Content-Digest and Repr-Digest (RFC 9530)
 //
 // Caching:
-//   - [github.com/alexferl/zerohttp/middleware/cache] - HTTP caching with ETag and Last-Modified
+//   - [github.com/alexferl/zerohttp/middleware/cache] - Origin-driven HTTP caching with revalidation
 //   - [github.com/alexferl/zerohttp/middleware/etag] - ETag generation and conditional request handling
 //   - [github.com/alexferl/zerohttp/middleware/nocache] - Cache-Control headers for dynamic content
 //
