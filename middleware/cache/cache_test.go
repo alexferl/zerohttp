@@ -434,6 +434,29 @@ func TestCache_CacheStatusHeader(t *testing.T) {
 	})
 }
 
+func TestCache_CacheStatusNotStored(t *testing.T) {
+	store := NewMemoryStore(10)
+	cacheMiddleware := New(Config{DefaultTTL: time.Minute, Store: store})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("response"))
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/status", nil)
+	w := httptest.NewRecorder()
+	cacheMiddleware(handler).ServeHTTP(w, req)
+	assertCacheStatus(t, w.Header(), "fwd=miss", "stored")
+
+	record, found, err := store.Get(context.Background(), generateCacheKey(req, DefaultConfig.Vary))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, found)
+	for name := range record.Headers {
+		if strings.EqualFold(name, httpx.HeaderCacheStatus) {
+			t.Fatalf("Cache-Status must not be stored in the cached record, got %q", record.Headers[name])
+		}
+	}
+}
+
 // assertCacheStatus checks that the Cache-Status header contains every given
 // parameter.
 func assertCacheStatus(t *testing.T, header http.Header, params ...string) {
