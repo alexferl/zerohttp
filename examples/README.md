@@ -28,6 +28,7 @@ Basic functionality that doesn't require external dependencies beyond the standa
 - [**`rendering/`**](core/rendering/) - Response rendering methods (JSON, HTML, text, blob, stream)
 - [**`request_tracing/`**](core/request_tracing/) - Request ID propagation for tracing
 - [**`route_groups/`**](core/route_groups/) - Route groups with nested middleware
+- [**`slog/`**](core/slog/) - Structured logging with log/slog
 - [**`static_spa/`**](core/static_spa/) - Single Page Application serving
 - [**`static_website/`**](core/static_website/) - Static website serving
 - [**`template/`**](core/template/) - HTML template rendering
