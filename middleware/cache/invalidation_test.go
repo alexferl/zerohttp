@@ -89,6 +89,44 @@ func TestCache_FailedUnsafeMethodDoesNotInvalidate(t *testing.T) {
 	zhtest.AssertEqual(t, int32(1), getCalls.Load())
 }
 
+func TestCache_BypassRequestHeaders(t *testing.T) {
+	var calls atomic.Int32
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set(httpx.HeaderCacheControl, "public, max-age=60")
+		_, _ = w.Write([]byte("body"))
+	})
+
+	h := New(Config{
+		DefaultTTL:           time.Minute,
+		CacheAuthenticated:   new(true),
+		BypassRequestHeaders: []string{httpx.HeaderXAPIKey},
+	})(handler)
+
+	req := httptest.NewRequest(http.MethodGet, "/bypass-header", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	assertCacheStatus(t, w.Header(), "fwd=miss")
+
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	assertCacheStatus(t, w.Header(), "hit")
+	zhtest.AssertEqual(t, int32(1), calls.Load())
+
+	bypass := httptest.NewRequest(http.MethodGet, "/bypass-header", nil)
+	bypass.Header.Set(httpx.HeaderXAPIKey, "secret")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, bypass)
+	assertCacheStatus(t, w.Header(), "fwd=bypass")
+	zhtest.AssertEqual(t, int32(2), calls.Load())
+
+	// The bypassed request must not replace or invalidate the stored entry.
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	assertCacheStatus(t, w.Header(), "hit")
+	zhtest.AssertEqual(t, int32(2), calls.Load())
+}
+
 func TestCache_RangeAndUpgradeBypass(t *testing.T) {
 	var calls atomic.Int32
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

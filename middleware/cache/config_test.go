@@ -29,6 +29,7 @@ func TestDefaultCacheConfig(t *testing.T) {
 		zhtest.AssertNil(t, cfg.Store)
 		zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))
 		zhtest.AssertEqual(t, 0, len(cfg.IncludedPaths))
+		zhtest.AssertEqual(t, 0, len(cfg.BypassRequestHeaders))
 
 		expectedStatusCodes := []int{200, 201, 204, 301, 302, 304, 307, 308}
 		zhtest.AssertEqual(t, len(expectedStatusCodes), len(cfg.StatusCodes))

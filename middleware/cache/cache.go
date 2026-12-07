@@ -170,6 +170,14 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	for _, header := range m.cfg.BypassRequestHeaders {
+		if r.Header.Get(header) != "" {
+			m.setCacheStatus(w, CacheStatus{Fwd: "bypass"})
+			m.next.ServeHTTP(w, r)
+			return
+		}
+	}
+
 	// Advertise the headers that make up the cache key so downstream caches
 	// honor the same dimensions.
 	addVaryHeaders(w.Header(), m.cfg.Vary)

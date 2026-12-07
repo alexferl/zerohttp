@@ -128,6 +128,13 @@ type Config struct {
 	// Default: false
 	CacheAuthenticated *bool
 
+	// BypassRequestHeaders lists request headers that make a request ineligible
+	// for the cache. Requests carrying any of these headers bypass the cache
+	// regardless of CacheAuthenticated. Use this for custom authentication
+	// headers such as X-API-Key.
+	// Default: []
+	BypassRequestHeaders []string
+
 	// Store is a custom cache store implementation.
 	// If nil, an in-memory LRU cache is used.
 	// Default: nil
@@ -198,22 +205,23 @@ const DefaultRefreshTimeout = 30 * time.Second
 
 // DefaultConfig is the default configuration for the cache middleware.
 var DefaultConfig = Config{
-	CacheControl:   "private, max-age=60",
-	DefaultTTL:     time.Minute,
-	StaleTTL:       0,
-	RefreshTimeout: DefaultRefreshTimeout,
-	Singleflight:   new(true),
-	MaxBodySize:    10 * 1024 * 1024,
-	MaxEntries:     new(DefaultMaxEntries),
-	ETag:           new(true),
-	LastModified:   new(true),
-	Vary:           []string{httpx.HeaderAccept, httpx.HeaderAcceptEncoding, httpx.HeaderAcceptLanguage},
-	ExcludedPaths:  []string{},
-	IncludedPaths:  []string{},
-	StatusCodes:    []int{200, 201, 204, 301, 302, 304, 307, 308},
-	RespectOrigin:  new(true),
-	CachePrivate:   new(false),
-	CacheSetCookie: new(false),
-	HeaderStyle:    HeaderStyleStandard,
-	CacheName:      DefaultCacheName,
+	CacheControl:         "private, max-age=60",
+	DefaultTTL:           time.Minute,
+	StaleTTL:             0,
+	RefreshTimeout:       DefaultRefreshTimeout,
+	Singleflight:         new(true),
+	MaxBodySize:          10 * 1024 * 1024,
+	MaxEntries:           new(DefaultMaxEntries),
+	ETag:                 new(true),
+	LastModified:         new(true),
+	Vary:                 []string{httpx.HeaderAccept, httpx.HeaderAcceptEncoding, httpx.HeaderAcceptLanguage},
+	ExcludedPaths:        []string{},
+	IncludedPaths:        []string{},
+	StatusCodes:          []int{200, 201, 204, 301, 302, 304, 307, 308},
+	RespectOrigin:        new(true),
+	CachePrivate:         new(false),
+	CacheSetCookie:       new(false),
+	BypassRequestHeaders: []string{},
+	HeaderStyle:          HeaderStyleStandard,
+	CacheName:            DefaultCacheName,
 }
