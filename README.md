@@ -103,12 +103,18 @@ curl http://localhost:8080/hello/world
 
 ## Examples
 
-See the [`examples/`](examples/) directory for focused examples, or
-[`zerohttp-example-shop`](https://github.com/alexferl/zerohttp-example-shop) for a complete
-service using MongoDB, Redis, JWT authentication, rate limiting, and
-observability. Integrations built on zerohttp — Redis storage, JWT/JWKS
-authentication, OpenTelemetry tracing, and distributed rate-limit stores — live
-in [`zerohttp-contrib`](https://github.com/alexferl/zerohttp-contrib).
+See the [`examples/`](examples/) directory for focused examples, or the example
+applications:
+
+- [`zerohttp-example-shop`](https://github.com/alexferl/zerohttp-example-shop) —
+  a complete service using MongoDB, Redis, JWT authentication, rate limiting,
+  and observability.
+- [`zerohttp-example-gateway`](https://github.com/alexferl/zerohttp-example-gateway) —
+  an API gateway with routing, authentication, weighted traffic, resilience,
+  and tracing.
+- [`zerohttp-contrib`](https://github.com/alexferl/zerohttp-contrib) —
+  integrations: Redis storage, JWT/JWKS authentication, OpenTelemetry tracing,
+  and distributed rate-limit stores.
 
 ### Request Binding & Validation
 
