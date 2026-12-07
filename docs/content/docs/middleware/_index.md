@@ -3,7 +3,7 @@ title: Middleware
 weight: 3
 ---
 
-zerohttp ships 37 middleware packages. All of them implement the standard
+zerohttp ships 38 middleware packages. All of them implement the standard
 `func(http.Handler) http.Handler` signature, so you can mix them with
 middleware from any other library.
 
@@ -17,6 +17,7 @@ middleware from any other library.
 | [`hmacauth`](hmacauth) | HMAC request signing |
 | [`jwtauth`](jwtauth) | JWT authentication |
 | [`mtls`](mtls) | Mutual TLS client certificates |
+| [`signedurl`](signedurl) | HMAC-signed URLs for temporary access |
 | [`cors`](cors) | Cross-origin resource sharing |
 
 ## Resilience

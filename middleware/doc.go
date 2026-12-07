@@ -41,6 +41,7 @@
 //   - [github.com/alexferl/zerohttp/middleware/requestbodysize] - Request body size limiting
 //   - [github.com/alexferl/zerohttp/middleware/host] - Host header validation
 //   - [github.com/alexferl/zerohttp/middleware/mtls] - Mutual TLS client certificate verification
+//   - [github.com/alexferl/zerohttp/middleware/signedurl] - HMAC-signed URLs for temporary access
 //
 // Traffic Management:
 //   - [github.com/alexferl/zerohttp/middleware/ratelimit] - Token bucket or sliding window rate limiting
