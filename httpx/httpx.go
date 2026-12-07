@@ -209,6 +209,8 @@ const (
 	CacheControlNoStore              = "no-store"
 	CacheControlNoTransform          = "no-transform"
 	CacheControlMaxAge               = "max-age"
+	CacheControlMaxStale             = "max-stale"
+	CacheControlMinFresh             = "min-fresh"
 	CacheControlMustRevalidate       = "must-revalidate"
 	CacheControlPrivate              = "private"
 	CacheControlPublic               = "public"

@@ -27,6 +27,10 @@ func TestLegacyCacheStatus(t *testing.T) {
 		{"fresh hit", CacheStatus{Hit: true, TTL: ttl(time.Minute)}, httpx.XCacheHit},
 		{"hit without ttl", CacheStatus{Hit: true}, httpx.XCacheHit},
 		{"stale hit", CacheStatus{Hit: true, TTL: ttl(-time.Second)}, httpx.XCacheStale},
+		{"revalidated", CacheStatus{Fwd: "stale", FwdStatus: 304, TTL: ttl(time.Minute)}, httpx.XCacheHit},
+		{"replaced", CacheStatus{Fwd: "stale", FwdStatus: 200, Stored: true}, httpx.XCacheMiss},
+		{"request refresh", CacheStatus{Fwd: "request", FwdStatus: 200, Stored: true}, httpx.XCacheMiss},
+		{"stale if error", CacheStatus{Fwd: "stale", FwdStatus: 500, TTL: ttl(-time.Second), Detail: httpx.CacheControlStaleIfError}, httpx.XCacheStale},
 		{"bypass", CacheStatus{Fwd: "bypass"}, ""},
 		{"method", CacheStatus{Fwd: "method"}, ""},
 	}

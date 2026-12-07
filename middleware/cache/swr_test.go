@@ -158,18 +158,20 @@ func TestCache_StaleWhileRevalidate(t *testing.T) {
 	h := New(cfg)(handler)
 
 	req := httptest.NewRequest(http.MethodGet, "/swr", nil)
-	key := generateCacheKey(req, DefaultConfig.Vary)
 
+	// Mirror the headers the middleware stores when the origin omits
+	// Cache-Control: the configured freshness plus stale-while-revalidate.
 	stale := Record{
-		StatusCode:   http.StatusOK,
-		Headers:      map[string][]string{"Content-Type": {"text/plain"}},
+		StatusCode: http.StatusOK,
+		Headers: map[string][]string{
+			httpx.HeaderContentType:  {httpx.MIMETextPlain},
+			httpx.HeaderCacheControl: {"public, max-age=60, stale-while-revalidate=60"},
+		},
 		Body:         []byte("stale"),
 		LastModified: time.Now().Add(-2 * time.Minute),
 		StoredAt:     time.Now().Add(-90 * time.Second),
 	}
-	if err := store.Set(context.Background(), key, stale, 2*time.Minute); err != nil {
-		t.Fatalf("store.Set: %v", err)
-	}
+	key := seedCache(t, store, req, DefaultConfig.Vary, stale, 2*time.Minute)
 
 	reg := metrics.NewRegistry()
 	ctx := metrics.WithRegistry(context.Background(), reg)
@@ -231,15 +233,15 @@ func TestCache_StaleRefreshCoalesced(t *testing.T) {
 	h := New(cfg)(handler)
 
 	req := httptest.NewRequest(http.MethodGet, "/swr-coalesced", nil)
-	key := generateCacheKey(req, DefaultConfig.Vary)
 	stale := Record{
 		StatusCode: http.StatusOK,
-		Body:       []byte("stale"),
-		StoredAt:   time.Now().Add(-90 * time.Second),
+		Headers: map[string][]string{
+			httpx.HeaderCacheControl: {"public, max-age=60, stale-while-revalidate=60"},
+		},
+		Body:     []byte("stale"),
+		StoredAt: time.Now().Add(-90 * time.Second),
 	}
-	if err := store.Set(context.Background(), key, stale, 2*time.Minute); err != nil {
-		t.Fatalf("store.Set: %v", err)
-	}
+	key := seedCache(t, store, req, DefaultConfig.Vary, stale, 2*time.Minute)
 
 	const n = 4
 	var wg sync.WaitGroup
@@ -282,15 +284,12 @@ func TestCache_StaleBeyondWindow(t *testing.T) {
 	h := New(cfg)(handler)
 
 	req := httptest.NewRequest(http.MethodGet, "/expired", nil)
-	key := generateCacheKey(req, DefaultConfig.Vary)
 	record := Record{
 		StatusCode: http.StatusOK,
 		Body:       []byte("stale"),
 		StoredAt:   time.Now().Add(-3 * time.Minute),
 	}
-	if err := store.Set(context.Background(), key, record, 10*time.Minute); err != nil {
-		t.Fatalf("store.Set: %v", err)
-	}
+	seedCache(t, store, req, DefaultConfig.Vary, record, 10*time.Minute)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -304,8 +303,9 @@ func TestCache_StaleBeyondWindow(t *testing.T) {
 func TestCache_StaleDisabledTreatsOldAsFresh(t *testing.T) {
 	store := NewMemoryStore(10)
 	cfg := Config{
-		DefaultTTL: time.Minute,
-		Store:      store,
+		DefaultTTL:    time.Minute,
+		Store:         store,
+		RespectOrigin: new(false),
 	}
 
 	var calls atomic.Int32
@@ -318,15 +318,12 @@ func TestCache_StaleDisabledTreatsOldAsFresh(t *testing.T) {
 	h := New(cfg)(handler)
 
 	req := httptest.NewRequest(http.MethodGet, "/old", nil)
-	key := generateCacheKey(req, DefaultConfig.Vary)
 	record := Record{
 		StatusCode: http.StatusOK,
 		Body:       []byte("stale"),
 		StoredAt:   time.Now().Add(-2 * time.Minute),
 	}
-	if err := store.Set(context.Background(), key, record, 10*time.Minute); err != nil {
-		t.Fatalf("store.Set: %v", err)
-	}
+	seedCache(t, store, req, DefaultConfig.Vary, record, 10*time.Minute)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -334,6 +331,60 @@ func TestCache_StaleDisabledTreatsOldAsFresh(t *testing.T) {
 	zhtest.AssertEqual(t, "stale", rec.Body.String())
 	assertCacheStatus(t, rec.Header(), "hit")
 	zhtest.AssertEqual(t, int32(0), calls.Load())
+}
+
+func TestCache_RefreshTimeout(t *testing.T) {
+	store := NewMemoryStore(10)
+	var refreshes atomic.Int32
+	finished := make(chan struct{}, 4)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		refreshes.Add(1)
+		<-r.Context().Done()
+		finished <- struct{}{}
+	})
+
+	cfg := Config{
+		DefaultTTL:     time.Minute,
+		StaleTTL:       time.Minute,
+		RefreshTimeout: 50 * time.Millisecond,
+		Store:          store,
+	}
+	h := New(cfg)(handler)
+
+	req := httptest.NewRequest(http.MethodGet, "/refresh-timeout", nil)
+	record := Record{
+		StatusCode: http.StatusOK,
+		Headers: map[string][]string{
+			httpx.HeaderCacheControl: {"public, max-age=60, stale-while-revalidate=60"},
+			httpx.HeaderETag:         {`"v1"`},
+		},
+		Body:     []byte("stale"),
+		StoredAt: time.Now().Add(-90 * time.Second),
+		ETag:     `"v1"`,
+	}
+	seedCache(t, store, req, DefaultConfig.Vary, record, 2*time.Minute)
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	assertCacheStatus(t, w.Header(), "hit", "detail=stale-while-revalidate")
+
+	waitFor(t, 2*time.Second, func() bool { return refreshes.Load() == 1 })
+	select {
+	case <-finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background refresh did not time out")
+	}
+
+	// A timed-out refresh must release the per-key guard.
+	waitFor(t, 2*time.Second, func() bool {
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		return refreshes.Load() >= 2
+	})
+	select {
+	case <-finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("second background refresh did not time out")
+	}
 }
 
 func TestCacheControlValue(t *testing.T) {

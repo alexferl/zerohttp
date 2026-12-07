@@ -65,19 +65,28 @@ const (
 
 // Config configures the HTTP cache middleware.
 type Config struct {
-	// CacheControl sets the Cache-Control header on responses.
+	// CacheControl is the fallback Cache-Control header for responses that do
+	// not provide their own. In legacy mode (RespectOrigin false) it always
+	// overrides the response header.
 	// Default: "private, max-age=60"
 	CacheControl string
 
-	// DefaultTTL is the default cache duration.
+	// DefaultTTL is the cache duration used when the origin does not provide
+	// explicit freshness information.
 	// Default: 1m
 	DefaultTTL time.Duration
 
 	// StaleTTL is how long after DefaultTTL a cached response may still be
-	// served while it is refreshed in the background. Set to 0 to disable
-	// stale-while-revalidate.
+	// served while it is refreshed in the background. It is added to the
+	// fallback Cache-Control header; an origin's stale-while-revalidate
+	// directive takes precedence. Set to 0 to disable stale-while-revalidate.
 	// Default: 0
 	StaleTTL time.Duration
+
+	// RefreshTimeout bounds a background stale-while-revalidate refresh so a
+	// stalled origin cannot block future refreshes for the key.
+	// Default: 30s
+	RefreshTimeout time.Duration
 
 	// Singleflight coalesces concurrent cache misses for the same key so
 	// only one request reaches the origin. Use a pointer to distinguish
@@ -106,7 +115,8 @@ type Config struct {
 	// Default: true
 	LastModified *bool
 
-	// Vary headers that should be included in the cache key.
+	// Vary headers that should be included in the cache key. In origin mode
+	// these are combined with the response's Vary header.
 	// Default: ["Accept", "Accept-Encoding", "Accept-Language"]
 	Vary []string
 
@@ -141,6 +151,23 @@ type Config struct {
 	// Default: [200, 201, 204, 301, 302, 304, 307, 308]
 	StatusCodes []int
 
+	// RespectOrigin enables RFC 9111 handling of response Cache-Control,
+	// Expires, response Vary, request cache directives, conditional
+	// revalidation, and stale-if-error. Disable to keep the configured TTL and
+	// Vary behavior of earlier releases.
+	// Default: true
+	RespectOrigin *bool
+
+	// CachePrivate allows caching responses marked Cache-Control: private.
+	// The cache is shared between clients, so this is disabled by default.
+	// Default: false
+	CachePrivate *bool
+
+	// CacheSetCookie allows caching responses that set cookies. This is unsafe
+	// for user-specific responses and disabled by default.
+	// Default: false
+	CacheSetCookie *bool
+
 	// CacheStatusHeader sets the name of the cache status header.
 	// In standard mode it is the RFC 9211 Cache-Status header and defaults to
 	// "Cache-Status". In legacy mode it names the legacy header and defaults
@@ -166,20 +193,27 @@ type Config struct {
 // cache.
 const DefaultMaxEntries = 10000
 
+// DefaultRefreshTimeout bounds a background stale-while-revalidate refresh.
+const DefaultRefreshTimeout = 30 * time.Second
+
 // DefaultConfig is the default configuration for the cache middleware.
 var DefaultConfig = Config{
-	CacheControl:  "private, max-age=60",
-	DefaultTTL:    time.Minute,
-	StaleTTL:      0,
-	Singleflight:  new(true),
-	MaxBodySize:   10 * 1024 * 1024,
-	MaxEntries:    new(DefaultMaxEntries),
-	ETag:          new(true),
-	LastModified:  new(true),
-	Vary:          []string{httpx.HeaderAccept, httpx.HeaderAcceptEncoding, httpx.HeaderAcceptLanguage},
-	ExcludedPaths: []string{},
-	IncludedPaths: []string{},
-	StatusCodes:   []int{200, 201, 204, 301, 302, 304, 307, 308},
-	HeaderStyle:   HeaderStyleStandard,
-	CacheName:     DefaultCacheName,
+	CacheControl:   "private, max-age=60",
+	DefaultTTL:     time.Minute,
+	StaleTTL:       0,
+	RefreshTimeout: DefaultRefreshTimeout,
+	Singleflight:   new(true),
+	MaxBodySize:    10 * 1024 * 1024,
+	MaxEntries:     new(DefaultMaxEntries),
+	ETag:           new(true),
+	LastModified:   new(true),
+	Vary:           []string{httpx.HeaderAccept, httpx.HeaderAcceptEncoding, httpx.HeaderAcceptLanguage},
+	ExcludedPaths:  []string{},
+	IncludedPaths:  []string{},
+	StatusCodes:    []int{200, 201, 204, 301, 302, 304, 307, 308},
+	RespectOrigin:  new(true),
+	CachePrivate:   new(false),
+	CacheSetCookie: new(false),
+	HeaderStyle:    HeaderStyleStandard,
+	CacheName:      DefaultCacheName,
 }

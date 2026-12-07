@@ -2,6 +2,7 @@ package cache
 
 import (
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +13,10 @@ import (
 // DefaultCacheName is the cache identifier used in [CacheStatus] when Name is
 // empty.
 const DefaultCacheName = "zerohttp"
+
+// cacheStatusDetailRequestMaxStale is the RFC 9211 detail reported when a
+// stale response was served because the request allowed it.
+const cacheStatusDetailRequestMaxStale = "request-" + httpx.CacheControlMaxStale
 
 // CacheStatus is one member of an RFC 9211 Cache-Status header.
 //
@@ -51,11 +56,13 @@ type CacheStatus struct {
 // as bypassed requests.
 func legacyCacheStatus(status CacheStatus) string {
 	switch {
-	case status.Hit && status.TTL != nil && *status.TTL < 0:
+	case status.TTL != nil && *status.TTL < 0:
 		return httpx.XCacheStale
+	case status.FwdStatus == http.StatusNotModified && status.Fwd != "":
+		return httpx.XCacheHit
 	case status.Hit:
 		return httpx.XCacheHit
-	case status.Fwd == "miss":
+	case status.Fwd == "miss", status.Fwd == "stale", status.Fwd == "request":
 		return httpx.XCacheMiss
 	}
 	return ""

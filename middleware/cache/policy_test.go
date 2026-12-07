@@ -49,6 +49,27 @@ func TestParseCacheControlDefaults(t *testing.T) {
 	d = ParseCacheControl([]string{httpx.CacheControlMaxAge + "=-5"})
 	zhtest.AssertNotNil(t, d.MaxAge)
 	zhtest.AssertEqual(t, time.Duration(0), *d.MaxAge)
+
+	// A delta-seconds value that would overflow time.Duration is clamped
+	// instead of wrapping to a negative lifetime.
+	d = ParseCacheControl([]string{httpx.CacheControlMaxAge + "=999999999999999999"})
+	zhtest.AssertNotNil(t, d.MaxAge)
+	zhtest.AssertTrue(t, *d.MaxAge > 0)
+}
+
+func TestParseCacheControlRequestDirectives(t *testing.T) {
+	d := ParseCacheControl([]string{httpx.CacheControlMaxStale})
+	zhtest.AssertTrue(t, d.MaxStaleAny)
+	zhtest.AssertNil(t, d.MaxStale)
+
+	d = ParseCacheControl([]string{httpx.CacheControlMaxStale + "=120"})
+	zhtest.AssertFalse(t, d.MaxStaleAny)
+	zhtest.AssertNotNil(t, d.MaxStale)
+	zhtest.AssertEqual(t, 120*time.Second, *d.MaxStale)
+
+	d = ParseCacheControl([]string{httpx.CacheControlMinFresh + "=30"})
+	zhtest.AssertNotNil(t, d.MinFresh)
+	zhtest.AssertEqual(t, 30*time.Second, *d.MinFresh)
 }
 
 func TestDirectivesFreshnessLifetime(t *testing.T) {

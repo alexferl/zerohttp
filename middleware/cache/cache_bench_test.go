@@ -24,7 +24,10 @@ func BenchmarkCache_CacheHit(b *testing.B) {
 		Body:       []byte(`{"data":"cached response"}`),
 		ETag:       `"abc123"`,
 	}
-	_ = store.Set(ctx, "GET|/api/data|", record, time.Hour)
+	req := httptest.NewRequest(http.MethodGet, "/api/data", nil)
+	base := baseCacheKey(req)
+	_ = store.Set(ctx, metaCacheKey(base), newMetaRecord(DefaultConfig.Vary), time.Hour)
+	_ = store.Set(ctx, variantCacheKey(base, DefaultConfig.Vary, req), record, time.Hour)
 
 	mw := New(Config{
 		DefaultTTL: time.Hour,
@@ -35,8 +38,6 @@ func BenchmarkCache_CacheHit(b *testing.B) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"data":"fresh response"}`))
 	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/data", nil)
 
 	b.ResetTimer()
 	b.ReportAllocs()
@@ -64,7 +65,7 @@ func BenchmarkCache_GenerateCacheKey(b *testing.B) {
 	b.ReportAllocs()
 
 	for i := 0; i < b.N; i++ {
-		_ = generateCacheKey(req, vary)
+		_ = variantCacheKey(baseCacheKey(req), vary, req)
 	}
 }
 

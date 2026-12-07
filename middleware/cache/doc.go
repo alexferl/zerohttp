@@ -1,8 +1,9 @@
-// Package cache provides HTTP caching middleware with ETag and conditional request support.
+// Package cache provides HTTP caching middleware with origin-driven RFC 9111
+// behavior, ETag, and conditional request support.
 //
 // The cache middleware automatically generates ETags, handles conditional requests
-// (If-None-Match, If-Modified-Since), and manages Cache-Control headers. It also
-// supports stale-while-revalidate and coalesces concurrent misses.
+// (If-None-Match, If-Modified-Since), and follows the origin's caching headers. It
+// also supports stale-while-revalidate and coalesces concurrent misses.
 //
 // # Usage
 //
@@ -38,10 +39,42 @@
 // always X-Cache. CacheName overrides the cache identifier used in standard
 // output.
 //
+// # Origin Directives
+//
+// By default the cache follows RFC 9111 shared-cache rules. Response s-maxage,
+// max-age, Expires and Date determine freshness, while no-store and private
+// responses are not stored unless CachePrivate is enabled. Responses that set
+// cookies are not stored unless CacheSetCookie is enabled. A response Vary
+// header, including Vary: *, and the configured Vary fields are combined into
+// the cache key.
+//
+// Request directives are honored as well: no-store bypasses the cache, no-cache
+// and max-age=0 revalidate the stored response, min-fresh rejects responses
+// that are about to expire, max-stale permits stale responses, and
+// only-if-cached returns 504 instead of contacting the origin.
+//
+// When a stored response has an ETag or Last-Modified value and cannot be served
+// fresh, the cache revalidates it with a conditional request. A 304 response
+// updates the stored headers without replacing the body. If the origin fails
+// with a 5xx and the stored directives allow stale-if-error, the stale response
+// is served instead of the error.
+//
+// When the origin does not send Cache-Control or Expires, the configured
+// CacheControl header is used as a fallback. DefaultTTL applies when no explicit
+// freshness is available. Set RespectOrigin to false to keep the pre-RFC-9111
+// behavior, where the configured TTL and Vary decide freshness and cache keys.
+//
+// # Invalidation and Bypass
+//
+// A successful POST, PUT, PATCH, or DELETE request invalidates every cached
+// variant for its URL, as required by RFC 9111 §4.4. Range and protocol upgrade
+// requests bypass the cache.
+//
 // # Stale-While-Revalidate
 //
 // Set StaleTTL to keep serving a cached response after DefaultTTL while it is
-// refreshed in the background:
+// refreshed in the background. The value is added to the fallback Cache-Control
+// header, so an origin's own stale-while-revalidate directive takes precedence:
 //
 //	app.Use(cache.New(cache.Config{
 //	    DefaultTTL: time.Minute,
@@ -49,9 +82,9 @@
 //	}))
 //
 // Stale responses carry an RFC 9211 Cache-Status entry such as
-// "zerohttp; hit; ttl=-1; detail=stale-while-revalidate", and the
-// Cache-Control header advertises stale-while-revalidate. Only one background
-// refresh runs per key.
+// "zerohttp; hit; ttl=-1; detail=stale-while-revalidate". Only one background
+// refresh runs per key, bounded by RefreshTimeout. When the entry has
+// validators, the background refresh uses a conditional request.
 //
 // # Singleflight
 //

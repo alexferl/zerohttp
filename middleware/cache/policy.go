@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -22,13 +23,16 @@ type Directives struct {
 	Immutable            bool
 	OnlyIfCached         bool
 	MaxAge               *time.Duration
+	MaxStale             *time.Duration
+	MaxStaleAny          bool
+	MinFresh             *time.Duration
 	SMaxAge              *time.Duration
 	StaleWhileRevalidate *time.Duration
 	StaleIfError         *time.Duration
 }
 
-// ParseCacheControl parses Cache-Control header values. Unknown directives are
-// ignored, and invalid or negative delta-seconds are treated as absent.
+// ParseCacheControl parses Cache-Control header values. Unknown directives and
+// invalid delta-seconds are ignored; negative delta-seconds are clamped to zero.
 func ParseCacheControl(values []string) Directives {
 	var d Directives
 	for _, value := range values {
@@ -60,6 +64,16 @@ func ParseCacheControl(values []string) Directives {
 				if seconds, ok := parseSeconds(arg); ok {
 					d.MaxAge = &seconds
 				}
+			case httpx.CacheControlMaxStale:
+				if arg == "" {
+					d.MaxStaleAny = true
+				} else if seconds, ok := parseSeconds(arg); ok {
+					d.MaxStale = &seconds
+				}
+			case httpx.CacheControlMinFresh:
+				if seconds, ok := parseSeconds(arg); ok {
+					d.MinFresh = &seconds
+				}
 			case httpx.CacheControlSMaxAge:
 				if seconds, ok := parseSeconds(arg); ok {
 					d.SMaxAge = &seconds
@@ -83,7 +97,13 @@ func parseSeconds(value string) (time.Duration, bool) {
 	if err != nil {
 		return 0, false
 	}
-	return time.Duration(max(seconds, 0)) * time.Second, true
+	if seconds < 0 {
+		seconds = 0
+	}
+	if maxSeconds := int64(math.MaxInt64 / int64(time.Second)); seconds > maxSeconds {
+		seconds = maxSeconds
+	}
+	return time.Duration(seconds) * time.Second, true
 }
 
 // FreshnessLifetime returns how long a stored response stays fresh.
@@ -179,6 +199,26 @@ func UnionFields(lists ...[]string) []string {
 		}
 	}
 	return out
+}
+
+func lastModifiedFrom(headers http.Header) time.Time {
+	value := headers.Get(httpx.HeaderLastModified)
+	if value == "" {
+		return time.Time{}
+	}
+	t, err := http.ParseTime(value)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// staleWithin reports whether age is between freshness and freshness+window.
+func staleWithin(window *time.Duration, age, freshness time.Duration) bool {
+	if window == nil {
+		return false
+	}
+	return age >= freshness && age-freshness <= *window
 }
 
 // CurrentAge computes the response's current age per RFC 9111 §4.2.3,
