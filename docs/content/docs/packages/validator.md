@@ -1,0 +1,78 @@
+---
+title: Validation
+weight: 130
+---
+
+`validator` implements struct tag validation using reflection, with no external dependencies. It powers request validation in `zh.BindAndValidate` and can be used directly.
+
+## Usage
+
+```go
+type User struct {
+    Name  string `validate:"required,min=2,max=50"`
+    Email string `validate:"required,email"`
+    Age   int    `validate:"min=13,max=120"`
+}
+
+v := validator.New()
+if err := v.Struct(&user); err != nil {
+    // err is validator.ValidationErrors
+}
+```
+
+The framework exposes a shared instance as `zh.Validate` (alias `zh.V`), which `zh.BindAndValidate` uses. Use `validator.New()` when you want an isolated instance, especially when registering custom rules.
+
+## Built-in rules
+
+| Group | Rules |
+|---|---|
+| Core | `required`, `omitempty`, `eq`, `ne` |
+| Strings | `min`, `max`, `len`, `contains`, `startswith`, `endswith`, `excludes`, `alpha`, `alphanum`, `lowercase`, `uppercase`, `ascii`, `printascii`, `numeric`, `oneof` |
+| Numbers | `min`, `max`, `gt`, `lt`, `gte`, `lte` |
+| Formats | `email`, `uuid`, `datetime`, `base64`, `hexadecimal`, `hexcolor`, `e164`, `semver`, `jwt`, `boolean`, `json` |
+| Network | `ip`, `ipv4`, `ipv6`, `cidr`, `hostname`, `uri`, `url` |
+| Collections | `unique`, `each`, `anyof` |
+
+String `min` and `max` count runes. `oneof` takes space-separated values. `datetime` takes a layout parameter. `each` applies a nested rule set to every element.
+
+## Validation errors
+
+```go
+err := zh.V.Struct(&user)
+var verrs validator.ValidationErrors
+if errors.As(err, &verrs) {
+    for field, messages := range verrs {
+        log.Printf("%s: %v", field, messages)
+    }
+}
+```
+
+`ValidationErrors` maps a field path (`Address.City`, `Items[0].Name`) to a list of messages. Methods: `HasErrors`, `FieldErrors`, `Add`, and `ValidationErrors`.
+
+## Custom rules
+
+```go
+v := validator.New()
+v.Register("even", func(value reflect.Value, param string) error {
+    if value.Int()%2 != 0 {
+        return errors.New("must be even")
+    }
+    return nil
+})
+
+type Request struct {
+    Count int `validate:"even"`
+}
+
+err := v.Struct(&req)
+```
+
+Validation functions receive the field value and the rule parameter, for example the `2` in `min=2`.
+
+## Binding integration
+
+`zh.BindAndValidate` binds path, query, and JSON body values and then validates the result. Validation failures render `422 Unprocessable Entity` with the field errors. Malformed JSON and unknown fields are reported as binding errors and render `400 Bad Request`; use `validator.IsBindError` and `validator.IsUnknownFieldError` to distinguish them.
+
+## API reference
+
+[`validator` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/validator)

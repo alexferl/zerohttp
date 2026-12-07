@@ -1,0 +1,86 @@
+---
+title: Metrics
+weight: 60
+---
+
+`metrics` provides Prometheus-compatible counters, gauges, and histograms with no external dependencies. When enabled, zerohttp collects HTTP metrics automatically.
+
+## Enable metrics
+
+```go
+app := zh.New(zh.Config{
+    Metrics: metrics.Config{
+        Enabled: new(true),
+    },
+})
+```
+
+By default the metrics are served on a separate server at `localhost:9090/metrics`. Keeping them off the public listener avoids exposing internal labels to the internet. Set `ServerAddr` to `new("")` to serve them on the main server instead.
+
+## Built-in HTTP metrics
+
+| Metric | Type | Labels |
+|---|---|---|
+| `http_requests_total` | Counter | method, status, path |
+| `http_request_duration_seconds` | Histogram | method, status, path |
+| `http_request_size_bytes` | Histogram | method, path |
+| `http_response_size_bytes` | Histogram | method, status, path |
+| `http_requests_in_flight` | Gauge | method, path |
+
+Paths are labeled by registered route pattern (`/users/{id}` rather than `/users/42`) when the middleware runs on a zerohttp server, which keeps cardinality low.
+
+## Custom metrics
+
+```go
+app.GET("/orders", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+    reg := metrics.SafeRegistry(metrics.GetRegistry(r.Context()))
+
+    reg.Counter("orders_total", "status").
+        WithLabelValues("completed").
+        Inc()
+
+    return zh.Render.JSON(w, http.StatusOK, order)
+}))
+```
+
+`SafeRegistry` returns a no-op registry when metrics are disabled, so handlers do not need nil checks.
+
+The three metric types:
+
+```go
+counter := reg.Counter("requests_total", "endpoint", "status")
+counter.WithLabelValues("/api/users", "200").Inc()
+
+gauge := reg.Gauge("active_connections", "service")
+gauge.WithLabelValues("api").Set(42)
+
+hist := reg.Histogram("request_duration_seconds",
+    []float64{0.01, 0.05, 0.1, 0.5, 1, 5},
+    "endpoint")
+hist.WithLabelValues("/api/users").Observe(0.045)
+```
+
+## Configuration
+
+| Field | Default | Description |
+|---|---|---|
+| `Enabled` | `nil` (disabled) | Turn collection on |
+| `Endpoint` | `/metrics` | Metrics path |
+| `ServerAddr` | `localhost:9090` | Dedicated metrics listener; `new("")` uses the main server |
+| `DurationBuckets` | 5ms to 10s | Request duration histogram buckets |
+| `SizeBuckets` | 100B to 10MB | Request and response size buckets |
+| `ExcludedPaths` | none | Paths to skip |
+| `IncludedPaths` | none | Paths to include exclusively |
+| `PathLabelFunc` | identity | Transform the path label |
+| `RoutePattern` | nil | Resolve concrete paths to route patterns |
+| `CustomLabels` | nil | Add per-request labels |
+
+`ExcludedPaths` and `IncludedPaths` support exact matches, prefixes ending in `/`, and wildcards ending in `*`. Setting both panics.
+
+## Registry control
+
+`metrics.NewRegistry` creates a standalone registry. `metrics.RegistryConfig.MaxCardinality` limits unique label combinations per metric and evicts oldest entries when exceeded; the default is 1000. `metrics.Handler(reg)` exposes any registry as an `http.Handler`.
+
+## API reference
+
+[`metrics` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/metrics)

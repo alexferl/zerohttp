@@ -1,6 +1,6 @@
 ---
 title: OpenAPI 3.1
-weight: 4
+weight: 70
 ---
 
 The `openapi` package generates an OpenAPI 3.1 document from typed handlers and
