@@ -51,7 +51,9 @@
 // Request directives are honored as well: no-store bypasses the cache, no-cache
 // and max-age=0 revalidate the stored response, min-fresh rejects responses
 // that are about to expire, max-stale permits stale responses, and
-// only-if-cached returns 504 instead of contacting the origin.
+// only-if-cached returns 504 instead of contacting the origin. Requests that
+// carry a header listed in BypassRequestHeaders always bypass the cache; this
+// is useful for custom authentication headers such as X-API-Key.
 //
 // When a stored response has an ETag or Last-Modified value and cannot be served
 // fresh, the cache revalidates it with a conditional request. A 304 response
