@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/alexferl/zerohttp/httpx"
 )
 
 // DefaultCacheName is the cache identifier used in [CacheStatus] when Name is
@@ -42,6 +44,21 @@ type CacheStatus struct {
 
 	// Detail carries additional information about the outcome.
 	Detail string
+}
+
+// legacyCacheStatus maps an RFC 9211 status to the legacy X-Cache value. It
+// returns an empty string for outcomes that historically had no header, such
+// as bypassed requests.
+func legacyCacheStatus(status CacheStatus) string {
+	switch {
+	case status.Hit && status.TTL != nil && *status.TTL < 0:
+		return httpx.XCacheStale
+	case status.Hit:
+		return httpx.XCacheHit
+	case status.Fwd == "miss":
+		return httpx.XCacheMiss
+	}
+	return ""
 }
 
 // StaleTTL converts how long a response has been stale into the negative ttl

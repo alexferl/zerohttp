@@ -18,6 +18,24 @@
 //	    StatusCodes: []int{200, 201, 404},
 //	}))
 //
+// # Headers
+//
+// Standard RFC 9211 Cache-Status headers are sent by default:
+//
+//	Cache-Status: zerohttp; fwd=miss; fwd-status=200; stored
+//	Cache-Status: zerohttp; hit; ttl=59
+//
+// Select a different style with HeaderStyle:
+//
+//	// Legacy X-Cache: HIT/MISS/STALE
+//	cache.New(cache.Config{HeaderStyle: cache.HeaderStyleLegacy})
+//
+//	// Both header sets
+//	cache.New(cache.Config{HeaderStyle: cache.HeaderStyleBoth})
+//
+// CacheStatusHeader overrides the header name for the selected style and
+// CacheName overrides the cache identifier used in standard output.
+//
 // # Stale-While-Revalidate
 //
 // Set StaleTTL to keep serving a cached response after DefaultTTL while it is

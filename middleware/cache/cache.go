@@ -40,8 +40,29 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		statusCodeMap[code] = true
 	}
 
-	// Determine cache status header name (empty string means disabled)
-	cacheStatusHeader := zconfig.OrDefault(c.CacheStatusHeader, httpx.HeaderCacheStatus)
+	headerStyle := c.HeaderStyle
+	switch headerStyle {
+	case HeaderStyleLegacy, HeaderStyleStandard, HeaderStyleBoth:
+	default:
+		headerStyle = HeaderStyleStandard
+	}
+
+	// Resolve the status header name(s). An empty primary name disables cache
+	// status headers entirely.
+	var cacheStatusHeader, legacyStatusHeader string
+	switch headerStyle {
+	case HeaderStyleLegacy:
+		cacheStatusHeader = zconfig.OrDefault(c.CacheStatusHeader, httpx.HeaderXCache)
+	case HeaderStyleBoth:
+		cacheStatusHeader = zconfig.OrDefault(c.CacheStatusHeader, httpx.HeaderCacheStatus)
+		legacyStatusHeader = httpx.HeaderXCache
+		if strings.EqualFold(cacheStatusHeader, legacyStatusHeader) {
+			legacyStatusHeader = ""
+		}
+	default:
+		cacheStatusHeader = zconfig.OrDefault(c.CacheStatusHeader, httpx.HeaderCacheStatus)
+	}
+
 	cacheName := c.CacheName
 	if cacheName == "" {
 		cacheName = DefaultCacheName
@@ -65,6 +86,8 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			store:              store,
 			statusCodeMap:      statusCodeMap,
 			cacheStatusHeader:  cacheStatusHeader,
+			legacyStatusHeader: legacyStatusHeader,
+			headerStyle:        headerStyle,
 			cacheName:          cacheName,
 			cacheControl:       cacheControl,
 			staleTTL:           c.StaleTTL,
@@ -83,6 +106,8 @@ type cacheMiddleware struct {
 	store              Store
 	statusCodeMap      map[int]bool
 	cacheStatusHeader  string
+	legacyStatusHeader string
+	headerStyle        HeaderStyle
 	cacheName          string
 	cacheControl       string
 	staleTTL           time.Duration
@@ -192,13 +217,26 @@ func (m *cacheMiddleware) freshness(record Record) freshness {
 	}
 }
 
-// setCacheStatus writes an RFC 9211 Cache-Status header when enabled.
+// setCacheStatus writes the configured cache status header(s).
 func (m *cacheMiddleware) setCacheStatus(w http.ResponseWriter, status CacheStatus) {
 	if m.cacheStatusHeader == "" {
 		return
 	}
 	status.Name = m.cacheName
+
+	if m.headerStyle == HeaderStyleLegacy {
+		if legacy := legacyCacheStatus(status); legacy != "" {
+			w.Header().Set(m.cacheStatusHeader, legacy)
+		}
+		return
+	}
+
 	w.Header().Set(m.cacheStatusHeader, status.String())
+	if m.legacyStatusHeader != "" {
+		if legacy := legacyCacheStatus(status); legacy != "" {
+			w.Header().Set(m.legacyStatusHeader, legacy)
+		}
+	}
 }
 
 // writeRecord writes a cached record to the response writer.
@@ -299,9 +337,10 @@ func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, key 
 // writes it to w.
 func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, key string) fetchResult {
 	recorder := &cacheResponseRecorder{
-		ResponseBuffer:    rwutil.NewResponseBuffer(w, m.cfg.MaxBodySize),
-		statusCodeMap:     m.statusCodeMap,
-		cacheStatusHeader: m.cacheStatusHeader,
+		ResponseBuffer:     rwutil.NewResponseBuffer(w, m.cfg.MaxBodySize),
+		statusCodeMap:      m.statusCodeMap,
+		cacheStatusHeader:  m.cacheStatusHeader,
+		legacyStatusHeader: m.legacyStatusHeader,
 	}
 
 	m.next.ServeHTTP(recorder, r)
@@ -414,11 +453,12 @@ func cacheControlValue(c Config) string {
 // cacheResponseRecorder captures response data for caching.
 type cacheResponseRecorder struct {
 	*rwutil.ResponseBuffer
-	headers           map[string][]string
-	shouldCache       bool
-	statusCodeMap     map[int]bool
-	cacheStatusHeader string
-	hijacked          bool
+	headers            map[string][]string
+	shouldCache        bool
+	statusCodeMap      map[int]bool
+	cacheStatusHeader  string
+	legacyStatusHeader string
+	hijacked           bool
 }
 
 // WriteHeader captures the status code and determines if response should be cached.
@@ -432,8 +472,12 @@ func (c *cacheResponseRecorder) WriteHeader(statusCode int) {
 	if c.shouldCache {
 		c.headers = make(map[string][]string)
 		for k, v := range c.Header() {
-			// Cache-Status is a diagnostic for this response, not stored content.
+			// Cache status headers are diagnostics for this response, not stored
+			// content.
 			if c.cacheStatusHeader != "" && strings.EqualFold(k, c.cacheStatusHeader) {
+				continue
+			}
+			if c.legacyStatusHeader != "" && strings.EqualFold(k, c.legacyStatusHeader) {
 				continue
 			}
 			// Skip hop-by-hop and sensitive headers per RFC 9111

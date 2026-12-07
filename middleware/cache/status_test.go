@@ -15,6 +15,29 @@ func TestStaleTTL(t *testing.T) {
 	zhtest.AssertEqual(t, -90*time.Second, StaleTTL(90*time.Second))
 }
 
+func TestLegacyCacheStatus(t *testing.T) {
+	ttl := func(d time.Duration) *time.Duration { return &d }
+
+	tests := []struct {
+		name   string
+		status CacheStatus
+		want   string
+	}{
+		{"miss", CacheStatus{Fwd: "miss", FwdStatus: 200, Stored: true}, httpx.XCacheMiss},
+		{"fresh hit", CacheStatus{Hit: true, TTL: ttl(time.Minute)}, httpx.XCacheHit},
+		{"hit without ttl", CacheStatus{Hit: true}, httpx.XCacheHit},
+		{"stale hit", CacheStatus{Hit: true, TTL: ttl(-time.Second)}, httpx.XCacheStale},
+		{"bypass", CacheStatus{Fwd: "bypass"}, ""},
+		{"method", CacheStatus{Fwd: "method"}, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			zhtest.AssertEqual(t, tt.want, legacyCacheStatus(tt.status))
+		})
+	}
+}
+
 func TestCacheStatusString(t *testing.T) {
 	ttl := func(d time.Duration) *time.Duration { return &d }
 
