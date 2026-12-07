@@ -1,0 +1,42 @@
+---
+title: Examples
+weight: 5
+---
+
+The repository has focused examples for individual features and complete
+applications that show how the pieces fit together.
+
+## Focused examples
+
+[`examples/`](https://github.com/alexferl/zerohttp/tree/master/examples)
+contains small programs grouped by area:
+
+- `core/`: routing, binding, validation, errors, configuration, OpenAPI
+- `middleware/`: one example per middleware, including cache, CSRF, rate
+  limiting, bulkhead, compression, and auth
+- `third_party/`: sessions with SCS and other integrations
+- `extensions/`: HTTP/3, WebSocket, and WebTransport
+- `sse/`, `metrics/`, `pprof/`, `healthcheck/`, `versioning/`, `pagination/`
+
+Run one directly:
+
+```bash
+go run ./examples/core/binding
+```
+
+## Example applications
+
+- [`zerohttp-example-shop`](https://github.com/alexferl/zerohttp-example-shop):
+  a complete service with MongoDB, Redis, JWT authentication, rate limiting,
+  and observability.
+- [`zerohttp-example-gateway`](https://github.com/alexferl/zerohttp-example-gateway):
+  an API gateway with routing, authentication, weighted traffic, resilience,
+  and tracing.
+- [`zerohttp-example-edge-cache`](https://github.com/alexferl/zerohttp-example-edge-cache):
+  an RFC 9111 edge cache with Redis, purge, signed URLs, and tracing.
+
+## Integrations
+
+Redis storage, JWT/JWKS authentication, OpenTelemetry tracing, and distributed
+rate-limit stores live in
+[`zerohttp-contrib`](https://github.com/alexferl/zerohttp-contrib).

@@ -1,0 +1,53 @@
+baseURL = "https://alexferl.github.io/zerohttp/"
+languageCode = "en-us"
+title = "zerohttp"
+enableRobotsTXT = true
+
+[module]
+[[module.imports]]
+path = "github.com/imfing/hextra"
+
+[markup.goldmark.renderer]
+unsafe = true
+
+[params]
+description = "A lightweight, secure-by-default HTTP framework for Go, built on net/http with zero external dependencies."
+
+[params.author]
+name = "alexferl"
+
+[params.navbar]
+displayTitle = true
+displayLogo = false
+
+[params.footer]
+displayCopyright = true
+displayPoweredBy = false
+
+[params.theme]
+default = "system"
+displayToggle = true
+
+[params.search]
+enable = true
+type = "flexsearch"
+
+[params.editURL]
+enable = true
+base = "https://github.com/alexferl/zerohttp/edit/master/docs/content"
+
+[menu]
+[[menu.main]]
+name = "Docs"
+pageRef = "/docs"
+weight = 1
+[[menu.main]]
+name = "Benchmarks"
+pageRef = "/docs/benchmarks"
+weight = 2
+[[menu.main]]
+name = "GitHub"
+weight = 3
+url = "https://github.com/alexferl/zerohttp"
+[menu.main.params]
+icon = "github"
