@@ -29,6 +29,15 @@
 //	logger := log.GetGlobalLogger()
 //	logger.Info("Server starting", log.F("port", 8080))
 //
+// # slog Adapter
+//
+// The log/slog adapter forwards to a `slog.Logger`:
+//
+//	logger := log.NewSlogLogger(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+//	app := zh.New(zh.Config{Logger: logger})
+//
+// Panic and Fatal are logged at error level before panicking or exiting.
+//
 // # Log Levels
 //
 // The default logger supports log level filtering. Messages below the configured
