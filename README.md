@@ -112,6 +112,8 @@ applications:
 - [`zerohttp-example-gateway`](https://github.com/alexferl/zerohttp-example-gateway) —
   an API gateway with routing, authentication, weighted traffic, resilience,
   and tracing.
+- [`zerohttp-example-edge-cache`](https://github.com/alexferl/zerohttp-example-edge-cache) —
+  an RFC 9111 edge cache with Redis, purge, signed URLs, and tracing.
 - [`zerohttp-contrib`](https://github.com/alexferl/zerohttp-contrib) —
   integrations: Redis storage, JWT/JWKS authentication, OpenTelemetry tracing,
   and distributed rate-limit stores.
