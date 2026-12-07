@@ -103,7 +103,12 @@ curl http://localhost:8080/hello/world
 
 ## Examples
 
-See the [`examples/`](examples/) directory for more complete examples.
+See the [`examples/`](examples/) directory for focused examples, or
+[`zerohttp-example`](https://github.com/alexferl/zerohttp-example) for a complete
+service using MongoDB, Redis, JWT authentication, rate limiting, and
+observability. Integrations built on zerohttp — Redis storage, JWT/JWKS
+authentication, OpenTelemetry tracing, and distributed rate-limit stores — live
+in [`zerohttp-contrib`](https://github.com/alexferl/zerohttp-contrib).
 
 ### Request Binding & Validation
 
@@ -266,6 +271,9 @@ app.Use(idempotency.New(idempotency.Config{
     Store: idempotencyStore,
 }))
 ```
+
+A ready-made Redis implementation is available in
+[`zerohttp-contrib/storage`](https://github.com/alexferl/zerohttp-contrib/tree/master/storage).
 
 ## Testing
 
