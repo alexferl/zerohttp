@@ -8,16 +8,11 @@
 //	import "github.com/alexferl/zerohttp/middleware/value"
 //
 //	// Inject static values
-//	app.Use(value.New(value.Config{
-//	    Values: map[string]any{
-//	        "version":    "1.0.0",
-//	        "request_id": uuid.New(),
-//	    },
-//	}))
+//	app.Use(value.With("version", "1.0.0"))
 //
 // # Accessing Values
 //
 // Retrieve values in handlers:
 //
-//	version := r.Context().Value("version")
+//	version, ok := value.Get[string](r, "version")
 package value
