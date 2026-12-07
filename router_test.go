@@ -1361,6 +1361,100 @@ func TestRouter_Static(t *testing.T) {
 	})
 }
 
+func TestRouter_StaticETag(t *testing.T) {
+	getETag := func(t *testing.T, router Router, target string) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		etag := w.Header().Get(httpx.HeaderETag)
+		zhtest.AssertNotEqual(t, "", etag)
+		zhtest.AssertFalse(t, strings.HasPrefix(etag, "W/"))
+		return etag
+	}
+
+	requestWithETag := func(t *testing.T, router Router, target, etag string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.Header.Set(httpx.HeaderIfNoneMatch, etag)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+
+	t.Run("Files - embedded FS", func(t *testing.T) {
+		router := NewRouter()
+		router.Files("/static/", testFilesFS, "testdata/files")
+
+		etag := getETag(t, router, "/static/test.txt")
+		w := requestWithETag(t, router, "/static/test.txt", etag)
+		zhtest.AssertEqual(t, http.StatusNotModified, w.Code)
+		zhtest.AssertEqual(t, "", w.Body.String())
+	})
+
+	t.Run("FilesDir - directory", func(t *testing.T) {
+		router := NewRouter()
+		router.FilesDir("/files/", "testdata/files")
+
+		etag := getETag(t, router, "/files/test.txt")
+		w := requestWithETag(t, router, "/files/test.txt", etag)
+		zhtest.AssertEqual(t, http.StatusNotModified, w.Code)
+	})
+
+	t.Run("Static - embedded FS", func(t *testing.T) {
+		router := NewRouter()
+		router.Static(testStaticFS, "testdata/static", false)
+
+		etag := getETag(t, router, "/app.js")
+		w := requestWithETag(t, router, "/app.js", etag)
+		zhtest.AssertEqual(t, http.StatusNotModified, w.Code)
+	})
+
+	t.Run("Static - SPA fallback", func(t *testing.T) {
+		router := NewRouter()
+		router.Static(testStaticFS, "testdata/static", true)
+
+		etag := getETag(t, router, "/dashboard")
+		w := requestWithETag(t, router, "/dashboard", etag)
+		zhtest.AssertEqual(t, http.StatusNotModified, w.Code)
+	})
+
+	t.Run("StaticDir - directory", func(t *testing.T) {
+		router := NewRouter()
+		router.StaticDir("testdata/static", false)
+
+		etag := getETag(t, router, "/app.js")
+		w := requestWithETag(t, router, "/app.js", etag)
+		zhtest.AssertEqual(t, http.StatusNotModified, w.Code)
+	})
+
+	t.Run("Range requests", func(t *testing.T) {
+		router := NewRouter()
+		router.Static(testStaticFS, "testdata/static", false)
+		etag := getETag(t, router, "/app.js")
+
+		req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
+		req.Header.Set(httpx.HeaderRange, "bytes=0-6")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		zhtest.AssertEqual(t, http.StatusPartialContent, w.Code)
+		zhtest.AssertEqual(t, "console", w.Body.String())
+		zhtest.AssertEqual(t, "bytes 0-6/20", w.Header().Get(httpx.HeaderContentRange))
+
+		// A strong ETag satisfies If-Range.
+		req = httptest.NewRequest(http.MethodGet, "/app.js", nil)
+		req.Header.Set(httpx.HeaderRange, "bytes=0-6")
+		req.Header.Set(httpx.HeaderIfRange, etag)
+		w = httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		zhtest.AssertEqual(t, http.StatusPartialContent, w.Code)
+		zhtest.AssertEqual(t, "console", w.Body.String())
+	})
+}
+
 func TestStatusCapture(t *testing.T) {
 	t.Run("captures status code", func(t *testing.T) {
 		rec := httptest.NewRecorder()

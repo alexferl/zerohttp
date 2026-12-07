@@ -5,17 +5,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/internal/problem"
 	"github.com/alexferl/zerohttp/log"
+	"github.com/alexferl/zerohttp/middleware/etag"
 	"github.com/alexferl/zerohttp/validator"
 )
 
@@ -309,22 +313,26 @@ type Router interface {
 
 	// Files serves static files from embedded FS at the specified prefix.
 	// The prefix is stripped from URLs before looking up files in the embedFS.
+	// Files are served with file-based ETags and range support.
 	Files(prefix string, embedFS embed.FS, dir string)
 
 	// FilesDir serves static files from a directory at the specified prefix.
 	// The prefix is stripped from URLs before looking up files in the directory.
+	// Files are served with file-based ETags and range support.
 	FilesDir(prefix, dir string)
 
 	// Static serves a static web application from embedded FS with configurable fallback behavior.
 	// If fallback is true, falls back to index.html for non-existent files (SPA behavior).
 	// If fallback is false, uses the custom NotFound handler for missing files.
 	// Requests matching apiPrefix patterns return 404 regardless.
+	// Files are served with file-based ETags and range support.
 	Static(embedFS embed.FS, distDir string, fallback bool, apiPrefix ...string)
 
 	// StaticDir serves a static web application from a directory with configurable fallback behavior.
 	// If fallback is true, falls back to index.html for non-existent files (SPA behavior).
 	// If fallback is false, uses the custom NotFound handler for missing files.
 	// Requests matching apiPrefix patterns return 404 regardless.
+	// Files are served with file-based ETags and range support.
 	StaticDir(dir string, fallback bool, apiPrefix ...string)
 
 	// ServeMux returns the underlying http.ServeMux for advanced usage or integration.
@@ -613,13 +621,14 @@ func (r *defaultRouter) MethodNotAllowed(h http.Handler) {
 }
 
 // Files serves static files from embedded FS at the specified prefix.
+// Files are served with file-based ETags and range support.
 func (r *defaultRouter) Files(prefix string, embedFS embed.FS, dir string) {
 	subFS, err := fs.Sub(embedFS, dir)
 	if err != nil {
 		panic(fmt.Errorf("failed to create sub-filesystem: %w", err))
 	}
 
-	handler := http.StripPrefix(prefix, http.FileServer(http.FS(subFS)))
+	handler := http.StripPrefix(prefix, staticFileHandler(subFS, newStaticETagCache()))
 
 	// Ensure prefix ends with slash for subtree matching
 	if !strings.HasSuffix(prefix, "/") {
@@ -630,8 +639,9 @@ func (r *defaultRouter) Files(prefix string, embedFS embed.FS, dir string) {
 }
 
 // FilesDir serves static files from a directory at the specified prefix.
+// Files are served with file-based ETags and range support.
 func (r *defaultRouter) FilesDir(prefix, dir string) {
-	handler := http.StripPrefix(prefix, http.FileServer(http.Dir(dir)))
+	handler := http.StripPrefix(prefix, staticFileHandler(os.DirFS(dir), newStaticETagCache()))
 
 	if !strings.HasSuffix(prefix, "/") {
 		prefix += "/"
@@ -668,6 +678,7 @@ func (r *defaultRouter) checkAndMarkRoot(caller string, h http.Handler) {
 }
 
 // Static serves a static web application from embedded FS with fallback to index.html.
+// Files are served with file-based ETags and range support.
 func (r *defaultRouter) Static(embedFS embed.FS, distDir string, fallback bool, apiPrefix ...string) {
 	// Validate filesystem first before claiming root to avoid blocking recovery
 	subFS, err := fs.Sub(embedFS, distDir)
@@ -685,6 +696,7 @@ func (r *defaultRouter) Static(embedFS embed.FS, distDir string, fallback bool, 
 }
 
 // StaticDir serves a static web application from a directory with fallback to index.html.
+// Files are served with file-based ETags and range support.
 func (r *defaultRouter) StaticDir(dir string, fallback bool, apiPrefix ...string) {
 	// Note: os.DirFS does not validate the path at construction time.
 	// Unlike fs.Sub in Static(), validation is deferred to Open calls.
@@ -723,9 +735,67 @@ func (s *statusCapture) Unwrap() http.ResponseWriter {
 	return s.ResponseWriter
 }
 
+// staticETagCache caches ETags for files that cannot be identified by
+// modification time, such as files in an embed.FS. Those files have a zero
+// modification time, so the ETag is derived from their content.
+type staticETagCache struct {
+	m sync.Map
+}
+
+func newStaticETagCache() *staticETagCache {
+	return &staticETagCache{}
+}
+
+func (c *staticETagCache) get(filesystem fs.FS, name string, info fs.FileInfo) string {
+	if modTime := info.ModTime(); !modTime.IsZero() {
+		return etag.GenerateFromFile(modTime.Unix(), info.Size(), false)
+	}
+
+	key := name + ":" + strconv.FormatInt(info.Size(), 10)
+	if cached, ok := c.m.Load(key); ok {
+		return cached.(string)
+	}
+
+	file, err := filesystem.Open(name)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = file.Close() }()
+
+	h := fnv.New64a()
+	if _, err := io.Copy(h, file); err != nil {
+		return ""
+	}
+	tag := `"` + strconv.FormatUint(h.Sum64(), 16) + `"`
+	c.m.Store(key, tag)
+	return tag
+}
+
+// staticFileHandler serves files from filesystem with file-based ETags.
+func staticFileHandler(filesystem fs.FS, etags *staticETagCache) http.Handler {
+	fileServer := http.FileServer(http.FS(filesystem))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if name != "" && name != "." {
+			if file, err := filesystem.Open(name); err == nil {
+				info, statErr := file.Stat()
+				_ = file.Close()
+				if statErr == nil && !info.IsDir() {
+					if tag := etags.get(filesystem, name, info); tag != "" {
+						w.Header().Set(httpx.HeaderETag, tag)
+					}
+				}
+			}
+		}
+		fileServer.ServeHTTP(w, r)
+	})
+}
+
 func (r *defaultRouter) createStaticHandler(filesystem fs.FS, fallback bool, apiPrefixes []string) http.Handler {
 	logger := r.logger
 	fileServer := http.FileServer(http.FS(filesystem))
+	etags := newStaticETagCache()
 
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.handlerMu.RLock()
@@ -753,16 +823,30 @@ func (r *defaultRouter) createStaticHandler(filesystem fs.FS, fallback bool, api
 
 		// Check if file exists and is not a directory
 		// Close immediately after stat - we only need to verify existence
-		if file, err := filesystem.Open(strings.TrimPrefix(cleanPath, "/")); err == nil {
+		name := strings.TrimPrefix(cleanPath, "/")
+		if file, err := filesystem.Open(name); err == nil {
 			stat, statErr := file.Stat()
 			_ = file.Close() // Close immediately - http.FileServer will open it again
 			if statErr == nil && !stat.IsDir() {
+				if tag := etags.get(filesystem, name, stat); tag != "" {
+					w.Header().Set(httpx.HeaderETag, tag)
+				}
 				fileServer.ServeHTTP(w, req)
 				return
 			}
 		}
 
 		if fallback {
+			if file, err := filesystem.Open("index.html"); err == nil {
+				info, statErr := file.Stat()
+				_ = file.Close()
+				if statErr == nil && !info.IsDir() {
+					if tag := etags.get(filesystem, "index.html", info); tag != "" {
+						w.Header().Set(httpx.HeaderETag, tag)
+					}
+				}
+			}
+
 			// Serve the SPA entry point. Restore the path so the server-level
 			// request logger and other outer middleware see the public path.
 			originalPath := req.URL.Path

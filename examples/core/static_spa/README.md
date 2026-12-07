@@ -7,6 +7,7 @@ This example demonstrates serving a Single Page Application with embedded static
 - Embedded static files using `embed`
 - SPA mode (serves index.html for all non-API routes)
 - API routes alongside static files
+- File-based ETags and range request support
 
 ## Running the Example
 
@@ -54,6 +55,19 @@ curl http://localhost:8080/api/health
 ```bash
 curl http://localhost:8080/assets/style.css
 curl http://localhost:8080/assets/app.js
+```
+
+### ETag revalidation
+```bash
+# The response includes an ETag header. Send it back to get a 304.
+curl -i http://localhost:8080/assets/app.js
+curl -i -H 'If-None-Match: "YOUR_ETAG"' http://localhost:8080/assets/app.js
+```
+
+### Range requests
+```bash
+curl -i -H 'Range: bytes=0-99' http://localhost:8080/assets/app.js
+# Returns 206 Partial Content with a Content-Range header.
 ```
 
 ## SPA Behavior
