@@ -87,6 +87,7 @@ Demonstrations of built-in and custom middleware.
 - [**`securityheaders_nonce/`**](middleware/securityheaders_nonce/) - CSP with nonces
 - [**`servertiming/`**](middleware/servertiming/) - Server-Timing response metrics
 - [**`setheader/`**](middleware/setheader/) - Header manipulation
+- [**`signedurl/`**](middleware/signedurl/) - HMAC-signed URLs for temporary access
 - [**`timeout/`**](middleware/timeout/) - Request timeouts
 - [**`tracer/`**](middleware/tracer/) - Distributed tracing
 - [**`tracer_jaeger/`**](middleware/tracer_jaeger/) - Jaeger tracing (has go.mod)

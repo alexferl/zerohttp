@@ -65,6 +65,8 @@ jobs:
             target: FuzzParse
           - pkg: ./middleware/realip
             target: FuzzIPExtractors
+          - pkg: ./middleware/signedurl
+            target: FuzzVerify
           - pkg: ./openapi
             target: FuzzDocumentJSON
           - pkg: ./openapi

@@ -27,7 +27,7 @@ on `net/http` rather than replacing it: your handlers are standard
   security headers, and request logging are on unless you turn them off.
 - **Handler errors become HTTP responses.** Return `error` and get RFC 9457
   Problem Details automatically.
-- **Batteries included.** 37 middleware packages covering auth, caching,
+- **Batteries included.** 38 middleware packages covering auth, caching,
   rate limiting, compression, resilience, and HTTP standards.
 - **[OpenAPI 3.1]({{< ref "/docs/openapi" >}}).** Generate a spec from typed
   handlers and the same structs used for binding and validation.
