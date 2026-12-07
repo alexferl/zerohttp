@@ -1,6 +1,6 @@
 ---
 title: OpenAPI 3.1
-weight: 7
+weight: 4
 ---
 
 The `openapi` package generates an OpenAPI 3.1 document from typed handlers and
@@ -70,4 +70,5 @@ openapi.Endpoint{
 
 Schemes are declared in `openapi.Config`. See
 [`examples/core/openapi`](https://github.com/alexferl/zerohttp/tree/master/examples/core/openapi)
-for a complete example.
+for a complete example, or start with the
+[Quick Start with OpenAPI]({{< ref "/docs/getting-started/quick-start-openapi" >}}).

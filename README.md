@@ -17,6 +17,8 @@ A lightweight, secure-by-default HTTP framework for Go. Built on `net/http` with
 
 **Handler errors that make sense.** Handlers return `error`, and RFC 9457 Problem Details responses are generated for you automatically.
 
+**OpenAPI 3.1 from the same types.** Typed handlers declare their request and response structs, and the spec is generated from them, so documentation, validation, and binding cannot drift apart.
+
 ## Features
 
 - **Zero dependencies** - Single module, no external deps
