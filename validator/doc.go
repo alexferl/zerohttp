@@ -74,7 +74,8 @@
 //	    Age   int    `validate:"min=13,max=120"`
 //	}
 //
-//	if err := validator.Struct(&user); err != nil {
+//	v := validator.New()
+//	if err := v.Struct(&user); err != nil {
 //	    // Handle ValidationErrors
 //	}
 package validator

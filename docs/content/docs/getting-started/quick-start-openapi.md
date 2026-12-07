@@ -96,6 +96,6 @@ RFC 9457 `422` response as the basic quick start.
 
 ## Next
 
-- [OpenAPI 3.1]({{< ref "/docs/openapi" >}}): security schemes, tags, and more.
+- [OpenAPI 3.1]({{< ref "/docs/packages/openapi" >}}): security schemes, tags, and more.
 - [Routing]({{< ref "/docs/guides/routing" >}})
 - [Error handling]({{< ref "/docs/guides/errors" >}})

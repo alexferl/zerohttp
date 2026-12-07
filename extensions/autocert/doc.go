@@ -19,7 +19,9 @@
 //	}
 //
 //	app := zh.New(zh.Config{
-//	    AutocertManager: mgr,
+//	    Extensions: zh.ExtensionsConfig{
+//	        AutocertManager: mgr,
+//	    },
 //	})
 //
 //	log.Fatal(app.StartAutoTLS())
