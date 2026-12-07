@@ -43,6 +43,7 @@ Basic functionality that doesn't require external dependencies beyond the standa
 
 Demonstrations of built-in and custom middleware.
 
+- [**`apikeyauth/`**](middleware/api_key_auth/) - API key authentication
 - [**`basicauth/`**](middleware/basic_auth/) - Basic authentication
 - [**`cache/`**](middleware/cache/) - HTTP caching middleware
 - [**`cache_redis/`**](middleware/cache_redis/) - Redis-backed HTTP caching (has go.mod)

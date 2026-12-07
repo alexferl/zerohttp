@@ -24,7 +24,7 @@ var (
 	ErrInvalidKey = errors.New("invalid API key")
 
 	// ErrLookup is set when a dynamic key lookup fails.
-	ErrLookup = errors.New("API key lookup failed")
+	ErrLookup = errors.New("api key lookup failed")
 )
 
 type (
@@ -156,7 +156,7 @@ func compileKeys(keys []Key) []compiledKey {
 		}
 
 		if scopes, ok := scopesByID[key.ID]; ok {
-			if !slices.Equal(scopes, key.Scopes) {
+			if !sameScopes(scopes, key.Scopes) {
 				panic(fmt.Sprintf("apikeyauth: key %q is configured with different scopes", key.ID))
 			}
 		} else {
@@ -199,6 +199,17 @@ func matchKey(keys []compiledKey, presented string) (Identity, bool) {
 		match |= equal
 	}
 	return identity, match == 1
+}
+
+func sameScopes(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	a = slices.Clone(a)
+	b = slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
 }
 
 func extractKey(r *http.Request, headerName, queryParam string) string {

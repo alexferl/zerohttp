@@ -98,8 +98,9 @@ func TestAPIKeyAuth_Query(t *testing.T) {
 
 func TestAPIKeyAuth_Rotation(t *testing.T) {
 	keys := []Key{
-		{ID: "svc-a", Secret: "new", Scopes: []string{"read"}},
-		{ID: "svc-a", Secret: "old", Scopes: []string{"read"}},
+		{ID: "svc-a", Secret: "new", Scopes: []string{"read", "write"}},
+		// Scope order does not matter for a rotation alias.
+		{ID: "svc-a", Secret: "old", Scopes: []string{"write", "read"}},
 	}
 	h := New(Config{Keys: keys})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		identity, _ := GetIdentity(r)
@@ -268,6 +269,26 @@ func TestAPIKeyAuth_Metrics(t *testing.T) {
 	zhtest.AssertEqual(t, uint64(1), authCounter(reg, "missing"))
 	zhtest.AssertEqual(t, uint64(1), authCounter(reg, "invalid"))
 	zhtest.AssertEqual(t, uint64(1), authCounter(reg, "valid"))
+}
+
+func TestAPIKeyAuth_MetricsLookupError(t *testing.T) {
+	reg := metrics.NewRegistry()
+	ctx := metrics.WithRegistry(context.Background(), reg)
+	h := New(Config{
+		Lookup: func(context.Context, string) (Identity, bool, error) {
+			return Identity{}, false, errors.New("backend down")
+		},
+	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)
+	req.Header.Set(httpx.HeaderXAPIKey, "anything")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	zhtest.AssertEqual(t, http.StatusInternalServerError, w.Code)
+	zhtest.AssertEqual(t, uint64(1), authCounter(reg, "error"))
 }
 
 func TestAPIKeyAuth_GetIdentityWithoutMiddleware(t *testing.T) {

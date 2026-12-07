@@ -15,6 +15,7 @@ type Key struct {
 	ID string
 
 	// Secret is the value a client presents. Use a high-entropy random value.
+	// A secret must not be shared by different IDs.
 	Secret string
 
 	// Scopes are application-defined permissions for the identity.
@@ -51,7 +52,8 @@ type Config struct {
 	// QueryParam, when non-empty, allows the key to be supplied as a query
 	// parameter. Query strings leak through logs, proxies, and browser history,
 	// so this is disabled by default. The header takes precedence when both are
-	// present.
+	// present. Exclude these paths from the cache: the key becomes part of the
+	// URL and therefore the cache key.
 	// Default: ""
 	QueryParam string
 

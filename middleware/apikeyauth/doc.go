@@ -17,7 +17,8 @@
 // By default the key is read from the X-API-Key header. Set QueryParam to also
 // accept a query parameter, or Extractor to use a custom source. Query strings
 // leak through logs, proxies, and browser history, so query extraction is
-// disabled by default.
+// disabled by default. If QueryParam is enabled, exclude those paths from the
+// cache; the key becomes part of the URL and therefore the cache key.
 //
 // # Rotation
 //
