@@ -284,6 +284,31 @@ app.Use(idempotency.New(idempotency.Config{
 A ready-made Redis implementation is available in
 [`zerohttp-contrib/storage`](https://github.com/alexferl/zerohttp-contrib/tree/master/storage).
 
+## Benchmarks
+
+In-process comparison against `net/http`, Echo, Fiber, Gin, and Chi on the
+same routes and handlers. Median of 6 runs at `GOMAXPROCS=12` on an Apple M2
+Pro with Go 1.27.4. There is no network involved.
+
+| Framework | GET `/users/{id}` | GET + 3 middleware | POST JSON decode | Allocs (GET) |
+|---|---:|---:|---:|---:|
+| zerohttp | 127 ns | 133 ns | 404 ns | 2 |
+| `net/http` | 123 ns | 130 ns | 398 ns | 2 |
+| Echo | **55 ns** | **81 ns** | 358 ns | **0** |
+| Fiber | 90 ns | 107 ns | **241 ns** | **0** |
+| Gin | 162 ns | 173 ns | 473 ns | 3 |
+| Chi | 277 ns | 285 ns | 476 ns | 5 |
+
+zerohttp routes through `net/http`'s `ServeMux`, so it tracks the standard
+library within noise and adds no allocations of its own. The two allocations
+per GET come from `ServeMux` wildcard matching and setting the response
+`Content-Type`. Echo and Fiber use their own routing and context pooling, and
+Fiber runs on fasthttp rather than `net/http`, so it is not a like-for-like
+server comparison.
+
+The harness, workloads, and methodology live in [`benchmarks/`](benchmarks).
+Run `make bench` and `make compare` there to reproduce the numbers.
+
 ## Testing
 
 The `zhtest` package provides fluent test helpers:
