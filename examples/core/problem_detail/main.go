@@ -37,7 +37,7 @@ func main() {
 			{Detail: "invalid email", Field: "email"},
 		}
 
-		return zh.NewValidationProblemDetail("Validation failed", errors).Render(w)
+		return zh.NewValidationProblemDetail("Validation failed", errors)
 	}))
 
 	// Custom error example
@@ -47,7 +47,7 @@ func main() {
 			{Code: "BAD_EMAIL", Field: "email", Issue: "invalid format"},
 		}
 
-		return zh.NewValidationProblemDetail("Custom validation failed", errors).Render(w)
+		return zh.NewValidationProblemDetail("Custom validation failed", errors)
 	}))
 
 	log.Fatal(app.Start())

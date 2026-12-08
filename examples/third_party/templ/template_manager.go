@@ -28,7 +28,7 @@ func (tm *TemplTemplateManager) RegisterComponent(name string, factory func(data
 func (tm *TemplTemplateManager) Render(w http.ResponseWriter, r *http.Request, status int, name string, data any) error {
 	factory, exists := tm.components[name]
 	if !exists {
-		return zh.NewProblemDetail(404, "Template not found: "+name).Render(w)
+		return zh.NewProblemDetail(404, "Template not found: "+name)
 	}
 
 	component := factory(data)
