@@ -28,7 +28,7 @@ Readiness usually checks downstream dependencies:
 healthcheck.New(app, healthcheck.Config{
     ReadinessHandler: func(w http.ResponseWriter, r *http.Request) error {
         if !db.IsConnected() {
-            return zh.NewProblemDetail(http.StatusServiceUnavailable, "database not ready").Render(w)
+            return zh.NewProblemDetail(http.StatusServiceUnavailable, "database not ready")
         }
         return zh.Render.Text(w, http.StatusOK, "ready")
     },

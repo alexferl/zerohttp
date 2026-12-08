@@ -9,7 +9,7 @@
 //	    // Typed extraction
 //	    userID, err := zh.ParamAs[int](r, "id")
 //	    if err != nil {
-//	        return zh.NewProblemDetail(http.StatusBadRequest, "Invalid ID").Render(w)
+//	        return zh.NewProblemDetail(http.StatusBadRequest, "Invalid ID")
 //	    }
 //
 //	    // With default

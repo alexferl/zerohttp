@@ -191,7 +191,7 @@
 //	// Typed extraction (returns error if invalid)
 //	itemID, err := zh.ParamAs[int](r, "itemID")
 //	if err != nil {
-//	    return zh.NewProblemDetail(http.StatusBadRequest, "Invalid itemID").Render(w)
+//	    return zh.NewProblemDetail(http.StatusBadRequest, "Invalid itemID")
 //	}
 //
 //	// With default value

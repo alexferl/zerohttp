@@ -22,7 +22,7 @@
 //	cfg := healthcheck.Config{
 //	    ReadinessHandler: func(w http.ResponseWriter, r *http.Request) error {
 //	        if !db.IsConnected() {
-//	            return zh.NewProblemDetail(http.StatusServiceUnavailable, "Database not ready").Render(w)
+//	            return zh.NewProblemDetail(http.StatusServiceUnavailable, "Database not ready")
 //	        }
 //	        return zh.Render.Text(w, http.StatusOK, "ready")
 //	    },
