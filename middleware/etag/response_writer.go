@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash"
 	"hash/fnv"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -177,6 +178,12 @@ func (ew *etagResponseWriter) Write(p []byte) (int, error) {
 	n, err := ew.writeLocked(p)
 	ew.mu.Unlock()
 	return n, err
+}
+
+// ReadFrom implements io.ReaderFrom by routing through Write so buffered and
+// skipETag flows behave the same as direct writes.
+func (ew *etagResponseWriter) ReadFrom(r io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{ew}, r)
 }
 
 // generateETag generates the New from the buffered content
