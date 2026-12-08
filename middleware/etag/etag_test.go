@@ -1,6 +1,7 @@
 package etag
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,6 +32,24 @@ func TestETag_GeneratesETag(t *testing.T) {
 	// Check that it's a strong ETag by default
 	zhtest.AssertFalse(t, strings.HasPrefix(etag, `W/`))
 	zhtest.AssertTrue(t, strings.HasPrefix(etag, `"`))
+}
+
+func TestETag_PreSetETagWithReadFromWritesBody(t *testing.T) {
+	const body = "hello from readfrom"
+
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderETag, `"preset"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.CopyN(w, strings.NewReader(body), int64(len(body)))
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertEqual(t, `"preset"`, rec.Header().Get(httpx.HeaderETag))
+	zhtest.AssertEqual(t, body, rec.Body.String())
 }
 
 func TestETag_NotModified(t *testing.T) {
