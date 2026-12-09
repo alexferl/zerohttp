@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -265,4 +266,163 @@ func TestRefreshTokenHandlerJSONBodyUnchanged(t *testing.T) {
 	var resp map[string]any
 	zhtest.AssertNoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
 	zhtest.AssertEqual(t, "new-access-token", resp["access_token"])
+}
+
+func TestRefreshTokenHandlerConsumesOldPair(t *testing.T) {
+	store := newLifecycleStore()
+	cfg := Config{Store: store, AccessTokenTTL: time.Minute, RefreshTokenTTL: time.Hour}
+	ctx := context.Background()
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	claims := map[string]any{"sub": "user-1", JWTClaimJWTID: "pair-jti"}
+
+	accessToken, err := GenerateAccessToken(req, claims, cfg)
+	zhtest.AssertNoError(t, err)
+	refreshToken, err := GenerateRefreshToken(req, claims, cfg)
+	zhtest.AssertNoError(t, err)
+
+	accessClaims, err := store.Validate(ctx, accessToken)
+	zhtest.AssertNoError(t, err)
+
+	handler := RefreshTokenHandler(cfg)
+	body := fmt.Sprintf(`{"refresh_token":%q}`, refreshToken)
+	r := httptest.NewRequest(http.MethodPost, "/auth/refresh", strings.NewReader(body))
+	r.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, r)
+
+	zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+	revoked, err := store.IsRevoked(ctx, normalizeClaims(accessClaims))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, revoked)
+
+	// Replaying the retired refresh token must fail.
+	replay := httptest.NewRequest(http.MethodPost, "/auth/refresh", strings.NewReader(body))
+	replay.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	replayRR := httptest.NewRecorder()
+	handler.ServeHTTP(replayRR, replay)
+	zhtest.AssertEqual(t, http.StatusUnauthorized, replayRR.Code)
+}
+
+func TestLogoutTokenHandlerRevokesAccessToken(t *testing.T) {
+	store := newLifecycleStore()
+	cfg := Config{Store: store, AccessTokenTTL: time.Minute, RefreshTokenTTL: time.Hour}
+	ctx := context.Background()
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	claims := map[string]any{"sub": "user-1", JWTClaimJWTID: "pair-jti"}
+
+	accessToken, err := GenerateAccessToken(req, claims, cfg)
+	zhtest.AssertNoError(t, err)
+	refreshToken, err := GenerateRefreshToken(req, claims, cfg)
+	zhtest.AssertNoError(t, err)
+
+	accessClaims, err := store.Validate(ctx, accessToken)
+	zhtest.AssertNoError(t, err)
+
+	handler := LogoutTokenHandler(cfg)
+	body := fmt.Sprintf(`{"refresh_token":%q}`, refreshToken)
+	r := httptest.NewRequest(http.MethodPost, "/auth/logout", strings.NewReader(body))
+	r.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, r)
+
+	zhtest.AssertEqual(t, http.StatusNoContent, rr.Code)
+	revoked, err := store.IsRevoked(ctx, normalizeClaims(accessClaims))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, revoked)
+}
+
+func TestRefreshTokenHandlerConsumeFailureSetsNoCookies(t *testing.T) {
+	store := &mockConsumingTokenStore{
+		mockTokenStore: &mockTokenStore{
+			validateFunc: func(context.Context, string) (JWTClaims, error) {
+				return map[string]any{
+					"sub":  "user-1",
+					"type": TokenTypeRefresh,
+					"jti":  "old-jti",
+				}, nil
+			},
+			generateFunc: func(context.Context, JWTClaims, TokenType, time.Duration) (string, error) {
+				return "new-token", nil
+			},
+		},
+		consumeFunc: func(context.Context, map[string]any) (bool, error) {
+			return false, nil
+		},
+	}
+
+	handler := RefreshTokenHandler(Config{
+		Store: store,
+		Cookie: CookieConfig{
+			Enabled: true,
+			Secure:  new(false),
+		},
+		CookieOnly: true,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/auth/refresh", strings.NewReader(`{"refresh_token":"token"}`))
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusUnauthorized, rr.Code)
+	zhtest.AssertEqual(t, 0, len(rr.Result().Cookies()))
+}
+
+func TestRefreshTokenHandler_ConsumeIsAtomic(t *testing.T) {
+	var mu sync.Mutex
+	consumed := false
+	store := &mockConsumingTokenStore{
+		mockTokenStore: &mockTokenStore{
+			validateFunc: func(_ context.Context, _ string) (JWTClaims, error) {
+				return map[string]any{
+					"sub":  "user-1",
+					"type": TokenTypeRefresh,
+					"jti":  "shared-jti",
+				}, nil
+			},
+			generateFunc: func(_ context.Context, _ JWTClaims, tokenType TokenType, _ time.Duration) (string, error) {
+				if tokenType == AccessToken {
+					return "new-access-token", nil
+				}
+				return "new-refresh-token", nil
+			},
+		},
+		consumeFunc: func(context.Context, map[string]any) (bool, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if consumed {
+				return false, nil
+			}
+			consumed = true
+			return true, nil
+		},
+	}
+	handler := RefreshTokenHandler(Config{Store: store})
+
+	const callers = 20
+	var wg sync.WaitGroup
+	statuses := make(chan int, callers)
+	for range callers {
+		wg.Go(func() {
+			req := httptest.NewRequest(http.MethodPost, "/auth/refresh", strings.NewReader(`{"refresh_token":"token"}`))
+			req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			statuses <- rr.Code
+		})
+	}
+	wg.Wait()
+	close(statuses)
+
+	successes := 0
+	rejected := 0
+	for code := range statuses {
+		switch code {
+		case http.StatusOK:
+			successes++
+		case http.StatusUnauthorized:
+			rejected++
+		}
+	}
+	zhtest.AssertEqual(t, 1, successes)
+	zhtest.AssertEqual(t, callers-1, rejected)
 }

@@ -3,8 +3,11 @@ package jwtauth
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -444,24 +447,320 @@ func TestHS256ShortSecretPanics(t *testing.T) {
 
 func TestHS256TokenStore_Revoke(t *testing.T) {
 	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
-	opts := HS256Config{}
-	store := NewHS256Store(secret, opts)
+	store := NewHS256Store(secret, HS256Config{})
 
-	// Revoke is a no-op for HS256TokenStore
-	claims := HS256Claims{"sub": "user123"}
-	err := store.Revoke(context.Background(), claims)
+	claims := HS256Claims{
+		"sub": "user123",
+		"jti": "token-id",
+		"exp": float64(time.Now().Add(time.Hour).Unix()),
+	}
+	zhtest.AssertNoError(t, store.Revoke(context.Background(), claims))
+
+	revoked, err := store.IsRevoked(context.Background(), claims)
 	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, revoked)
 }
 
-func TestHS256TokenStore_IsRevoked(t *testing.T) {
+func TestHS256TokenStore_RevokeIgnoresExpiredAndIncompleteClaims(t *testing.T) {
 	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
-	opts := HS256Config{}
-	store := NewHS256Store(secret, opts)
+	store := NewHS256Store(secret, HS256Config{})
+	ctx := context.Background()
 
-	// IsRevoked always returns false for HS256TokenStore
-	claims := HS256Claims{"sub": "user123", "jti": "token-id"}
-	revoked, _ := store.IsRevoked(context.Background(), claims)
-	zhtest.AssertFalse(t, revoked)
+	for _, claims := range []HS256Claims{
+		{"sub": "user123"},
+		{"sub": "user123", "jti": "expired", "exp": float64(time.Now().Add(-time.Minute).Unix())},
+	} {
+		zhtest.AssertNoError(t, store.Revoke(ctx, claims))
+		revoked, err := store.IsRevoked(ctx, claims)
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertFalse(t, revoked)
+	}
+}
+
+func TestHS256TokenStore_Consume(t *testing.T) {
+	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
+	store := NewHS256Store(secret, HS256Config{})
+	ctx := context.Background()
+
+	claims := HS256Claims{
+		"sub": "user123",
+		"jti": "token-id",
+		"exp": float64(time.Now().Add(time.Hour).Unix()),
+	}
+
+	consumed, err := store.Consume(ctx, claims)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, consumed)
+
+	consumed, err = store.Consume(ctx, claims)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertFalse(t, consumed)
+
+	revoked, err := store.IsRevoked(ctx, claims)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, revoked)
+}
+
+func TestHS256TokenStore_ConsumeHandlesIncompleteClaims(t *testing.T) {
+	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
+	store := NewHS256Store(secret, HS256Config{})
+	ctx := context.Background()
+
+	for _, claims := range []HS256Claims{
+		{"sub": "user123"},
+		{"exp": float64(time.Now().Add(time.Hour).Unix())},
+	} {
+		consumed, err := store.Consume(ctx, claims)
+		zhtest.AssertFalse(t, consumed)
+		zhtest.AssertTrue(t, errors.Is(err, ErrTokenNotConsumable))
+	}
+
+	// Expired tokens are rejected without the sentinel error.
+	consumed, err := store.Consume(ctx, HS256Claims{
+		"sub": "user123",
+		"jti": "expired",
+		"exp": float64(time.Now().Add(-time.Minute).Unix()),
+	})
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertFalse(t, consumed)
+}
+
+func TestHS256TokenStore_ConsumeWithoutJTI(t *testing.T) {
+	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
+	store := NewHS256Store(secret, HS256Config{})
+	ctx := context.Background()
+	claims := HS256Claims{
+		"sub": "user123",
+		"exp": float64(time.Now().Add(time.Hour).Unix()),
+	}
+
+	consumed, err := store.Consume(ctx, claims)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, consumed)
+
+	consumed, err = store.Consume(ctx, claims)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertFalse(t, consumed)
+
+	revoked, err := store.IsRevoked(ctx, claims)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, revoked)
+
+	zhtest.AssertNoError(t, store.Revoke(ctx, claims))
+}
+
+func TestExpirationFromClaims(t *testing.T) {
+	exp := time.Now().Truncate(time.Second)
+
+	tests := []struct {
+		name  string
+		value any
+	}{
+		{"float64", float64(exp.Unix())},
+		{"int64", exp.Unix()},
+		{"int", int(exp.Unix())},
+		{"json.Number integer", json.Number(fmt.Sprintf("%d", exp.Unix()))},
+		{"json.Number float", json.Number(fmt.Sprintf("%d.0", exp.Unix()))},
+		{"time.Time", exp},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := expirationFromClaims(map[string]any{"exp": tt.value})
+			zhtest.AssertTrue(t, got.Equal(exp))
+		})
+	}
+
+	zhtest.AssertTrue(t, expirationFromClaims(map[string]any{}).IsZero())
+	zhtest.AssertTrue(t, expirationFromClaims(map[string]any{"exp": "not-a-number"}).IsZero())
+}
+
+func TestHS256TokenStore_RevokeDoesNotDuplicateMarkers(t *testing.T) {
+	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
+	store := NewHS256Store(secret, HS256Config{})
+	ctx := context.Background()
+	exp := time.Now().Add(time.Hour).Truncate(time.Second)
+
+	claims := HS256Claims{
+		"sub": "user123",
+		"jti": "shared",
+		"exp": float64(exp.Unix()),
+	}
+	zhtest.AssertNoError(t, store.Revoke(ctx, claims))
+	zhtest.AssertNoError(t, store.Revoke(ctx, claims))
+
+	store.mu.RLock()
+	entries := len(store.expirations)
+	stored := store.revoked["jti:shared"]
+	store.mu.RUnlock()
+	zhtest.AssertEqual(t, 1, entries)
+	zhtest.AssertTrue(t, stored.Equal(exp))
+
+	// A shorter expiration must not replace the marker or add a heap entry.
+	shorter := HS256Claims{
+		"jti": "shared",
+		"exp": float64(exp.Add(-time.Minute).Unix()),
+	}
+	zhtest.AssertNoError(t, store.Revoke(ctx, shorter))
+
+	store.mu.RLock()
+	entries = len(store.expirations)
+	stored = store.revoked["jti:shared"]
+	store.mu.RUnlock()
+	zhtest.AssertEqual(t, 1, entries)
+	zhtest.AssertTrue(t, stored.Equal(exp))
+
+	// A later expiration extends the marker.
+	longer := HS256Claims{
+		"jti": "shared",
+		"exp": float64(exp.Add(time.Hour).Unix()),
+	}
+	zhtest.AssertNoError(t, store.Revoke(ctx, longer))
+
+	store.mu.RLock()
+	stored = store.revoked["jti:shared"]
+	entries = len(store.expirations)
+	store.mu.RUnlock()
+	zhtest.AssertTrue(t, stored.Equal(exp.Add(time.Hour)))
+	// The extension pushes a new entry so the longer expiration can be pruned.
+	zhtest.AssertEqual(t, 2, entries)
+}
+
+func TestHS256TokenStore_ConsumeExtendsLongestExpiration(t *testing.T) {
+	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
+	store := NewHS256Store(secret, HS256Config{})
+	ctx := context.Background()
+	exp := time.Now().Add(time.Hour).Truncate(time.Second)
+
+	short := HS256Claims{
+		"sub": "user123",
+		"jti": "shared",
+		"exp": float64(exp.Add(-30 * time.Minute).Unix()),
+	}
+	consumed, err := store.Consume(ctx, short)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, consumed)
+
+	long := HS256Claims{
+		"sub": "user123",
+		"jti": "shared",
+		"exp": float64(exp.Unix()),
+	}
+	consumed, err = store.Consume(ctx, long)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertFalse(t, consumed)
+
+	store.mu.RLock()
+	stored := store.revoked["jti:shared"]
+	entries := len(store.expirations)
+	store.mu.RUnlock()
+	zhtest.AssertTrue(t, stored.Equal(exp))
+	// The extension pushes a new entry; dropping it would leak the marker
+	// because the stale short entry cannot delete the extended map value.
+	zhtest.AssertEqual(t, 2, entries)
+
+	// Once the short expiration passes, pruning drops the stale entry but
+	// keeps the extended marker and its heap entry.
+	store.mu.Lock()
+	store.pruneLocked(exp.Add(-29 * time.Minute))
+	entries = len(store.expirations)
+	stored = store.revoked["jti:shared"]
+	top := store.expirations[0].exp
+	store.mu.Unlock()
+	zhtest.AssertEqual(t, 1, entries)
+	zhtest.AssertTrue(t, stored.Equal(exp))
+	zhtest.AssertTrue(t, top.Equal(exp))
+}
+
+func TestHS256TokenStore_RevokeKeepsLongestExpiration(t *testing.T) {
+	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
+	store := NewHS256Store(secret, HS256Config{})
+	ctx := context.Background()
+	key := "jti:shared"
+	longExp := time.Now().Add(time.Hour).Truncate(time.Second)
+
+	short := HS256Claims{
+		"sub": "user123",
+		"jti": "shared",
+		"exp": float64(longExp.Add(-30 * time.Minute).Unix()),
+	}
+	long := HS256Claims{
+		"sub": "user123",
+		"jti": "shared",
+		"exp": float64(longExp.Unix()),
+	}
+
+	zhtest.AssertNoError(t, store.Revoke(ctx, short))
+	zhtest.AssertNoError(t, store.Revoke(ctx, long))
+
+	store.mu.RLock()
+	stored := store.revoked[key]
+	store.mu.RUnlock()
+	zhtest.AssertTrue(t, stored.Equal(longExp))
+}
+
+func TestHS256TokenStore_PrunesExpiredEntries(t *testing.T) {
+	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
+	store := NewHS256Store(secret, HS256Config{})
+	ctx := context.Background()
+
+	exp := time.Now().Add(time.Second)
+	for i := range 300 {
+		claims := HS256Claims{
+			"sub": "user123",
+			"jti": fmt.Sprintf("token-%d", i),
+			"exp": float64(exp.Unix()),
+		}
+		zhtest.AssertNoError(t, store.Revoke(ctx, claims))
+	}
+
+	time.Sleep(1200 * time.Millisecond)
+
+	// The next write triggers pruning of every expired heap entry.
+	fresh := HS256Claims{
+		"sub": "user123",
+		"jti": "fresh",
+		"exp": float64(time.Now().Add(time.Hour).Unix()),
+	}
+	zhtest.AssertNoError(t, store.Revoke(ctx, fresh))
+
+	store.mu.RLock()
+	size := len(store.revoked)
+	store.mu.RUnlock()
+	zhtest.AssertEqual(t, 1, size)
+}
+
+func TestHS256TokenStore_ConsumeIsAtomic(t *testing.T) {
+	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
+	store := NewHS256Store(secret, HS256Config{})
+	ctx := context.Background()
+	claims := HS256Claims{
+		"sub": "user123",
+		"jti": "token-id",
+		"exp": float64(time.Now().Add(time.Hour).Unix()),
+	}
+
+	const callers = 20
+	var wg sync.WaitGroup
+	results := make(chan bool, callers)
+	for range callers {
+		wg.Go(func() {
+			consumed, err := store.Consume(ctx, claims)
+			if err != nil {
+				t.Errorf("Consume: %v", err)
+			}
+			results <- consumed
+		})
+	}
+	wg.Wait()
+	close(results)
+
+	winners := 0
+	for consumed := range results {
+		if consumed {
+			winners++
+		}
+	}
+	zhtest.AssertEqual(t, 1, winners)
 }
 
 func TestHS256TokenStore_RoundTrip(t *testing.T) {

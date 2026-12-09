@@ -2,11 +2,32 @@ package jwtauth
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/alexferl/zerohttp/internal/mwutil"
 )
+
+// validateTokenTTLs rejects configurations where a refresh token can expire
+// before the access token that shares its jti. Logout revokes with the refresh
+// claims, so a shorter refresh TTL would leave the access token valid.
+func validateTokenTTLs(c Config) {
+	accessTTL := c.AccessTokenTTL
+	if accessTTL == 0 {
+		accessTTL = DefaultConfig.AccessTokenTTL
+	}
+	refreshTTL := c.RefreshTokenTTL
+	if refreshTTL == 0 {
+		refreshTTL = DefaultConfig.RefreshTokenTTL
+	}
+	if refreshTTL < accessTTL {
+		panic(fmt.Sprintf(
+			"jwtauth: RefreshTokenTTL (%s) must be greater than or equal to AccessTokenTTL (%s)",
+			refreshTTL, accessTTL,
+		))
+	}
+}
 
 // TokenType indicates the type of token being generated
 type TokenType int
@@ -42,9 +63,12 @@ type Store interface {
 	// JWT library. Some libraries expect time.Time, others expect Unix timestamp.
 	Generate(ctx context.Context, claims JWTClaims, tokenType TokenType, ttl time.Duration) (string, error)
 
-	// Revoke invalidates a token (called during logout/refresh).
+	// Revoke invalidates a token (called during logout and refresh for stores
+	// that do not implement ConsumingStore).
 	// Implement this to store revoked token identifiers (e.g., jti) in database/Redis.
 	// Return nil if revocation succeeds or if token doesn't need revocation.
+	// When access and refresh tokens share a jti, pass the longest-lived
+	// token's claims so the revocation marker does not expire before the other.
 	//
 	// Note: claims is always passed as map[string]any for consistency.
 	Revoke(ctx context.Context, claims map[string]any) error
@@ -52,7 +76,8 @@ type Store interface {
 	// IsRevoked checks if a token has been revoked by its JTI.
 	// Return (true, nil) if token was revoked, (false, nil) if not revoked.
 	// Return error if the check fails (e.g., database connection error).
-	// Called for every authenticated request and during token refresh.
+	// Called for every authenticated request, and during logout and refresh for
+	// stores that do not implement ConsumingStore.
 	//
 	// Note: claims is always passed as map[string]any for consistency.
 	IsRevoked(ctx context.Context, claims map[string]any) (bool, error)
@@ -60,6 +85,42 @@ type Store interface {
 	// Close releases resources associated with the store.
 	// Returns an error if the close operation fails.
 	Close() error
+}
+
+// ConsumingStore is an optional extension to Store for stores that can
+// atomically revoke a refresh token.
+//
+// RefreshTokenHandler uses Consume instead of IsRevoked followed by Revoke
+// when Store implements this interface. Consume must check and revoke in one
+// atomic operation and return true only for the caller that performed the
+// revocation. This makes refresh token rotation single-use even when concurrent
+// requests present the same token.
+//
+// Stores that cannot provide an atomic operation may omit this interface. The
+// handler then falls back to IsRevoked and Revoke, which is not safe when
+// concurrent refreshes or multiple instances share a refresh token.
+//
+// Wrappers and decorators around a ConsumingStore must forward Consume
+// explicitly. Embedding only Store hides the method and silently selects the
+// fallback.
+//
+// TODO(v2): split Store into a core interface for validation and generation
+// plus a separate atomic interface required only by refresh-token handling.
+// Not every backend can provide atomic check-and-revoke, so folding Consume
+// into Store would force that capability on stores that do not need it.
+type ConsumingStore interface {
+	Store
+
+	// Consume atomically revokes the token identified by claims and reports
+	// whether this caller performed the revocation. It returns false when the
+	// token was already revoked.
+	//
+	// Return ErrTokenNotConsumable when the claims lack the identifier or
+	// expiration needed to enforce single-use. Do not use an empty identifier
+	// as a shared key.
+	//
+	// Note: claims is always passed as map[string]any for consistency.
+	Consume(ctx context.Context, claims map[string]any) (bool, error)
 }
 
 // AppliesTo reports whether JWT validation runs for path, honoring

@@ -174,47 +174,77 @@ func (s *LestrratTokenStore) Generate(_ context.Context, claims jwtauth.JWTClaim
 
 // Revoke marks a token and its session as revoked
 func (s *LestrratTokenStore) Revoke(_ context.Context, claims map[string]any) error {
-	// Revoke by exp+sub (individual token)
-	sub, _ := claims["sub"].(string)
-	if exp, ok := claims["exp"].(int64); ok {
-		key := fmt.Sprintf("%s:%d", sub, exp)
-		s.mu.Lock()
+	key := revocationKey(claims)
+	sid, _ := claims["sid"].(string)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if key != "" {
 		s.revoked[key] = true
-		s.mu.Unlock()
 	}
-
-	// Revoke entire session
-	if sid, ok := claims["sid"].(string); ok && sid != "" {
-		s.mu.Lock()
+	if sid != "" {
 		s.sessions[sid] = true
-		s.mu.Unlock()
 	}
-
 	return nil
 }
 
 // IsRevoked checks if a token has been revoked
 func (s *LestrratTokenStore) IsRevoked(_ context.Context, claims map[string]any) (bool, error) {
+	key := revocationKey(claims)
+	sid, _ := claims["sid"].(string)
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if sid != "" && s.sessions[sid] {
+		return true, nil
+	}
+	return key != "" && s.revoked[key], nil
+}
 
-	// Check if session is revoked
-	if sid, ok := claims["sid"].(string); ok && sid != "" {
-		if s.sessions[sid] {
-			return true, nil
-		}
+// Consume atomically checks and revokes a token and its session.
+func (s *LestrratTokenStore) Consume(_ context.Context, claims map[string]any) (bool, error) {
+	key := revocationKey(claims)
+	sid, _ := claims["sid"].(string)
+	if key == "" && sid == "" {
+		return false, jwtauth.ErrTokenNotConsumable
 	}
 
-	// Check if individual token is revoked
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sid != "" && s.sessions[sid] {
+		return false, nil
+	}
+	if key != "" && s.revoked[key] {
+		return false, nil
+	}
+	if key != "" {
+		s.revoked[key] = true
+	}
+	if sid != "" {
+		s.sessions[sid] = true
+	}
+	return true, nil
+}
+
+// revocationKey builds the per-token revocation key. A jti is used when
+// present. The login handler gives the pair a shared sid, which revokes both
+// tokens as a session. Legacy tokens without a jti fall back to sub and exp.
+func revocationKey(claims map[string]any) string {
+	if jti, _ := claims["jti"].(string); jti != "" {
+		return "jti:" + jti
+	}
 	sub, _ := claims["sub"].(string)
-	if exp, ok := claims["exp"].(int64); ok {
-		key := fmt.Sprintf("%s:%d", sub, exp)
-		if s.revoked[key] {
-			return true, nil
-		}
+	if sub == "" {
+		return ""
 	}
-
-	return false, nil
+	switch exp := claims["exp"].(type) {
+	case int64:
+		return fmt.Sprintf("sub:%s:%d", sub, exp)
+	case float64:
+		return fmt.Sprintf("sub:%s:%d", sub, int64(exp))
+	default:
+		return ""
+	}
 }
 
 // Close releases resources associated with the store.

@@ -86,6 +86,21 @@ var (
 		Status: http.StatusInternalServerError,
 		Detail: "token revocation check failed",
 	}
+	errRevocationFailed = &AuthError{
+		Title:  "Token Revocation Failed",
+		Status: http.StatusInternalServerError,
+		Detail: "token revocation failed",
+	}
+	errConsumptionFailed = &AuthError{
+		Title:  "Token Consumption Failed",
+		Status: http.StatusInternalServerError,
+		Detail: "token consumption failed",
+	}
+	errConsumeInProgress = &AuthError{
+		Title:  "Refresh In Progress",
+		Status: http.StatusConflict,
+		Detail: "another token refresh is in progress",
+	}
 )
 
 // New creates a JWT authentication middleware with the provided configuration
@@ -604,9 +619,11 @@ func refreshTokenFromRequest(r *http.Request, cfg Config) string {
 	return ""
 }
 
-// tokenHandlerRequest parses and validates the refresh token from the request body.
-// Returns the claims if validation succeeds, or an error response if it fails.
-func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (JWTClaims, bool) {
+// tokenHandlerRequest parses and validates the refresh token from the request
+// body. Returns the claims if validation succeeds, or an error response if it
+// fails. It does not consume the token; RefreshTokenHandler does that after
+// minting the replacement pair.
+func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (map[string]any, bool) {
 	if r.Method != http.MethodPost {
 		detail := problem.NewDetail(http.StatusMethodNotAllowed, "Method not allowed")
 		_ = detail.RenderAuto(w, r)
@@ -646,11 +663,48 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (JW
 		return nil, false
 	}
 
-	revoked, err := cfg.Store.IsRevoked(r.Context(), normalizedClaims)
+	return normalizedClaims, true
+}
+
+// consumeRefreshToken atomically consumes the presented refresh token. Stores
+// that implement ConsumingStore use one atomic operation; older stores fall
+// back to IsRevoked followed by Revoke.
+func consumeRefreshToken(w http.ResponseWriter, r *http.Request, cfg Config, claims map[string]any) bool {
+	if consumer, ok := cfg.Store.(ConsumingStore); ok {
+		consumed, err := consumer.Consume(r.Context(), claims)
+		if err != nil {
+			if errors.Is(err, ErrTokenNotConsumable) {
+				writeJWTError(w, r, &AuthError{
+					Title:  "Invalid Refresh Token",
+					Status: http.StatusUnprocessableEntity,
+					Detail: "refresh token cannot be consumed",
+				})
+				return false
+			}
+			if errors.Is(err, ErrConsumeInProgress) {
+				writeJWTError(w, r, errConsumeInProgress)
+				return false
+			}
+			log.GetGlobalLogger().Error("JWT token consumption failed", log.E(err))
+			writeJWTError(w, r, errConsumptionFailed)
+			return false
+		}
+		if !consumed {
+			writeJWTError(w, r, &AuthError{
+				Title:  "Token Revoked",
+				Status: http.StatusUnauthorized,
+				Detail: "token has been revoked",
+			})
+			return false
+		}
+		return true
+	}
+
+	revoked, err := cfg.Store.IsRevoked(r.Context(), claims)
 	if err != nil {
 		log.GetGlobalLogger().Error("JWT revocation check failed", log.E(err))
 		writeJWTError(w, r, errRevocationCheckFailed)
-		return nil, false
+		return false
 	}
 	if revoked {
 		writeJWTError(w, r, &AuthError{
@@ -658,20 +712,16 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (JW
 			Status: http.StatusUnauthorized,
 			Detail: "token has been revoked",
 		})
-		return nil, false
+		return false
 	}
 
-	if err := cfg.Store.Revoke(r.Context(), normalizedClaims); err != nil {
+	if err := cfg.Store.Revoke(r.Context(), claims); err != nil {
 		log.GetGlobalLogger().Error("JWT token revocation failed", log.E(err))
-		writeJWTError(w, r, &AuthError{
-			Title:  "Token Revocation Failed",
-			Status: http.StatusInternalServerError,
-			Detail: "token revocation failed",
-		})
-		return nil, false
+		writeJWTError(w, r, errRevocationFailed)
+		return false
 	}
 
-	return normalizedClaims, true
+	return true
 }
 
 // RefreshTokenHandler returns an http.HandlerFunc that handles token refresh.
@@ -681,9 +731,31 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (JW
 // { "access_token": "...", "refresh_token": "...", "token_type": "Bearer", "expires_in": 900 }.
 // Users mount this at their chosen path: app.POST("/auth/refresh", jwtauth.RefreshTokenHandler(cfg))
 func RefreshTokenHandler(cfg Config) http.HandlerFunc {
+	validateTokenTTLs(cfg)
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims, ok := tokenHandlerRequest(w, r, cfg)
 		if !ok {
+			return
+		}
+
+		// Advisory check: reject tokens already known to be revoked before
+		// spending signing work on them. Consume after minting remains the
+		// authoritative single-use check, so a failed read must not block
+		// rotation for atomic stores.
+		revoked, err := cfg.Store.IsRevoked(r.Context(), claims)
+		if err != nil {
+			if _, atomic := cfg.Store.(ConsumingStore); !atomic {
+				log.GetGlobalLogger().Error("JWT revocation check failed", log.E(err))
+				writeJWTError(w, r, errRevocationCheckFailed)
+				return
+			}
+			log.GetGlobalLogger().Warn("JWT revocation pre-check failed", log.E(err))
+		} else if revoked {
+			writeJWTError(w, r, &AuthError{
+				Title:  "Token Revoked",
+				Status: http.StatusUnauthorized,
+				Detail: "token has been revoked",
+			})
 			return
 		}
 
@@ -708,6 +780,13 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 		refreshToken, err := GenerateRefreshToken(r, accessClaims, cfg)
 		if err != nil {
 			writeJWTError(w, r, errTokenGeneratorNotConfigured)
+			return
+		}
+
+		// Consume only after the replacement pair exists, so a transient
+		// generation failure does not retire the caller's only refresh token.
+		// The generated pair is discarded if consumption fails.
+		if !consumeRefreshToken(w, r, cfg, claims) {
 			return
 		}
 
@@ -798,6 +877,7 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 // Users mount this at their chosen path: app.POST("/auth/logout", jwtauth.LogoutTokenHandler(cfg))
 // Requires Store to be configured in Config.
 func LogoutTokenHandler(cfg Config) http.HandlerFunc {
+	validateTokenTTLs(cfg)
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			detail := problem.NewDetail(http.StatusMethodNotAllowed, "Method not allowed")
@@ -832,6 +912,35 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 			return
 		}
 
+		// Atomic stores consume the token, which also covers the
+		// already-revoked case. Either result clears the cookies.
+		if consumer, ok := cfg.Store.(ConsumingStore); ok {
+			if _, err := consumer.Consume(r.Context(), normalizedClaims); err != nil {
+				if errors.Is(err, ErrTokenNotConsumable) {
+					// The token cannot be consumed, but Revoke may still be
+					// able to record it. Do not report success on failure.
+					if revErr := cfg.Store.Revoke(r.Context(), normalizedClaims); revErr != nil {
+						log.GetGlobalLogger().Error("JWT token revocation failed", log.E(revErr))
+						writeJWTError(w, r, errRevocationFailed)
+						return
+					}
+					clearAuthCookies(w, cfg)
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				if errors.Is(err, ErrConsumeInProgress) {
+					writeJWTError(w, r, errConsumeInProgress)
+					return
+				}
+				log.GetGlobalLogger().Error("JWT token consumption failed", log.E(err))
+				writeJWTError(w, r, errConsumptionFailed)
+				return
+			}
+			clearAuthCookies(w, cfg)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
 		revoked, err := cfg.Store.IsRevoked(r.Context(), normalizedClaims)
 		if err != nil {
 			log.GetGlobalLogger().Error("JWT revocation check failed", log.E(err))
@@ -847,11 +956,7 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 		if err := cfg.Store.Revoke(r.Context(), normalizedClaims); err != nil {
 			// Leave cookies in place so the client can retry logout.
 			log.GetGlobalLogger().Error("JWT token revocation failed", log.E(err))
-			writeJWTError(w, r, &AuthError{
-				Title:  "Token Revocation Failed",
-				Status: http.StatusInternalServerError,
-				Detail: "token revocation failed",
-			})
+			writeJWTError(w, r, errRevocationFailed)
 			return
 		}
 

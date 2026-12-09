@@ -45,6 +45,58 @@ with a new shared `jti`, and sets both cookies when `Cookie.Enabled` is true.
 With `CookieOnly: true` it responds `204 No Content` and omits the tokens from
 the body. Protect the route with CSRF middleware like any other POST.
 
+A `Store` that implements `ConsumingStore` gets atomic refresh-token
+consumption. `Consume` must check and revoke in one operation and return true
+only for the caller that performed the revocation, for example with Redis
+`SET NX`. This makes refresh token rotation single-use under concurrent
+requests. The built-in `HS256Store` implements it with in-memory revocation;
+use a database-backed `Store` when multiple instances must share revocation
+state. Refresh tokens without `exp` cannot be consumed and return
+`ErrTokenNotConsumable`.
+
+Stores without `Consume` use `IsRevoked` followed by `Revoke`. That fallback is
+not safe under concurrent refreshes. A future major version may split the store
+interfaces so refresh-token handling requires an atomic store without forcing
+that capability on stores used only for validation.
+
+Wrappers around a `ConsumingStore` must forward `Consume` explicitly. Embedding
+only `Store` hides the method and silently selects the fallback. The same
+applies to `HS256Store`: if you embed `*HS256Store` and override `Revoke` or
+`IsRevoked`, override `Consume` too, or the promoted in-memory method bypasses
+your backend.
+
+`StorageAdapter` provides `Revoke` and `IsRevoked`. Use
+`NewConsumingStorageAdapter` with a backend that implements `storage.Locker`
+to add atomic `Consume`. To use it with a `Store` that validates and generates
+tokens, wrap both with `NewConsumingStoreAdapter`:
+
+```go
+revocations, err := jwtauth.NewConsumingStorageAdapter(redisStorage)
+if err != nil {
+    log.Fatal(err)
+}
+store := jwtauth.NewConsumingStoreAdapter(validationStore, revocations)
+```
+
+The adapter derives the `jti` and TTL from the claims, then delegates
+`Revoke`, `IsRevoked`, and `Consume` to the revocation store. Backends without
+`storage.Locker` cannot be used for atomic consumption and return
+`ErrAtomicConsumeNotSupported`.
+
+`RefreshTokenHandler` and `LogoutTokenHandler` validate that
+`RefreshTokenTTL` is at least `AccessTokenTTL` and panic otherwise. Logout
+revokes with the refresh token's expiration, so a shorter refresh TTL would
+leave the access token valid after logout. The `New` middleware does not mint
+or consume refresh tokens and accepts any TTL combination.
+
+Refresh tokens issued by older versions may lack `exp` or `jti`. Tokens
+without `exp` cannot be consumed and the refresh handler returns `422`.
+`HS256Store` and the golang-jwt and lestrrat examples fall back to a `sub:exp`
+key for tokens with `exp` but no `jti`. `NewConsumingStoreAdapter` and the
+cookie and refresh examples require a `jti` and also return `422` without one.
+Keep a non-consuming `Store` or have clients log in again until old refresh
+tokens expire.
+
 `LogoutTokenHandler` is idempotent for a presented token: an invalid, expired,
 or already revoked refresh token still deletes both cookies and returns 204.
 A request with no refresh token returns 204 without changing cookies, so an
