@@ -465,10 +465,10 @@
 //
 // # Distributed Tracing
 //
-// Integrate your preferred tracing solution:
+// Integrate your preferred tracing solution. Setting Tracer.TracerField
+// installs the tracing middleware during New:
 //
 //	app := zh.New(zh.Config{Tracer: tracer.Config{TracerField: myTracer}})
-//	app.Use(tracer.New(myTracer))
 //
 //	// In handlers
 //	span := trace.SpanFromContext(r.Context())

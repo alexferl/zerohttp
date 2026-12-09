@@ -94,7 +94,6 @@ func main() {
 	oTelTracer := NewOTelTracer(provider.Tracer("zerohttp"))
 
 	app := zh.New(zh.Config{Tracer: tracer.Config{TracerField: oTelTracer}})
-	app.Use(tracer.New(oTelTracer))
 
 	app.GET("/", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		return zh.R.JSON(w, http.StatusOK, map[string]string{"message": "Hello!"})
