@@ -107,12 +107,14 @@ curl http://localhost:8080/hello/world
 
 ## Examples
 
-See the [`examples/`](examples/) directory for focused examples, or the example
-applications:
+See the [`examples/`](examples/) directory for focused examples.
 
-- [`zerohttp-starter`](https://github.com/alexferl/zerohttp-starter):
-  a minimal API starter with typed CRUD, validation, Problem Details, OpenAPI,
-  health probes, configuration, metrics, tracing, and Docker.
+Start from [`zerohttp-starter`](https://github.com/alexferl/zerohttp-starter):
+a minimal API starter with typed CRUD, validation, Problem Details, OpenAPI,
+health probes, configuration, metrics, tracing, and Docker.
+
+Example applications built on the starter:
+
 - [`zerohttp-example-fullstack`](https://github.com/alexferl/zerohttp-example-fullstack):
   a full-stack starter with a Solid SPA embedded in the Go binary, cookie JWT
   sessions with CSRF, MongoDB and Redis support, and observability.
