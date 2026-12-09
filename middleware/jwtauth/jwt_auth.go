@@ -500,7 +500,8 @@ func DeleteRefreshCookie(w http.ResponseWriter, cfg Config) {
 	}
 	// Secure defaults to true; it can be disabled explicitly for local HTTP
 	// development, so the unconditional check reports a false positive here.
-	http.SetCookie(w, cookie) // lgtm[go/cookie-secure-not-set]
+	// codeql[go/cookie-secure-not-set]
+	http.SetCookie(w, cookie)
 }
 
 // SetRefreshCookie sets the refresh token as a cookie with RefreshPath and RefreshName.
