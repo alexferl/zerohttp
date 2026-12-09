@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	zconfig "github.com/alexferl/zerohttp/internal/config"
+	"github.com/alexferl/zerohttp/internal/mwutil"
 )
 
 // New creates a no-cache middleware with the provided configuration that sets headers
@@ -14,8 +15,15 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		zconfig.Merge(&c, cfg[0])
 	}
 
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "NoCache")
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !mwutil.ShouldProcessMiddleware(mwutil.OriginalPath(r), c.IncludedPaths, c.ExcludedPaths) {
+				next.ServeHTTP(w, r)
+				return
+			}
+
 			// Delete ETag/conditional headers in request
 			for _, v := range c.ETagHeaders {
 				if r.Header.Get(v) != "" {

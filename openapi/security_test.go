@@ -2,6 +2,7 @@ package openapi
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	zh "github.com/alexferl/zerohttp"
@@ -316,7 +317,151 @@ func TestMiddlewarePointer(t *testing.T) {
 
 func TestSecurityIndex_Nil(t *testing.T) {
 	var index *securityIndex
-	if got := index.requirements(nil, []zh.MiddlewareFunc{testAuthA}); got != nil {
+	if got := index.requirements(nil, []zh.MiddlewareFunc{testAuthA}, "/private"); got != nil {
 		t.Fatalf("requirements = %+v", got)
+	}
+}
+
+func TestCollect_SecurityPathFilter(t *testing.T) {
+	auth := zh.MiddlewareFunc(testAuthA)
+
+	router := zh.NewRouter()
+	router.Group(func(g zh.Router) {
+		g.Use(auth)
+		g.GET("/public/login", testEndpointHandler(Endpoint{}))
+		g.GET("/private/notes", testEndpointHandler(Endpoint{}))
+	})
+
+	doc, err := Collect(router, Config{
+		Info: Info{Title: "T", Version: "1"},
+		Security: []Security{
+			HTTPBearer("bearerAuth", auth).WithPathFilter(func(path string) bool {
+				return !strings.HasPrefix(path, "/public/")
+			}),
+		},
+	})
+	if err != nil {
+		t.Fatalf("Collect() error = %v", err)
+	}
+
+	if got := doc.Paths["/public/login"].Get.Security; len(got) != 0 {
+		t.Fatalf("public security = %+v, want none", got)
+	}
+	private := doc.Paths["/private/notes"].Get
+	if len(private.Security) != 1 {
+		t.Fatalf("private security = %+v", private.Security)
+	}
+	if _, ok := private.Security[0]["bearerAuth"]; !ok {
+		t.Fatalf("bearerAuth missing: %+v", private.Security)
+	}
+}
+
+// testAuthConstructor returns distinct middleware values that share one code
+// pointer, like repeated jwtauth.New calls.
+func testAuthConstructor() zh.MiddlewareFunc {
+	return func(next http.Handler) http.Handler { return next }
+}
+
+func TestCollect_SecuritySameConstructorDisambiguatedByPathFilters(t *testing.T) {
+	adminAuth := testAuthConstructor()
+	userAuth := testAuthConstructor()
+	if middlewarePointer(adminAuth) != middlewarePointer(userAuth) {
+		t.Fatal("expected constructor values to share a code pointer")
+	}
+
+	router := zh.NewRouter()
+	router.Group(func(g zh.Router) {
+		g.Use(adminAuth)
+		g.GET("/admin/notes", testEndpointHandler(Endpoint{}))
+	})
+	router.Group(func(g zh.Router) {
+		g.Use(userAuth)
+		g.GET("/user/notes", testEndpointHandler(Endpoint{}))
+	})
+
+	doc, err := Collect(router, Config{
+		Info: Info{Title: "T", Version: "1"},
+		Security: []Security{
+			HTTPBearer("adminAuth", adminAuth).WithPathFilter(func(path string) bool {
+				return strings.HasPrefix(path, "/admin/")
+			}),
+			HTTPBearer("userAuth", userAuth).WithPathFilter(func(path string) bool {
+				return strings.HasPrefix(path, "/user/")
+			}),
+		},
+	})
+	if err != nil {
+		t.Fatalf("Collect() error = %v", err)
+	}
+
+	assertOnlyScheme := func(path, scheme string) {
+		t.Helper()
+		op := doc.Paths[path].Get
+		if len(op.Security) != 1 {
+			t.Fatalf("%s security = %+v", path, op.Security)
+		}
+		if _, ok := op.Security[0][scheme]; !ok {
+			t.Fatalf("%s security = %+v, want %s", path, op.Security, scheme)
+		}
+	}
+	assertOnlyScheme("/admin/notes", "adminAuth")
+	assertOnlyScheme("/user/notes", "userAuth")
+}
+
+func TestCollect_SecurityPathFilterReceivesRoutePattern(t *testing.T) {
+	auth := zh.MiddlewareFunc(testAuthA)
+	router := zh.NewRouter(auth)
+	router.GET("/users/{id}", testEndpointHandler(Endpoint{}))
+
+	var seen string
+	_, err := Collect(router, Config{
+		Info: Info{Title: "T", Version: "1"},
+		Security: []Security{
+			HTTPBearer("bearerAuth", auth).WithPathFilter(func(path string) bool {
+				seen = path
+				return true
+			}),
+		},
+	})
+	if err != nil {
+		t.Fatalf("Collect() error = %v", err)
+	}
+	if seen != "/users/{id}" {
+		t.Fatalf("path filter received %q, want route pattern %q", seen, "/users/{id}")
+	}
+}
+
+func TestCollect_SecurityMultipleSchemesSameMiddleware(t *testing.T) {
+	auth := zh.MiddlewareFunc(testAuthA)
+
+	router := zh.NewRouter(auth)
+	router.GET("/private", testEndpointHandler(Endpoint{}))
+
+	doc, err := Collect(router, Config{
+		Info: Info{Title: "T", Version: "1"},
+		Security: []Security{
+			HTTPBearer("bearerAuth", auth),
+			APIKey("cookieAuth", auth, "cookie", "access_token"),
+		},
+	})
+	if err != nil {
+		t.Fatalf("Collect() error = %v", err)
+	}
+
+	if len(doc.Components.SecuritySchemes) != 2 {
+		t.Fatalf("schemes = %+v", doc.Components.SecuritySchemes)
+	}
+	op := doc.Paths["/private"].Get
+	if len(op.Security) != 2 {
+		t.Fatalf("security = %+v, want both schemes", op.Security)
+	}
+	names := map[string]bool{}
+	for _, requirement := range op.Security {
+		for name := range requirement {
+			names[name] = true
+		}
+	}
+	if !names["bearerAuth"] || !names["cookieAuth"] {
+		t.Fatalf("security names = %+v", names)
 	}
 }

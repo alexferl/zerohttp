@@ -1027,7 +1027,10 @@ func TestLogoutTokenHandler_MissingToken(t *testing.T) {
 
 	handler.ServeHTTP(rr, req)
 
-	zhtest.AssertEqual(t, http.StatusUnprocessableEntity, rr.Code)
+	// Logout is idempotent: a missing refresh token still reports success
+	// without modifying cookies.
+	zhtest.AssertEqual(t, http.StatusNoContent, rr.Code)
+	zhtest.AssertEqual(t, 0, len(rr.Result().Cookies()))
 }
 
 func TestLogoutTokenHandler_InvalidToken(t *testing.T) {
@@ -1050,7 +1053,8 @@ func TestLogoutTokenHandler_InvalidToken(t *testing.T) {
 
 	handler.ServeHTTP(rr, req)
 
-	zhtest.AssertEqual(t, http.StatusUnauthorized, rr.Code)
+	// An invalid refresh token is treated as an already-ended session.
+	zhtest.AssertEqual(t, http.StatusNoContent, rr.Code)
 }
 
 func TestLogoutTokenHandler_NotRefreshToken(t *testing.T) {
@@ -1076,7 +1080,8 @@ func TestLogoutTokenHandler_NotRefreshToken(t *testing.T) {
 
 	handler.ServeHTTP(rr, req)
 
-	zhtest.AssertEqual(t, http.StatusUnprocessableEntity, rr.Code)
+	// An access token is not a refresh token; logout still ends the client session.
+	zhtest.AssertEqual(t, http.StatusNoContent, rr.Code)
 }
 
 func TestLogoutTokenHandler_RevokeError(t *testing.T) {
@@ -1707,7 +1712,8 @@ func TestLogoutTokenHandler_AlreadyRevoked(t *testing.T) {
 
 	handler.ServeHTTP(rr, req)
 
-	zhtest.AssertEqual(t, http.StatusUnauthorized, rr.Code)
+	// Replaying logout with an already-revoked token is a no-op.
+	zhtest.AssertEqual(t, http.StatusNoContent, rr.Code)
 }
 
 func TestJWTAuth_RevokedToken(t *testing.T) {
@@ -2485,6 +2491,93 @@ func TestRefreshTokenHandler_WithCookieEnabled(t *testing.T) {
 
 		zhtest.AssertEqual(t, http.StatusOK, rr.Code)
 	})
+}
+
+func TestLogoutTokenHandler_NoTokenDoesNotClearCookies(t *testing.T) {
+	cfg := Config{
+		Store: &mockTokenStore{},
+		Cookie: CookieConfig{
+			Enabled:     true,
+			Name:        "access_token",
+			Path:        "/",
+			RefreshPath: "/auth",
+			RefreshName: "refresh_token",
+			Secure:      new(true),
+			HttpOnly:    new(true),
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/logout", strings.NewReader("{}"))
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	rr := httptest.NewRecorder()
+	LogoutTokenHandler(cfg).ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusNoContent, rr.Code)
+	// Without a presented token, an unauthenticated cross-site request must
+	// not be able to clear the browser's cookies.
+	zhtest.AssertEqual(t, 0, len(rr.Result().Cookies()))
+}
+
+func TestLogoutTokenHandler_InvalidTokenClearsCookies(t *testing.T) {
+	cfg := Config{
+		Store: &mockTokenStore{
+			validateFunc: func(context.Context, string) (JWTClaims, error) {
+				return nil, errors.New("expired")
+			},
+		},
+		Cookie: CookieConfig{
+			Enabled:     true,
+			Name:        "access_token",
+			Path:        "/",
+			RefreshPath: "/auth",
+			RefreshName: "refresh_token",
+			Secure:      new(true),
+			HttpOnly:    new(true),
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/logout", strings.NewReader(`{"refresh_token":"expired"}`))
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	rr := httptest.NewRecorder()
+	LogoutTokenHandler(cfg).ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusNoContent, rr.Code)
+	zhtest.AssertEqual(t, 2, len(rr.Result().Cookies()))
+}
+
+func TestLogoutTokenHandler_RevokeErrorKeepsCookies(t *testing.T) {
+	cfg := Config{
+		Store: &mockTokenStore{
+			validateFunc: func(context.Context, string) (JWTClaims, error) {
+				return map[string]any{
+					"sub":  "user123",
+					"type": TokenTypeRefresh,
+					"jti":  "token-id-123",
+				}, nil
+			},
+			revokeFunc: func(context.Context, map[string]any) error {
+				return errors.New("database error")
+			},
+		},
+		Cookie: CookieConfig{
+			Enabled:     true,
+			Name:        "access_token",
+			Path:        "/",
+			RefreshPath: "/auth",
+			RefreshName: "refresh_token",
+			Secure:      new(true),
+			HttpOnly:    new(true),
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/logout", strings.NewReader(`{"refresh_token":"valid"}`))
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	rr := httptest.NewRecorder()
+	LogoutTokenHandler(cfg).ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusInternalServerError, rr.Code)
+	// Cookies stay so the client can retry the failed revocation.
+	zhtest.AssertEqual(t, 0, len(rr.Result().Cookies()))
 }
 
 func TestLogoutTokenHandler_WithCookieEnabled(t *testing.T) {

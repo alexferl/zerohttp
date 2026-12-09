@@ -1077,3 +1077,123 @@ func TestCSRF_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 		IncludedPaths: []string{"/api"},
 	})
 }
+
+func TestCSRF_TokenResponseHeader(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	const header = "X-CSRF-Token"
+	csrf := New(Config{
+		HMACKey:             testHMACKey,
+		TokenResponseHeader: header,
+	})(handler)
+
+	// A safe request issues a token in both the cookie and the header.
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rr := httptest.NewRecorder()
+	csrf.ServeHTTP(rr, req)
+
+	token := rr.Header().Get(header)
+	zhtest.AssertNotEmpty(t, token)
+	zhtest.AssertEqual(t, token, cookieValue(rr, "csrf_token"))
+
+	// A validated mutation rotates the token and returns the new value.
+	req = httptest.NewRequest(http.MethodPost, "/", nil)
+	req.Header.Set(httpx.HeaderXCSRFToken, token)
+	req.AddCookie(&http.Cookie{Name: "csrf_token", Value: token})
+	rr = httptest.NewRecorder()
+	csrf.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+	rotated := rr.Header().Get(header)
+	zhtest.AssertNotEmpty(t, rotated)
+	zhtest.AssertNotEqual(t, token, rotated)
+	zhtest.AssertEqual(t, rotated, cookieValue(rr, "csrf_token"))
+}
+
+func TestCSRF_TokenResponseHeaderOnRejection(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	const header = "X-CSRF-Token"
+	csrf := New(Config{
+		HMACKey:             testHMACKey,
+		TokenResponseHeader: header,
+	})(handler)
+
+	// A rejected mutation with no cookie or token still returns a usable token
+	// so the client can retry instead of making a separate safe request.
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	rr := httptest.NewRecorder()
+	csrf.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusForbidden, rr.Code)
+	token := rr.Header().Get(header)
+	zhtest.AssertNotEmpty(t, token)
+	zhtest.AssertEqual(t, token, cookieValue(rr, "csrf_token"))
+	zhtest.AssertTrue(t, compareTokens(token, token, testHMACKey))
+
+	// A stale request token is rejected, but the valid cookie token is
+	// mirrored back so another tab can resynchronize.
+	req = httptest.NewRequest(http.MethodPost, "/", nil)
+	req.AddCookie(&http.Cookie{Name: "csrf_token", Value: token})
+	req.Header.Set(httpx.HeaderXCSRFToken, "stale")
+	rr = httptest.NewRecorder()
+	csrf.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusForbidden, rr.Code)
+	zhtest.AssertEqual(t, token, rr.Header().Get(header))
+}
+
+func TestCSRF_SafeRequestReissuesCookieAfterKeyRotation(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	const header = "X-CSRF-Token"
+	csrf := New(Config{
+		HMACKey:             testHMACKey,
+		TokenResponseHeader: header,
+	})(handler)
+
+	oldKey := []byte("old-key-for-csrf-middleware-32!!!")
+	oldToken, err := generateToken(oldKey)
+	zhtest.AssertNoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{Name: "csrf_token", Value: oldToken})
+	rr := httptest.NewRecorder()
+	csrf.ServeHTTP(rr, req)
+
+	// The cookie no longer verifies with the current key, so it is replaced
+	// instead of being mirrored for another 24 hours.
+	token := rr.Header().Get(header)
+	zhtest.AssertNotEmpty(t, token)
+	zhtest.AssertNotEqual(t, oldToken, token)
+	zhtest.AssertEqual(t, token, cookieValue(rr, "csrf_token"))
+	zhtest.AssertTrue(t, compareTokens(token, token, testHMACKey))
+}
+
+func TestCSRF_TokenResponseHeaderDisabledByDefault(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	csrf := New(Config{HMACKey: testHMACKey})(handler)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rr := httptest.NewRecorder()
+	csrf.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, "", rr.Header().Get("X-CSRF-Token"))
+}
+
+func cookieValue(rr *httptest.ResponseRecorder, name string) string {
+	for _, c := range rr.Result().Cookies() {
+		if c.Name == name {
+			return c.Value
+		}
+	}
+	return ""
+}

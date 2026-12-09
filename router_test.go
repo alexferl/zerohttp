@@ -2256,3 +2256,185 @@ func TestDefaultMethodNotAllowedHandler_PlainText(t *testing.T) {
 		Header(httpx.HeaderContentType, httpx.MIMETextPlainCharset).
 		BodyContains("HTTP method is not allowed")
 }
+
+func TestRouter_StaticCacheControl(t *testing.T) {
+	router := NewRouter()
+	router.SetConfig(Config{
+		StaticCacheControl: func(name string, fallback bool) string {
+			if fallback || name == "index.html" {
+				return "no-cache"
+			}
+			return "public, max-age=31536000, immutable"
+		},
+	})
+	router.Static(testStaticFS, "testdata/static", true)
+
+	req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	zhtest.AssertWith(t, w).Status(http.StatusOK)
+	zhtest.AssertEqual(t, "public, max-age=31536000, immutable",
+		w.Header().Get(httpx.HeaderCacheControl))
+
+	req = httptest.NewRequest(http.MethodGet, "/some/client/route", nil)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	zhtest.AssertWith(t, w).Status(http.StatusOK)
+	zhtest.AssertEqual(t, "no-cache", w.Header().Get(httpx.HeaderCacheControl))
+}
+
+func TestRouter_FilesCacheControl(t *testing.T) {
+	router := NewRouter()
+	router.SetConfig(Config{
+		StaticCacheControl: func(name string, fallback bool) string {
+			if fallback {
+				return "no-cache"
+			}
+			return "public, max-age=60"
+		},
+	})
+	router.Files("/static/", testFilesFS, "testdata/files")
+
+	req := httptest.NewRequest(http.MethodGet, "/static/test.txt", nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	zhtest.AssertWith(t, w).Status(http.StatusOK)
+	zhtest.AssertEqual(t, "public, max-age=60", w.Header().Get(httpx.HeaderCacheControl))
+}
+
+func TestRouter_StaticAPIPrefixSegments(t *testing.T) {
+	router := NewRouter()
+	router.Static(testStaticFS, "testdata/static", true, "/api/")
+
+	// The bare prefix and paths below it are excluded from the SPA fallback.
+	for _, path := range []string{"/api", "/api/", "/api/users"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		zhtest.AssertWith(t, w).Status(http.StatusNotFound)
+	}
+
+	// A path that merely starts with the same characters is not excluded.
+	req := httptest.NewRequest(http.MethodGet, "/apix/users", nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	zhtest.AssertWith(t, w).Status(http.StatusOK)
+}
+
+func TestRouter_StaticPrefixServesExistingFiles(t *testing.T) {
+	router := NewRouter()
+	router.Static(testStaticFS, "testdata/static", true, "/api/", "/assets/")
+
+	// Existing files under a prefix are still served.
+	req := httptest.NewRequest(http.MethodGet, "/assets/app.js", nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	zhtest.AssertWith(t, w).Status(http.StatusOK).BodyContains("asset served")
+
+	// Missing paths under a prefix do not fall back to the SPA shell.
+	req = httptest.NewRequest(http.MethodGet, "/assets/missing.js", nil)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	zhtest.AssertWith(t, w).Status(http.StatusNotFound)
+
+	// Other missing paths still fall back.
+	req = httptest.NewRequest(http.MethodGet, "/client/route", nil)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	zhtest.AssertWith(t, w).Status(http.StatusOK).BodyContains("<!DOCTYPE html>")
+}
+
+func TestRouter_StaticCacheControlAfterGroupRegistration(t *testing.T) {
+	router := NewRouter()
+	router.Group(func(g Router) {
+		g.Static(testStaticFS, "testdata/static", true)
+	})
+
+	// Groups share the parent's config holder, so a later SetConfig applies.
+	router.SetConfig(Config{
+		StaticCacheControl: func(string, bool) string { return "max-age=60" },
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	zhtest.AssertWith(t, w).Status(http.StatusOK)
+	zhtest.AssertEqual(t, "max-age=60", w.Header().Get(httpx.HeaderCacheControl))
+}
+
+func TestRouter_StaticCacheControlDirectoryIndex(t *testing.T) {
+	router := NewRouter()
+	router.SetConfig(Config{
+		StaticCacheControl: func(name string, fallback bool) string { return "file:" + name },
+	})
+	router.FilesDir("/files/", "testdata/files")
+
+	// A directory index gets the policy for the resolved index.html.
+	req := httptest.NewRequest(http.MethodGet, "/files/", nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	zhtest.AssertWith(t, w).Status(http.StatusOK).BodyContains("files index")
+	zhtest.AssertEqual(t, "file:index.html", w.Header().Get(httpx.HeaderCacheControl))
+
+	// A direct index.html request is a redirect, not a successful response.
+	req = httptest.NewRequest(http.MethodGet, "/files/index.html", nil)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	zhtest.AssertEqual(t, http.StatusMovedPermanently, w.Code)
+	zhtest.AssertEqual(t, "", w.Header().Get(httpx.HeaderCacheControl))
+
+	// A nested directory index uses its path relative to the served root.
+	req = httptest.NewRequest(http.MethodGet, "/files/docs/", nil)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	zhtest.AssertWith(t, w).Status(http.StatusOK).BodyContains("docs index")
+	zhtest.AssertEqual(t, "file:docs/index.html", w.Header().Get(httpx.HeaderCacheControl))
+}
+
+func TestRouter_StaticCacheControlConcurrentSetConfig(t *testing.T) {
+	router := NewRouter()
+	router.SetConfig(Config{
+		StaticCacheControl: func(string, bool) string { return "max-age=1" },
+	})
+	router.Static(testStaticFS, "testdata/static", true)
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for range 200 {
+			router.SetConfig(Config{
+				StaticCacheControl: func(string, bool) string { return "max-age=2" },
+			})
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range 200 {
+			req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
+			router.ServeHTTP(httptest.NewRecorder(), req)
+		}
+	}()
+	wg.Wait()
+}
+
+func TestHasPathPrefix(t *testing.T) {
+	tests := []struct {
+		path   string
+		prefix string
+		want   bool
+	}{
+		{"/api", "/api/", true},
+		{"/api/notes", "/api/", true},
+		{"/api", "/api", true},
+		{"/apix", "/api", false},
+		{"/apix/notes", "/api/", false},
+		{"/anything", "/", true},
+		{"/anything", "", false},
+	}
+	for _, tt := range tests {
+		if got := hasPathPrefix(tt.path, tt.prefix); got != tt.want {
+			t.Errorf("hasPathPrefix(%q, %q) = %v, want %v", tt.path, tt.prefix, got, tt.want)
+		}
+	}
+}

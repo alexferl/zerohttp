@@ -180,3 +180,47 @@ func TestNoCacheResponseAndRequest(t *testing.T) {
 		Header(httpx.HeaderContentType, "application/json").
 		Body(`{"data": "test"}`)
 }
+
+func TestNoCacheExcludedPaths(t *testing.T) {
+	middleware := New(Config{ExcludedPaths: []string{"/static/"}})
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The middleware must not strip conditional headers on excluded paths.
+		zhtest.AssertEqual(t, `"abc123"`, r.Header.Get(httpx.HeaderIfNoneMatch))
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := zhtest.NewRequest(http.MethodGet, "/static/app.js").
+		WithHeader(httpx.HeaderIfNoneMatch, `"abc123"`).
+		Build()
+	w := zhtest.Serve(middleware(next), req)
+
+	zhtest.AssertEqual(t, "", w.Header().Get(httpx.HeaderCacheControl))
+	zhtest.AssertEqual(t, "", w.Header().Get(httpx.HeaderExpires))
+}
+
+func TestNoCacheIncludedPaths(t *testing.T) {
+	middleware := New(Config{IncludedPaths: []string{"/api/"}})
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	included := zhtest.Serve(middleware(next),
+		zhtest.NewRequest(http.MethodGet, "/api/notes").Build())
+	zhtest.AssertEqual(t, DefaultHeaders[httpx.HeaderCacheControl],
+		included.Header().Get(httpx.HeaderCacheControl))
+
+	excluded := zhtest.Serve(middleware(next),
+		zhtest.NewRequest(http.MethodGet, "/assets/app.js").Build())
+	zhtest.AssertEqual(t, "", excluded.Header().Get(httpx.HeaderCacheControl))
+}
+
+func TestNoCacheBothPathsPanic(t *testing.T) {
+	defer func() {
+		zhtest.AssertNotNil(t, recover())
+	}()
+
+	_ = New(Config{
+		ExcludedPaths: []string{"/static/"},
+		IncludedPaths: []string{"/api/"},
+	})
+}

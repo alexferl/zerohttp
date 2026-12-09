@@ -69,20 +69,30 @@ type Config struct {
 	// TokenGenerator is an optional function for generating CSRF tokens.
 	// Defaults to crypto-secure random generation.
 	TokenGenerator func(key []byte) (string, error)
+
+	// TokenResponseHeader, when non-empty, is the response header that carries
+	// the current CSRF token. On validated mutating requests this is the
+	// rotated token; on safe requests it is the existing token or a newly
+	// issued one. Rejected mutating requests also carry a usable token, so an
+	// SPA can resynchronize and retry. This lets a single-page app read the
+	// token even though the cookie is HttpOnly.
+	// Default: "" (disabled)
+	TokenResponseHeader string
 }
 
 // DefaultConfig contains the default values for CSRF configuration
 var DefaultConfig = Config{
-	CookieName:      "csrf_token",
-	CookieMaxAge:    new(86400), // 24 hours
-	CookieDomain:    "",
-	CookiePath:      "/",
-	CookieSecure:    new(true),
-	CookieSameSite:  http.SameSiteStrictMode,
-	TokenLookup:     "header:X-CSRF-Token",
-	ErrorHandler:    nil,
-	ExcludedPaths:   []string{},
-	IncludedPaths:   []string{},
-	ExcludedMethods: []string{http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace},
-	HMACKey:         nil,
+	CookieName:          "csrf_token",
+	CookieMaxAge:        new(86400), // 24 hours
+	CookieDomain:        "",
+	CookiePath:          "/",
+	CookieSecure:        new(true),
+	CookieSameSite:      http.SameSiteStrictMode,
+	TokenLookup:         "header:X-CSRF-Token",
+	ErrorHandler:        nil,
+	ExcludedPaths:       []string{},
+	IncludedPaths:       []string{},
+	ExcludedMethods:     []string{http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace},
+	HMACKey:             nil,
+	TokenResponseHeader: "",
 }

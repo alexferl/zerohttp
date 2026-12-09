@@ -32,6 +32,16 @@
 //	// Use with your custom Store
 //	myStore := &myStoreImpl{RevocationStore: revocationStore}
 //
+// GenerateAccessToken and GenerateRefreshToken add a random jti when the
+// claims do not already contain one, so revocation by jti works without extra
+// setup. This includes named string-keyed map types such as jwt.MapClaims.
+// RefreshTokenHandler revokes the presented token and issues a new pair with a
+// fresh shared jti; it can respond with 204 and no body when CookieOnly is
+// enabled. LogoutTokenHandler is idempotent for a presented token: an invalid,
+// expired, or already revoked token still clears both cookies and returns 204.
+// A request without a token returns 204 without changing cookies; mount the
+// handler behind CSRF protection when cookies are enabled.
+//
 // # Accessing Claims
 //
 // Retrieve validated claims in handlers:

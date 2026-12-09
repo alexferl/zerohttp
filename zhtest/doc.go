@@ -16,6 +16,23 @@
 //	    zhtest.AssertWith(t, w).Status(http.StatusOK)
 //	}
 //
+// # Stateful Client
+//
+// Use [NewClient] when a test depends on cookies carried between requests,
+// such as sessions and CSRF protection:
+//
+//	client := zhtest.NewClient(router)
+//	client.Serve(zhtest.NewRequest(http.MethodPost, "/login").
+//	    WithJSON(credentials).Build())
+//
+//	w := client.Serve(zhtest.NewRequest(http.MethodGet, "/me").Build())
+//	zhtest.AssertWith(t, w).Status(http.StatusOK)
+//
+// Every Client has its own cookie jar, so two clients model two independent
+// browsers. Relative requests are scoped to https:// so Secure cookies (the
+// default for csrf and jwtauth) are replayed; use an absolute http:// URL when
+// testing a plain-HTTP client.
+//
 // # Request Builder
 //
 // Build requests with a fluent API:

@@ -29,6 +29,29 @@ req := zhtest.NewRequest(http.MethodPost, "/users").
 
 `WithJSON`, headers, cookies, and query parameters chain, and `Build` returns an `*http.Request`.
 
+## Stateful client
+
+`NewClient` adds a cookie jar, so flows that depend on sessions or CSRF work
+across requests:
+
+```go
+client := zhtest.NewClient(router)
+
+client.Serve(zhtest.NewRequest(http.MethodPost, "/login").
+    WithJSON(credentials).Build())
+
+w := client.Serve(zhtest.NewRequest(http.MethodGet, "/me").Build())
+zhtest.AssertWith(t, w).Status(http.StatusOK)
+```
+
+Each client has its own jar; create two clients to model two browsers.
+`Cookies` and `Cookie` expose the jar contents for assertions.
+
+Relative requests are scoped to `https://`, so `Secure` cookies (the default
+for `csrf` and `jwtauth`) are replayed. Use an absolute `http://` URL when you
+need to model a plain-HTTP client; Secure cookies are then intentionally not
+sent.
+
 ## Response assertions
 
 ```go

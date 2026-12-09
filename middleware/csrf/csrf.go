@@ -77,22 +77,16 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			}
 
 			if excludedMethodMap[strings.ToUpper(r.Method)] {
-				cookie, err := r.Cookie(c.CookieName)
-				var token string
-				if err != nil || cookie.Value == "" || !validateTokenFormat(cookie.Value) {
-					token, err = tokenGenerator(hmacKey)
-					if err != nil {
-						// Fail closed: reject request if we can't generate a token
-						log.GetGlobalLogger().Error("CSRF token generation failed", log.E(err))
-						reg.Counter("csrf_rejected_total", "reason").WithLabelValues("token_generation_failed").Inc()
-						errorHandler(w, r)
-						return
-					}
-					setCSRFCookie(w, c, token)
-				} else {
-					token = cookie.Value
+				token, err := ensureToken(w, r, c, tokenGenerator, hmacKey)
+				if err != nil {
+					// Fail closed: reject request if we can't generate a token
+					log.GetGlobalLogger().Error("CSRF token generation failed", log.E(err))
+					reg.Counter("csrf_rejected_total", "reason").WithLabelValues("token_generation_failed").Inc()
+					errorHandler(w, r)
+					return
 				}
 
+				setTokenHeader(w, c, token)
 				ctx := r.Context()
 				ctx = context.WithValue(ctx, ContextKey, token)
 				next.ServeHTTP(w, r.WithContext(ctx))
@@ -102,6 +96,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			cookie, err := r.Cookie(c.CookieName)
 			if err != nil || cookie.Value == "" {
 				reg.Counter("csrf_rejected_total", "reason").WithLabelValues("missing_token").Inc()
+				setErrorToken(w, r, c, tokenGenerator, hmacKey)
 				errorHandler(w, r)
 				return
 			}
@@ -109,6 +104,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			requestToken := extractToken(r, lookupSource, lookupName)
 			if requestToken == "" {
 				reg.Counter("csrf_rejected_total", "reason").WithLabelValues("missing_token").Inc()
+				setErrorToken(w, r, c, tokenGenerator, hmacKey)
 				errorHandler(w, r)
 				return
 			}
@@ -116,6 +112,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			cookieToken := cookie.Value
 			if !compareTokens(cookieToken, requestToken, hmacKey) {
 				reg.Counter("csrf_rejected_total", "reason").WithLabelValues("invalid_token").Inc()
+				setErrorToken(w, r, c, tokenGenerator, hmacKey)
 				errorHandler(w, r)
 				return
 			}
@@ -125,17 +122,52 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				// Fail closed: reject request if we can't generate a token
 				log.GetGlobalLogger().Error("CSRF token generation failed", log.E(err))
 				reg.Counter("csrf_rejected_total", "reason").WithLabelValues("token_generation_failed").Inc()
+				setErrorToken(w, r, c, tokenGenerator, hmacKey)
 				errorHandler(w, r)
 				return
 			}
 			setCSRFCookie(w, c, newToken)
 
+			setTokenHeader(w, c, newToken)
 			ctx := r.Context()
 			ctx = context.WithValue(ctx, ContextKey, newToken)
 
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// ensureToken returns the request's current valid CSRF token. If the cookie is
+// missing or was signed with a different key, it issues and stores a new one.
+// This lets a browser recover after an HMACKey rotation instead of reusing a
+// token that can never validate.
+func ensureToken(w http.ResponseWriter, r *http.Request, c Config, tokenGenerator func([]byte) (string, error), key []byte) (string, error) {
+	if cookie, err := r.Cookie(c.CookieName); err == nil && compareTokens(cookie.Value, cookie.Value, key) {
+		return cookie.Value, nil
+	}
+
+	token, err := tokenGenerator(key)
+	if err != nil {
+		return "", err
+	}
+	setCSRFCookie(w, c, token)
+	return token, nil
+}
+
+// setErrorToken mirrors a usable CSRF token into the configured response
+// header when a mutating request is rejected. An SPA can retry with the
+// header's value instead of making a separate safe request.
+func setErrorToken(w http.ResponseWriter, r *http.Request, c Config, tokenGenerator func([]byte) (string, error), key []byte) {
+	if c.TokenResponseHeader == "" {
+		return
+	}
+
+	token, err := ensureToken(w, r, c, tokenGenerator, key)
+	if err != nil {
+		log.GetGlobalLogger().Error("CSRF token generation failed", log.E(err))
+		return
+	}
+	setTokenHeader(w, c, token)
 }
 
 // Get retrieves the CSRF token from the request context
@@ -241,6 +273,16 @@ func extractToken(r *http.Request, source, name string) string {
 	default:
 		return r.Header.Get(name)
 	}
+}
+
+// setTokenHeader mirrors the CSRF token into the configured response header.
+// It is called before the handler so the header is present on every response,
+// including errors the handler writes.
+func setTokenHeader(w http.ResponseWriter, cfg Config, token string) {
+	if cfg.TokenResponseHeader == "" || token == "" {
+		return
+	}
+	w.Header().Set(cfg.TokenResponseHeader, token)
 }
 
 // setCSRFCookie sets the CSRF cookie on the response
