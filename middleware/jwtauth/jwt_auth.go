@@ -498,7 +498,9 @@ func DeleteRefreshCookie(w http.ResponseWriter, cfg Config) {
 		HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
 		SameSite: cookieCfg.SameSite,
 	}
-	http.SetCookie(w, cookie)
+	// Secure defaults to true; it can be disabled explicitly for local HTTP
+	// development, so the unconditional check reports a false positive here.
+	http.SetCookie(w, cookie) // lgtm[go/cookie-secure-not-set]
 }
 
 // SetRefreshCookie sets the refresh token as a cookie with RefreshPath and RefreshName.
