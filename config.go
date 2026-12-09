@@ -160,6 +160,8 @@ type Config struct {
 	Metrics metrics.Config
 
 	// Tracer holds the configuration for the tracing middleware.
+	// The middleware is installed by New when TracerField is non-nil, so do
+	// not also add it with app.Use(tracer.New(...)).
 	// Default: tracer.DefaultConfig
 	Tracer tracer.Config
 

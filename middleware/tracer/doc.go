@@ -5,20 +5,17 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/tracer"
+// The middleware is installed automatically by zh.New when
+// Config.Tracer.TracerField is set:
 //
-//	// Use with OpenTelemetry
-//	tp := sdktrace.NewTracerProvider()
-//	otel.SetTracerProvider(tp)
-//
-//	app.Use(tracer.New(tracer.Config{
-//	    Tracer: otel.Tracer("myapp"),
-//	}))
+//	app := zh.New(zh.Config{
+//	    Tracer: tracer.Config{TracerField: myTracer},
+//	})
 //
 // # Accessing Spans
 //
 // Retrieve the current span in handlers:
 //
-//	span := tracer.GetSpan(r.Context())
-//	span.SetAttributes(attribute.String("key", "value"))
+//	span := trace.SpanFromContext(r.Context())
+//	span.SetAttributes(trace.String("key", "value"))
 package tracer

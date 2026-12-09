@@ -11,7 +11,6 @@
 //	app := zh.New(zh.Config{
 //	    Tracer: tracer.Config{TracerField: myTracer},
 //	})
-//	app.Use(tracer.New(myTracer))
 //
 // # W3C Trace Context
 //

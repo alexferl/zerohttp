@@ -18,6 +18,7 @@ import (
 	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/log"
 	"github.com/alexferl/zerohttp/metrics"
+	"github.com/alexferl/zerohttp/middleware/tracer"
 	"github.com/alexferl/zerohttp/sse"
 )
 
@@ -1068,6 +1069,14 @@ func setupMiddleware(s *Server, c Config, registry metrics.Registry) {
 			metricsCfg.ExcludedPaths = []string{metricsCfg.Endpoint}
 		}
 		middlewares = append(middlewares, metrics.NewMiddleware(registry, metricsCfg))
+	}
+
+	// Tracing is opt-in through Config.Tracer. Installing it here, instead
+	// of requiring a manual app.Use(tracer.New(...)), makes the configured
+	// tracer authoritative and keeps it in the built-in chain. It sits inside
+	// metrics, which stays outermost to measure every response.
+	if c.Tracer.TracerField != nil {
+		middlewares = append(middlewares, tracer.New(c.Tracer.TracerField, c.Tracer))
 	}
 
 	if c.DisableDefaultMiddlewares {
