@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -447,14 +448,12 @@ func (s *Server) Start() error {
 
 	// Start metrics server if configured
 	if s.metricsServer != nil {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			s.logger.Info("Starting metrics server...", log.F("addr", fmtHTTPAddr(s.metricsServer.Addr)))
 			if err := s.startMetricsServer(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("metrics server error: %w", err)
 			}
-		}()
+		})
 	}
 
 	// Start HTTP server
@@ -466,21 +465,17 @@ func (s *Server) Start() error {
 		} else {
 			s.server.Handler = handler
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			s.logger.Info("Starting HTTP server...", log.F("addr", fmtHTTPAddr(s.server.Addr)))
 			if err := s.server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("HTTP server error: %w", err)
 			}
-		}()
+		})
 	}
 
 	// Start HTTPS server
 	if shouldStartTLS {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			s.logger.Info("Starting HTTPS server...",
 				log.F("addr", fmtHTTPSAddr(s.tlsServer.Addr)),
 				log.F("cert_file", s.certFile),
@@ -489,7 +484,7 @@ func (s *Server) Start() error {
 			if err := s.tlsServer.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("HTTPS server error: %w", err)
 			}
-		}()
+		})
 	}
 
 	// Start HTTP/3 server if configured and we have TLS
@@ -688,9 +683,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	errCh := make(chan error, 5) // 5 potential goroutines: server, tlsServer, webTransport, http3, metrics
 
 	if s.server != nil {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			s.logger.Info("Shutting down HTTP server")
 			if err := s.server.Shutdown(ctx); err != nil {
 				s.logger.Error("Error shutting down HTTP server", log.F("error", err))
@@ -698,13 +691,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 			} else {
 				s.logger.Info("HTTP server shutdown complete")
 			}
-		}()
+		})
 	}
 
 	if s.tlsServer != nil {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			s.logger.Info("Shutting down HTTPS server")
 			if err := s.tlsServer.Shutdown(ctx); err != nil {
 				s.logger.Error("Error shutting down HTTPS server", log.F("error", err))
@@ -712,14 +703,12 @@ func (s *Server) Shutdown(ctx context.Context) error {
 			} else {
 				s.logger.Info("HTTPS server shutdown complete")
 			}
-		}()
+		})
 	}
 
 	// Shutdown WebTransport and HTTP/3 concurrently
 	if s.webTransportServer != nil {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			s.logger.Info("Closing WebTransport server")
 			if err := s.webTransportServer.Close(); err != nil {
 				s.logger.Error("Error closing WebTransport server", log.F("error", err))
@@ -727,13 +716,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 			} else {
 				s.logger.Info("WebTransport server closed")
 			}
-		}()
+		})
 	}
 
 	if s.http3Server != nil {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			s.logger.Info("Shutting down HTTP/3 server")
 			if err := s.http3Server.Shutdown(ctx); err != nil {
 				s.logger.Error("Error shutting down HTTP/3 server", log.F("error", err))
@@ -741,14 +728,12 @@ func (s *Server) Shutdown(ctx context.Context) error {
 			} else {
 				s.logger.Info("HTTP/3 server shutdown complete")
 			}
-		}()
+		})
 	}
 
 	// Shutdown metrics server
 	if s.metricsServer != nil {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			s.logger.Info("Shutting down metrics server")
 			if err := s.metricsServer.Shutdown(ctx); err != nil {
 				s.logger.Error("Error shutting down metrics server", log.F("error", err))
@@ -756,7 +741,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 			} else {
 				s.logger.Info("Metrics server shutdown complete")
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -1178,8 +1163,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the outermost. The middleware runs before the router, which lets it rewrite
 // the request path or reject a request before routing.
 func applyServerMiddleware(handler http.Handler, mw []MiddlewareFunc) http.Handler {
-	for i := len(mw) - 1; i >= 0; i-- {
-		handler = mw[i](handler)
+	for _, m := range slices.Backward(mw) {
+		handler = m(handler)
 	}
 	return handler
 }

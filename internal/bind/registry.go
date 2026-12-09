@@ -8,9 +8,9 @@ import (
 )
 
 var (
-	fileHeaderType      = reflect.TypeOf(FileHeader{})
-	fileHeaderPtrType   = reflect.TypeOf(&FileHeader{})
-	fileHeaderSliceType = reflect.TypeOf([]*FileHeader{})
+	fileHeaderType      = reflect.TypeFor[FileHeader]()
+	fileHeaderPtrType   = reflect.TypeFor[*FileHeader]()
+	fileHeaderSliceType = reflect.TypeFor[[]*FileHeader]()
 )
 
 // fieldPath represents the path to a field, including through embedded structs.

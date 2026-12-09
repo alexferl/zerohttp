@@ -706,7 +706,7 @@ func TestStartAutoTLS_CompletesTLSALPNChallenge(t *testing.T) {
 
 	// Perform the validation handshake the ACME server makes for tls-alpn-01.
 	var err error
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		conn, dialErr := tls.Dial("tcp", "127.0.0.1:18444", &tls.Config{
 			ServerName:         "example.com",
 			InsecureSkipVerify: true,
@@ -758,7 +758,7 @@ func TestStartAutoTLS_PreservesCustomNextProtos(t *testing.T) {
 	// StartAutoTLS configures the TLS config before starting the server
 	// goroutine, so by the time a connection succeeds it is complete.
 	var err error
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		conn, dialErr := tls.Dial("tcp", "127.0.0.1:18445", &tls.Config{
 			ServerName:         "example.com",
 			InsecureSkipVerify: true,

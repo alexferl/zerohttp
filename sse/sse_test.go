@@ -384,7 +384,7 @@ func TestSSE_GoroutineCleanup(t *testing.T) {
 		initial := runtime.NumGoroutine()
 
 		// Create and close many SSE connections
-		for i := 0; i < 50; i++ {
+		for range 50 {
 			w := httptest.NewRecorder()
 			r := httptest.NewRequest(http.MethodGet, "/sse", nil)
 
@@ -415,7 +415,7 @@ func TestSSE_GoroutineCleanup(t *testing.T) {
 		initial := runtime.NumGoroutine()
 
 		// Create and cancel many contexts
-		for i := 0; i < 50; i++ {
+		for range 50 {
 			ctx, cancel := context.WithCancel(context.Background())
 			w := httptest.NewRecorder()
 			r := httptest.NewRequest(http.MethodGet, "/sse", nil).WithContext(ctx)

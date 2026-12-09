@@ -153,15 +153,13 @@ func TestCache_RevalidationSingleflight(t *testing.T) {
 	const n = 8
 	var wg sync.WaitGroup
 	begin := make(chan struct{})
-	for i := 0; i < n; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range n {
+		wg.Go(func() {
 			<-begin
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/revalidate-sf", nil))
 			zhtest.AssertEqual(t, "stored", w.Body.String())
-		}()
+		})
 	}
 
 	close(begin)
@@ -396,7 +394,7 @@ func TestCache_StaleIfErrorFullFetchSingleflight(t *testing.T) {
 	results := make([]string, n)
 	var wg sync.WaitGroup
 	begin := make(chan struct{})
-	for i := 0; i < n; i++ {
+	for i := range n {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -413,7 +411,7 @@ func TestCache_StaleIfErrorFullFetchSingleflight(t *testing.T) {
 	close(release)
 	wg.Wait()
 
-	for i := 0; i < n; i++ {
+	for i := range n {
 		zhtest.AssertEqual(t, "stale", results[i])
 	}
 	zhtest.AssertEqual(t, int32(1), calls.Load())

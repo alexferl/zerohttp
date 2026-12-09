@@ -3,6 +3,7 @@ package zerohttp
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/alexferl/zerohttp/log"
@@ -45,8 +46,8 @@ func TestDefaultMiddlewares(t *testing.T) {
 	})
 
 	var wrappedHandler http.Handler = baseHandler
-	for i := len(middlewares) - 1; i >= 0; i-- {
-		wrappedHandler = middlewares[i](wrappedHandler)
+	for _, middleware := range slices.Backward(middlewares) {
+		wrappedHandler = middleware(wrappedHandler)
 	}
 
 	zhtest.AssertNotNil(t, wrappedHandler)

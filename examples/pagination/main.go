@@ -25,7 +25,7 @@ type ProductStore struct {
 func NewProductStore() *ProductStore {
 	// Generate sample products
 	products := make([]Product, 100)
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		products[i] = Product{
 			ID:    i + 1,
 			Name:  "Product " + strconv.Itoa(i+1),
@@ -49,10 +49,7 @@ func (s *ProductStore) ListProducts(w http.ResponseWriter, r *http.Request) erro
 
 	// Calculate slice bounds
 	start := params.Offset()
-	end := start + params.PerPage
-	if end > len(s.products) {
-		end = len(s.products)
-	}
+	end := min(start+params.PerPage, len(s.products))
 
 	// Get the page of products
 	items := s.products[start:end]
@@ -90,10 +87,7 @@ func (s *ProductStore) SearchProducts(w http.ResponseWriter, r *http.Request) er
 
 	// Calculate slice bounds
 	start := params.Offset()
-	end := start + params.PerPage
-	if end > len(filtered) {
-		end = len(filtered)
-	}
+	end := min(start+params.PerPage, len(filtered))
 	if start > len(filtered) {
 		start = len(filtered)
 	}

@@ -2,6 +2,7 @@ package contentcharset
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/alexferl/zerohttp/httpx"
@@ -43,8 +44,8 @@ func contentEncoding(ce string, charsets ...string) bool {
 	ce = strings.ToLower(ce)
 
 	// Split on semicolons and check each part for charset
-	parts := strings.Split(ce, ";")
-	for _, part := range parts {
+	parts := strings.SplitSeq(ce, ";")
+	for part := range parts {
 		part = strings.TrimSpace(part)
 		if strings.HasPrefix(part, "charset") {
 			// Handle "charset=value" or "charset = value"
@@ -52,21 +53,11 @@ func contentEncoding(ce string, charsets ...string) bool {
 			charset = strings.TrimSpace(charset)
 
 			// Check if this charset is allowed
-			for _, c := range charsets {
-				if charset == c {
-					return true
-				}
-			}
-			return false // Found charset but not allowed
+			return slices.Contains(charsets, charset) // Found charset but not allowed
 		}
 	}
 
-	for _, c := range charsets {
-		if c == "" {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(charsets, "")
 }
 
 // Split a string in two parts, cleaning any whitespace

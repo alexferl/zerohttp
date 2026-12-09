@@ -3,6 +3,7 @@ package ratelimit
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -49,7 +50,7 @@ func BenchmarkInMemoryStore_KeyCount(b *testing.B) {
 
 			// Pre-populate with keys
 			keys := make([]string, count)
-			for i := 0; i < count; i++ {
+			for i := range count {
 				keys[i] = fmt.Sprintf("key-%d", i)
 				store.CheckAndRecord(ctx, keys[i], now)
 			}
@@ -164,7 +165,7 @@ func BenchmarkInMemoryStore_SlidingWindowExpiration(b *testing.B) {
 	key := "test-key"
 
 	// Pre-fill with some timestamps
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		store.CheckAndRecord(ctx, key, baseTime.Add(time.Duration(i)*time.Millisecond))
 	}
 
@@ -247,7 +248,7 @@ func BenchmarkInMemoryStore_AllAlgorithms_Concurrent(b *testing.B) {
 			// Simulate many different clients (IPs)
 			numKeys := 1000
 			keys := make([]string, numKeys)
-			for i := 0; i < numKeys; i++ {
+			for i := range numKeys {
 				keys[i] = fmt.Sprintf("192.168.%d.%d", i/256, i%256)
 			}
 
@@ -281,7 +282,7 @@ func BenchmarkEvictOldest(b *testing.B) {
 			entries := make(map[string]*bucketEntry, size)
 			baseTime := time.Now()
 
-			for i := 0; i < size; i++ {
+			for i := range size {
 				key := fmt.Sprintf("key-%d", i)
 				entries[key] = &bucketEntry{
 					tokens:     10,
@@ -296,9 +297,7 @@ func BenchmarkEvictOldest(b *testing.B) {
 			for b.Loop() {
 				// Make a copy since evictOldest modifies the map
 				entriesCopy := make(map[string]*bucketEntry, len(entries))
-				for k, v := range entries {
-					entriesCopy[k] = v
-				}
+				maps.Copy(entriesCopy, entries)
 				evictOldest(entriesCopy)
 			}
 		})

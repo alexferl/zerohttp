@@ -86,12 +86,12 @@ func TestCacheMemoryStore(t *testing.T) {
 		store := NewMemoryStore(0)
 
 		// Add many entries
-		for i := 0; i < 100; i++ {
+		for i := range 100 {
 			zhtest.AssertNoError(t, store.Set(ctx, string(rune('a'+i)), Record{StatusCode: 200}, time.Minute))
 		}
 
 		// All should exist
-		for i := 0; i < 100; i++ {
+		for i := range 100 {
 			_, found, _ := store.Get(ctx, string(rune('a'+i)))
 			zhtest.AssertTrue(t, found)
 		}

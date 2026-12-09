@@ -2,6 +2,7 @@ package validator
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"strings"
@@ -298,8 +299,8 @@ type validationRule struct {
 func parseTag(tag string) []validationRule {
 	var rules []validationRule
 
-	parts := strings.Split(tag, ",")
-	for _, part := range parts {
+	parts := strings.SplitSeq(tag, ",")
+	for part := range parts {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
@@ -323,9 +324,7 @@ func parseTag(tag string) []validationRule {
 func (v *defaultValidator) Register(name string, fn ValidationFunc) {
 	old := v.validators.Load().(map[string]ValidationFunc)
 	newMap := make(map[string]ValidationFunc, len(old)+1)
-	for k, v := range old {
-		newMap[k] = v
-	}
+	maps.Copy(newMap, old)
 	newMap[name] = fn
 	v.validators.Store(newMap)
 }

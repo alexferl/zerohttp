@@ -2,6 +2,7 @@ package problem
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -60,9 +61,7 @@ func (p *Detail) MarshalJSON() ([]byte, error) {
 		result["instance"] = p.Instance
 	}
 
-	for k, v := range p.Extensions {
-		result[k] = v
-	}
+	maps.Copy(result, p.Extensions)
 
 	return json.Marshal(result)
 }
@@ -254,7 +253,7 @@ func parseWildcardQuality(accept string) float64 {
 // eachAcceptEntry iterates over each entry in an Accept header, yielding the media type
 // and quality value (default 1.0) for each.
 func eachAcceptEntry(accept string, fn func(mediaType string, q float64)) {
-	for _, r := range strings.Split(accept, ",") {
+	for r := range strings.SplitSeq(accept, ",") {
 		r = strings.TrimSpace(r)
 		if r == "" {
 			continue

@@ -267,7 +267,7 @@ func TestBinder_Form_Errors(t *testing.T) {
 func TestBinder_Form_InvalidDestination(t *testing.T) {
 	tests := []struct {
 		name string
-		dst  interface{}
+		dst  any
 	}{
 		{
 			name: "nil pointer",
@@ -336,7 +336,7 @@ func TestBinder_MultipartForm(t *testing.T) {
 		{
 			name: "multiple file uploads",
 			setupForm: func(w *multipart.Writer) {
-				for i := 0; i < 3; i++ {
+				for i := range 3 {
 					fileWriter, _ := w.CreateFormFile("attachments", "file"+string(rune('0'+i))+".txt")
 					_, _ = fileWriter.Write([]byte("content" + string(rune('0'+i))))
 				}
@@ -757,7 +757,7 @@ func TestBinder_Query_ImplicitSnakeCase(t *testing.T) {
 func TestBinder_Query_InvalidDestination(t *testing.T) {
 	tests := []struct {
 		name string
-		dst  interface{}
+		dst  any
 	}{
 		{
 			name: "nil pointer",
@@ -1110,7 +1110,7 @@ func TestBindFilesToStruct_InvalidDestination(t *testing.T) {
 
 	tests := []struct {
 		name string
-		dst  interface{}
+		dst  any
 	}{
 		{
 			name: "non-pointer",

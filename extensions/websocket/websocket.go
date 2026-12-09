@@ -91,8 +91,7 @@ func IsCloseError(err error, codes ...int) bool {
 		return false
 	}
 
-	var ce *CloseError
-	if errors.As(err, &ce) {
+	if ce, ok := errors.AsType[*CloseError](err); ok {
 		return slices.Contains(codes, ce.Code)
 	}
 
@@ -106,8 +105,7 @@ func IsUnexpectedCloseError(err error, expectedCodes ...int) bool {
 		return false
 	}
 
-	var ce *CloseError
-	if errors.As(err, &ce) {
+	if ce, ok := errors.AsType[*CloseError](err); ok {
 		return !slices.Contains(expectedCodes, ce.Code)
 	}
 

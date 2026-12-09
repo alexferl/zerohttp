@@ -36,7 +36,7 @@ type Directives struct {
 func ParseCacheControl(values []string) Directives {
 	var d Directives
 	for _, value := range values {
-		for _, part := range strings.Split(value, ",") {
+		for part := range strings.SplitSeq(value, ",") {
 			part = strings.TrimSpace(part)
 			if part == "" {
 				continue
@@ -166,7 +166,7 @@ func (d Directives) StorableTTL(fresh time.Duration, hasValidators bool, default
 // return value reports Vary: *.
 func ParseVary(values []string) (fields []string, star bool) {
 	for _, value := range values {
-		for _, part := range strings.Split(value, ",") {
+		for part := range strings.SplitSeq(value, ",") {
 			field := strings.TrimSpace(part)
 			if field == "" {
 				continue

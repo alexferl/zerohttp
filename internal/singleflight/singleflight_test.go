@@ -23,7 +23,7 @@ func TestGroup_Do(t *testing.T) {
 
 	var wg sync.WaitGroup
 	begin := make(chan struct{})
-	for i := 0; i < n; i++ {
+	for i := range n {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -48,7 +48,7 @@ func TestGroup_Do(t *testing.T) {
 	}
 
 	leaderCount := 0
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if values[i] != "value" {
 			t.Fatalf("value %d = %v", i, values[i])
 		}

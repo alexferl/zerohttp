@@ -162,7 +162,7 @@ func Matches(ifNoneMatch, etag string) bool {
 		return true
 	}
 
-	for _, et := range strings.Split(ifNoneMatch, ",") {
+	for et := range strings.SplitSeq(ifNoneMatch, ",") {
 		et = strings.TrimSpace(et)
 		// Compare weak ETags ignoring the W/ prefix
 		if strings.HasPrefix(et, "W/") && strings.HasPrefix(etag, "W/") {

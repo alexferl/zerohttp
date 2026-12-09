@@ -1473,7 +1473,7 @@ func TestStatusCapture(t *testing.T) {
 		statusCap := &statusCapture{ResponseWriter: rec, status: http.StatusOK}
 
 		// Verify it implements http.Flusher
-		flusher, ok := interface{}(statusCap).(http.Flusher)
+		flusher, ok := any(statusCap).(http.Flusher)
 		zhtest.AssertTrue(t, ok)
 
 		// Verify Flush doesn't panic
@@ -1699,7 +1699,7 @@ func TestRouter_ConcurrentRouteRegistration(t *testing.T) {
 		// Goroutine 1: Register new routes continuously
 		go func() {
 			defer close(done)
-			for i := 0; i < iterations; i++ {
+			for i := range iterations {
 				path := fmt.Sprintf("/new-route-%d", i)
 				router.GET(path, testHandler(fmt.Sprintf("handler-%d", i)))
 			}
@@ -1707,11 +1707,11 @@ func TestRouter_ConcurrentRouteRegistration(t *testing.T) {
 
 		// Goroutines 2-N: Make requests to various paths
 		var wg sync.WaitGroup
-		for i := 0; i < numGoroutines; i++ {
+		for i := range numGoroutines {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for range iterations {
 					// Request existing route
 					req := httptest.NewRequest(http.MethodGet, "/existing", nil)
 					w := httptest.NewRecorder()
@@ -1741,11 +1741,11 @@ func TestRouter_ConcurrentRouteRegistration(t *testing.T) {
 		const iterations = 10
 
 		var wg sync.WaitGroup
-		for i := 0; i < numGoroutines; i++ {
+		for i := range numGoroutines {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for j := range iterations {
 					// Each goroutine registers unique paths to avoid ServeMux panic
 					switch id % 4 {
 					case 0:
@@ -1762,11 +1762,11 @@ func TestRouter_ConcurrentRouteRegistration(t *testing.T) {
 		}
 
 		// Concurrently make requests to registered and non-existent paths
-		for i := 0; i < numGoroutines; i++ {
+		for i := range numGoroutines {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for range iterations {
 					// Request to non-existent path (triggers 404 handling)
 					req := httptest.NewRequest(http.MethodGet, "/nonexistent", nil)
 					w := httptest.NewRecorder()
@@ -1790,11 +1790,11 @@ func TestRouter_ConcurrentNotFoundChange(t *testing.T) {
 		var wg sync.WaitGroup
 
 		// Goroutines that change the NotFound handler
-		for i := 0; i < numGoroutines/3; i++ {
+		for i := range numGoroutines / 3 {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for range iterations {
 					router.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						w.WriteHeader(http.StatusNotFound)
 						_, _ = fmt.Fprintf(w, "custom-404-%d", id)
@@ -1804,11 +1804,11 @@ func TestRouter_ConcurrentNotFoundChange(t *testing.T) {
 		}
 
 		// Goroutines that request non-existent paths
-		for i := 0; i < numGoroutines; i++ {
+		for i := range numGoroutines {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for range iterations {
 					req := httptest.NewRequest(http.MethodGet, "/nonexistent", nil)
 					w := httptest.NewRecorder()
 					router.ServeHTTP(w, req)
@@ -1830,11 +1830,11 @@ func TestRouter_ConcurrentNotFoundChange(t *testing.T) {
 		var wg sync.WaitGroup
 
 		// Goroutines that change the MethodNotAllowed handler
-		for i := 0; i < numGoroutines/3; i++ {
+		for i := range numGoroutines / 3 {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for range iterations {
 					router.MethodNotAllowed(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						w.WriteHeader(http.StatusMethodNotAllowed)
 						_, _ = fmt.Fprintf(w, "custom-405-%d", id)
@@ -1844,11 +1844,11 @@ func TestRouter_ConcurrentNotFoundChange(t *testing.T) {
 		}
 
 		// Goroutines that trigger 405 responses
-		for i := 0; i < numGoroutines; i++ {
+		for i := range numGoroutines {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for range iterations {
 					req := httptest.NewRequest(http.MethodPut, "/test", nil)
 					w := httptest.NewRecorder()
 					router.ServeHTTP(w, req)
@@ -1876,11 +1876,11 @@ func TestRouter_ConcurrentGroupCreation(t *testing.T) {
 		var wg sync.WaitGroup
 
 		// Goroutines that create groups
-		for i := 0; i < numGoroutines; i++ {
+		for i := range numGoroutines {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for j := range iterations {
 					router.Group(func(api Router) {
 						// Register routes in group
 						api.GET(fmt.Sprintf("/group-%d/route-%d", id, j), testHandler("group"))
@@ -1890,11 +1890,11 @@ func TestRouter_ConcurrentGroupCreation(t *testing.T) {
 		}
 
 		// Goroutines that change handlers on parent
-		for i := 0; i < numGoroutines/2; i++ {
+		for i := range numGoroutines / 2 {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for range iterations {
 					router.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						w.WriteHeader(http.StatusNotFound)
 						_, _ = fmt.Fprintf(w, "updated-404-%d", id)
@@ -1904,11 +1904,11 @@ func TestRouter_ConcurrentGroupCreation(t *testing.T) {
 		}
 
 		// Goroutines that make requests
-		for i := 0; i < numGoroutines; i++ {
+		for i := range numGoroutines {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for range iterations {
 					// Request non-existent path (triggers NotFound handler)
 					req := httptest.NewRequest(http.MethodGet, "/nonexistent", nil)
 					w := httptest.NewRecorder()
@@ -1935,11 +1935,11 @@ func TestRouter_ConcurrentGroupCreation(t *testing.T) {
 		})
 
 		// Concurrently add more groups and routes
-		for i := 0; i < numGoroutines/2; i++ {
+		for i := range numGoroutines / 2 {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for j := range iterations {
 					router.Group(func(api Router) {
 						api.GET(fmt.Sprintf("/api/v%d/resource-%d", id, j), testHandler("resource"))
 					})
@@ -1948,11 +1948,11 @@ func TestRouter_ConcurrentGroupCreation(t *testing.T) {
 		}
 
 		// Concurrently make requests to various paths
-		for i := 0; i < numGoroutines; i++ {
+		for i := range numGoroutines {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for range iterations {
 					// Request existing group route
 					req := httptest.NewRequest(http.MethodGet, "/api/v1/users", nil)
 					w := httptest.NewRecorder()
@@ -1991,20 +1991,16 @@ func TestRouter_ConcurrentMixedOperations(t *testing.T) {
 		var wg sync.WaitGroup
 
 		// Worker 1: Register routes
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := 0; i < iterations; i++ {
+		wg.Go(func() {
+			for i := range iterations {
 				router.GET(fmt.Sprintf("/route-%d", i), testHandler(fmt.Sprintf("handler-%d", i)))
 				router.POST(fmt.Sprintf("/route-%d", i), testHandler(fmt.Sprintf("post-handler-%d", i)))
 			}
-		}()
+		})
 
 		// Worker 2: Create groups with routes
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := 0; i < iterations; i++ {
+		wg.Go(func() {
+			for i := range iterations {
 				router.Group(func(api Router) {
 					api.GET(fmt.Sprintf("/group-%d/item", i), testHandler("group-item"))
 					api.Use(func(next http.Handler) http.Handler {
@@ -2014,38 +2010,34 @@ func TestRouter_ConcurrentMixedOperations(t *testing.T) {
 					})
 				})
 			}
-		}()
+		})
 
 		// Worker 3: Change NotFound handler
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := 0; i < iterations; i++ {
+		wg.Go(func() {
+			for i := range iterations {
 				router.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(http.StatusNotFound)
 					_, _ = fmt.Fprintf(w, "404-v%d", i)
 				}))
 			}
-		}()
+		})
 
 		// Worker 4: Change MethodNotAllowed handler
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := 0; i < iterations; i++ {
+		wg.Go(func() {
+			for i := range iterations {
 				router.MethodNotAllowed(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(http.StatusMethodNotAllowed)
 					_, _ = fmt.Fprintf(w, "405-v%d", i)
 				}))
 			}
-		}()
+		})
 
 		// Workers 5-10: Make various requests
-		for workerID := 0; workerID < numWorkers-4; workerID++ {
+		for workerID := range numWorkers - 4 {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for i := 0; i < iterations; i++ {
+				for i := range iterations {
 					// Existing route
 					req := httptest.NewRequest(http.MethodGet, "/", nil)
 					w := httptest.NewRecorder()

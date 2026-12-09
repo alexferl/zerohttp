@@ -47,7 +47,7 @@ func TestCache_SingleflightCoalescesMisses(t *testing.T) {
 
 	var wg sync.WaitGroup
 	begin := make(chan struct{})
-	for i := 0; i < n; i++ {
+	for i := range n {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -66,7 +66,7 @@ func TestCache_SingleflightCoalescesMisses(t *testing.T) {
 	wg.Wait()
 
 	zhtest.AssertEqual(t, int32(1), calls.Load())
-	for i := 0; i < n; i++ {
+	for i := range n {
 		zhtest.AssertEqual(t, http.StatusOK, statuses[i])
 		zhtest.AssertEqual(t, "shared", results[i])
 	}
@@ -90,14 +90,12 @@ func TestCache_SingleflightDisabled(t *testing.T) {
 
 	const n = 4
 	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range n {
+		wg.Go(func() {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/no-sf", nil))
 			zhtest.AssertEqual(t, http.StatusOK, rec.Code)
-		}()
+		})
 	}
 
 	waitFor(t, 2*time.Second, func() bool { return calls.Load() == n })
@@ -121,14 +119,12 @@ func TestCache_SingleflightNonCacheable(t *testing.T) {
 
 	const n = 4
 	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range n {
+		wg.Go(func() {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/error", nil))
 			zhtest.AssertEqual(t, http.StatusInternalServerError, rec.Code)
-		}()
+		})
 	}
 	wg.Wait()
 
@@ -245,14 +241,12 @@ func TestCache_StaleRefreshCoalesced(t *testing.T) {
 
 	const n = 4
 	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range n {
+		wg.Go(func() {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/swr-coalesced", nil))
 			zhtest.AssertEqual(t, "stale", rec.Body.String())
-		}()
+		})
 	}
 	wg.Wait()
 

@@ -702,7 +702,7 @@ func TestEmbeddedStruct(t *testing.T) {
 	v := New()
 
 	t.Run("valid embedded", func(t *testing.T) {
-		input := testEmbedded{Embedded: Embedded{Name: "John"}, Age: 25}
+		input := testEmbedded{Name: "John", Age: 25}
 		err := v.Struct(&input)
 		zhtest.AssertNoError(t, err)
 	})
@@ -1064,8 +1064,7 @@ func TestDeepNesting(t *testing.T) {
 		}
 		err := New().Struct(&input)
 		zhtest.AssertError(t, err)
-		var ve ValidationErrors
-		if errors.As(err, &ve) {
+		if ve, ok := errors.AsType[ValidationErrors](err); ok {
 			errs := ve.FieldErrors("Level1.Level2.Level3.Name")
 			zhtest.AssertGreater(t, len(errs), 0)
 		}
@@ -1136,8 +1135,7 @@ func TestZeroValueNestedStructSkipping(t *testing.T) {
 		}
 		err := New().Struct(&input)
 		zhtest.AssertError(t, err)
-		var ve ValidationErrors
-		if errors.As(err, &ve) {
+		if ve, ok := errors.AsType[ValidationErrors](err); ok {
 			errs := ve.FieldErrors("Inner.Name")
 			zhtest.AssertGreater(t, len(errs), 0)
 		}
@@ -1154,8 +1152,7 @@ func TestZeroValueNestedStructSkipping(t *testing.T) {
 		input := Outer{} // Inner is zero value but field is required
 		err := New().Struct(&input)
 		zhtest.AssertError(t, err)
-		var ve ValidationErrors
-		if errors.As(err, &ve) {
+		if ve, ok := errors.AsType[ValidationErrors](err); ok {
 			// Should have both the "required" error on Inner and field errors
 			errs := ve.FieldErrors("Inner")
 			zhtest.AssertGreater(t, len(errs), 0)

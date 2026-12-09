@@ -215,10 +215,7 @@ func policyValue(name string, rate int, window time.Duration) string {
 		name = "default"
 	}
 
-	seconds := int64(math.Ceil(window.Seconds()))
-	if seconds < 1 {
-		seconds = 1
-	}
+	seconds := max(int64(math.Ceil(window.Seconds())), 1)
 
 	return `"` + escapePolicyName(name) + `";q=` + strconv.Itoa(rate) + `;w=` + strconv.FormatInt(seconds, 10)
 }

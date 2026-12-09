@@ -407,7 +407,7 @@ func BenchmarkCircuitBreaker_MultipleCircuits(b *testing.B) {
 
 			// Pre-create circuits
 			keys := make([]string, count)
-			for i := 0; i < count; i++ {
+			for i := range count {
 				keys[i] = fmt.Sprintf("key-%d", i)
 				_ = cbm.getCircuit(keys[i])
 			}

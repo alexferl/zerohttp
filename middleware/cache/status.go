@@ -72,10 +72,7 @@ func legacyCacheStatus(status CacheStatus) string {
 // reported by [CacheStatus]. It returns at least -1s so stale responses are
 // unambiguous.
 func StaleTTL(staleAge time.Duration) time.Duration {
-	ttl := -staleAge
-	if ttl > -time.Second {
-		ttl = -time.Second
-	}
+	ttl := min(-staleAge, -time.Second)
 	return ttl
 }
 

@@ -247,16 +247,16 @@ var _ Counter = (*counter)(nil)
 
 // counter is a single counter instance.
 type counter struct {
-	value uint64
+	value atomic.Uint64
 }
 
 func (c *counter) Inc() {
-	atomic.AddUint64(&c.value, 1)
+	c.value.Add(1)
 }
 
 func (c *counter) Add(val float64) {
 	if val > 0 {
-		atomic.AddUint64(&c.value, uint64(val))
+		c.value.Add(uint64(val))
 	}
 }
 
@@ -265,7 +265,7 @@ func (c *counter) WithLabelValues(values ...string) Counter {
 }
 
 func (c *counter) Value() uint64 {
-	return atomic.LoadUint64(&c.value)
+	return c.value.Load()
 }
 
 func (cv *counterVec) Inc() {
@@ -327,7 +327,7 @@ var _ Gauge = (*gauge)(nil)
 // Values are stored with fixed-point precision (3 decimal places) using int64.
 // The value is multiplied by 1000 for storage, allowing precision to 0.001.
 type gauge struct {
-	value int64 // stored as fixed-point (val * 1000) for atomic operations
+	value atomic.Int64 // stored as fixed-point (val * 1000) for atomic operations
 }
 
 func (g *gauge) Inc() {
@@ -339,15 +339,15 @@ func (g *gauge) Dec() {
 }
 
 func (g *gauge) Set(val float64) {
-	atomic.StoreInt64(&g.value, int64(val*1000))
+	g.value.Store(int64(val * 1000))
 }
 
 func (g *gauge) Add(val float64) {
-	atomic.AddInt64(&g.value, int64(val*1000))
+	g.value.Add(int64(val * 1000))
 }
 
 func (g *gauge) Sub(val float64) {
-	atomic.AddInt64(&g.value, -int64(val*1000))
+	g.value.Add(-int64(val * 1000))
 }
 
 func (g *gauge) WithLabelValues(values ...string) Gauge {
@@ -355,7 +355,7 @@ func (g *gauge) WithLabelValues(values ...string) Gauge {
 }
 
 func (g *gauge) Value() float64 {
-	return float64(atomic.LoadInt64(&g.value)) / 1000
+	return float64(g.value.Load()) / 1000
 }
 
 func (gv *gaugeVec) Inc() {
@@ -430,16 +430,16 @@ var _ Histogram = (*histogram)(nil)
 type histogram struct {
 	buckets []float64
 	counts  []uint64
-	sum     uint64
-	count   uint64
+	sum     atomic.Uint64
+	count   atomic.Uint64
 }
 
 // Observe records a value in the histogram.
 // Values are stored with fixed-point precision (3 decimal places) for atomic operations.
 // This provides sufficient precision for typical latency measurements (milliseconds).
 func (h *histogram) Observe(val float64) {
-	atomic.AddUint64(&h.count, 1)
-	atomic.AddUint64(&h.sum, uint64(val*1000))
+	h.count.Add(1)
+	h.sum.Add(uint64(val * 1000))
 
 	for i, bucket := range h.buckets {
 		if val <= bucket {
@@ -642,8 +642,8 @@ func (r *registry) Gather() []MetricFamily {
 				Labels: labels,
 				Histogram: &HistogramValue{
 					Buckets: buckets,
-					Sum:     float64(atomic.LoadUint64(&h.sum)) / 1000,
-					Count:   atomic.LoadUint64(&h.count),
+					Sum:     float64(h.sum.Load()) / 1000,
+					Count:   h.count.Load(),
 				},
 			})
 		}

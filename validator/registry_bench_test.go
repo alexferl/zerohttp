@@ -11,7 +11,7 @@ func BenchmarkGetTypeInfo(b *testing.B) {
 	// Clear cache
 	Registry.cache = sync.Map{}
 
-	typ := reflect.TypeOf(testCollectionStruct{})
+	typ := reflect.TypeFor[testCollectionStruct]()
 
 	b.Run("Cold", func(b *testing.B) {
 		for i := 0; i < b.N; i++ {

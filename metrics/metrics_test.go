@@ -367,12 +367,10 @@ func TestCounterVec_Concurrent(t *testing.T) {
 	c := reg.Counter("concurrent_counter", "label")
 
 	var wg sync.WaitGroup
-	for i := 0; i < 100; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 100 {
+		wg.Go(func() {
 			c.WithLabelValues("same").Inc()
-		}()
+		})
 	}
 	wg.Wait()
 
@@ -393,19 +391,15 @@ func TestGaugeVec_Concurrent(t *testing.T) {
 	g := reg.Gauge("concurrent_gauge", "label")
 
 	var wg sync.WaitGroup
-	for i := 0; i < 50; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 50 {
+		wg.Go(func() {
 			g.WithLabelValues("same").Inc()
-		}()
+		})
 	}
-	for i := 0; i < 25; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 25 {
+		wg.Go(func() {
 			g.WithLabelValues("same").Dec()
-		}()
+		})
 	}
 	wg.Wait()
 
@@ -427,7 +421,7 @@ func TestHistogramVec_Concurrent(t *testing.T) {
 	h := reg.Histogram("concurrent_histogram", []float64{0.1, 0.5, 1.0}, "label")
 
 	var wg sync.WaitGroup
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		wg.Add(1)
 		go func(val float64) {
 			defer wg.Done()
@@ -588,7 +582,7 @@ func TestCounter_CardinalityUnlimited(t *testing.T) {
 	c := reg.Counter("unlimited_counter", "label")
 
 	// Add many values
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		c.WithLabelValues(fmt.Sprintf("value%d", i)).Inc()
 	}
 

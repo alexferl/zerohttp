@@ -16,7 +16,7 @@ func TestFieldPathImmutability(t *testing.T) {
 		Inner // anonymous/embedded field (field.Anonymous = true), NOT a named field with tag
 	}
 
-	typ := reflect.TypeOf(Outer{})
+	typ := reflect.TypeFor[Outer]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -54,7 +54,7 @@ func TestEmbeddedStructFieldOrdering(t *testing.T) {
 		Embedded // anonymous/embedded field, no tag needed for recursion
 	}
 
-	typ := reflect.TypeOf(Outer{})
+	typ := reflect.TypeFor[Outer]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -63,10 +63,8 @@ func TestEmbeddedStructFieldOrdering(t *testing.T) {
 
 	// Verify we can access fields by their computed paths
 	outerVal := Outer{
-		Embedded: Embedded{
-			FieldA: "value_a",
-			FieldB: "value_b",
-		},
+		FieldA: "value_a",
+		FieldB: "value_b",
 	}
 	v := reflect.ValueOf(outerVal)
 
@@ -85,7 +83,7 @@ func TestTagLookupConsolidation(t *testing.T) {
 		Internal string `form:"_"`
 	}
 
-	typ := reflect.TypeOf(TestStruct{})
+	typ := reflect.TypeFor[TestStruct]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -114,7 +112,7 @@ func TestFileBindableFieldsAccess(t *testing.T) {
 		Name  string        `form:"name"`
 	}
 
-	typ := reflect.TypeOf(TestStruct{})
+	typ := reflect.TypeFor[TestStruct]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -140,7 +138,7 @@ func TestThreeLevelEmbedding(t *testing.T) {
 		B // embedded
 	}
 
-	typ := reflect.TypeOf(C{})
+	typ := reflect.TypeFor[C]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -153,9 +151,7 @@ func TestThreeLevelEmbedding(t *testing.T) {
 
 	// Verify FieldByIndex works correctly
 	c := C{
-		B: B{
-			A: A{X: "value_x"},
-		},
+		X: "value_x",
 	}
 	v := reflect.ValueOf(c)
 	fieldVal := v.FieldByIndex(fields[0].Path.ToSlice())
@@ -176,7 +172,7 @@ func TestUnexportedEmbeddedWithExportedFields(t *testing.T) {
 		inner // unexported embedded
 	}
 
-	typ := reflect.TypeOf(Outer{})
+	typ := reflect.TypeFor[Outer]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -186,7 +182,7 @@ func TestUnexportedEmbeddedWithExportedFields(t *testing.T) {
 	zhtest.AssertEqual(t, 1, len(fields))
 
 	// Verify the path works with FieldByIndex
-	outer := Outer{inner: inner{Name: "test_value"}}
+	outer := Outer{Name: "test_value"}
 	v := reflect.ValueOf(outer)
 	fieldVal := v.FieldByIndex(fields[0].Path.ToSlice())
 	zhtest.AssertTrue(t, fieldVal.IsValid())
@@ -200,7 +196,7 @@ func TestFileFieldsExcludedFromNonFileBinding(t *testing.T) {
 		Files []*FileHeader `form:"files"`
 	}
 
-	typ := reflect.TypeOf(TestStruct{})
+	typ := reflect.TypeFor[TestStruct]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -244,7 +240,7 @@ func TestConcurrentRegistration(t *testing.T) {
 		Field string `form:"field"`
 	}
 
-	typ := reflect.TypeOf(TestStruct{})
+	typ := reflect.TypeFor[TestStruct]()
 
 	// Clear cache first (create fresh registry)
 	freshRegistry := &typeRegistry{}
@@ -255,7 +251,7 @@ func TestConcurrentRegistration(t *testing.T) {
 	errChan := make(chan error, numGoroutines)
 
 	wg.Add(numGoroutines)
-	for i := 0; i < numGoroutines; i++ {
+	for i := range numGoroutines {
 		go func(idx int) {
 			defer wg.Done()
 			info, err := freshRegistry.GetTypeInfo(typ)
@@ -294,7 +290,7 @@ func TestPointerToStructEmbedded(t *testing.T) {
 		*Inner // pointer to struct - should be excluded
 	}
 
-	typ := reflect.TypeOf(Outer{})
+	typ := reflect.TypeFor[Outer]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -307,7 +303,7 @@ func TestTagWithOptionsSuffix(t *testing.T) {
 		WithOptions string `form:"name,omitempty"`
 	}
 
-	typ := reflect.TypeOf(TestStruct{})
+	typ := reflect.TypeFor[TestStruct]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -326,7 +322,7 @@ func TestQueryTagIndependentFromFormTag(t *testing.T) {
 		Neither   string // should get snake_case for both
 	}
 
-	typ := reflect.TypeOf(TestStruct{})
+	typ := reflect.TypeFor[TestStruct]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -365,11 +361,11 @@ func TestAnalyzeTypeDeterministic(t *testing.T) {
 		C *FileHeader `form:"c"`
 	}
 
-	typ := reflect.TypeOf(TestStruct{})
+	typ := reflect.TypeFor[TestStruct]()
 
 	// Call analyzeType multiple times
 	var results []*typeInfo
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		// Create fresh registry to force re-analysis
 		reg := &typeRegistry{}
 		info, err := reg.GetTypeInfo(typ)
@@ -398,7 +394,7 @@ func TestAnalyzeTypeDeterministic(t *testing.T) {
 func TestEmptyStruct(t *testing.T) {
 	type Empty struct{}
 
-	typ := reflect.TypeOf(Empty{})
+	typ := reflect.TypeFor[Empty]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -413,7 +409,7 @@ func TestAllSkippedFields(t *testing.T) {
 		B string `form:"-"`
 	}
 
-	typ := reflect.TypeOf(AllSkipped{})
+	typ := reflect.TypeFor[AllSkipped]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -496,7 +492,7 @@ func TestEmbeddedWithFormTag(t *testing.T) {
 		Inner `form:"inner_tag"` // embedded with tag
 	}
 
-	typ := reflect.TypeOf(Outer{})
+	typ := reflect.TypeFor[Outer]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -513,7 +509,7 @@ func TestUnknownTagFallback(t *testing.T) {
 		C string // no custom tag
 	}
 
-	typ := reflect.TypeOf(TestStruct{})
+	typ := reflect.TypeFor[TestStruct]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -541,7 +537,7 @@ func TestMixedEmbeddedAndRegular(t *testing.T) {
 		B     string `form:"b"`
 	}
 
-	typ := reflect.TypeOf(Outer{})
+	typ := reflect.TypeFor[Outer]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
@@ -561,7 +557,7 @@ func TestGetTypeInfo_FileHeaderValueError(t *testing.T) {
 		File FileHeader
 	}
 
-	_, err := TypeRegistry.GetTypeInfo(reflect.TypeOf(Bad{}))
+	_, err := TypeRegistry.GetTypeInfo(reflect.TypeFor[Bad]())
 	zhtest.AssertError(t, err)
 	zhtest.AssertContains(t, err.Error(), "must be a pointer")
 }
@@ -574,7 +570,7 @@ func TestGetTypeInfo_EmbeddedFileHeaderValueError(t *testing.T) {
 		Bad
 	}
 
-	_, err := TypeRegistry.GetTypeInfo(reflect.TypeOf(Outer{}))
+	_, err := TypeRegistry.GetTypeInfo(reflect.TypeFor[Outer]())
 	zhtest.AssertError(t, err)
 }
 
@@ -586,7 +582,7 @@ func TestGetTypeInfo_EmbeddingDepthExceeded(t *testing.T) {
 	type L5 struct{ L4 }
 	type L6 struct{ L5 }
 
-	_, err := TypeRegistry.GetTypeInfo(reflect.TypeOf(L6{}))
+	_, err := TypeRegistry.GetTypeInfo(reflect.TypeFor[L6]())
 	zhtest.AssertError(t, err)
 	zhtest.AssertContains(t, err.Error(), "max nesting depth")
 }
@@ -596,7 +592,7 @@ func TestFileBindableField_FormTagDash(t *testing.T) {
 		File *FileHeader `form:"-"`
 	}
 
-	info, err := TypeRegistry.GetTypeInfo(reflect.TypeOf(S{}))
+	info, err := TypeRegistry.GetTypeInfo(reflect.TypeFor[S]())
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, 0, len(info.FileBindableFields))
 }
@@ -606,7 +602,7 @@ func TestFileBindableField_DefaultTag(t *testing.T) {
 		MyFile *FileHeader
 	}
 
-	info, err := TypeRegistry.GetTypeInfo(reflect.TypeOf(S{}))
+	info, err := TypeRegistry.GetTypeInfo(reflect.TypeFor[S]())
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, 1, len(info.FileBindableFields))
 	zhtest.AssertEqual(t, "my_file", info.FileBindableFields[0].Tag)
