@@ -142,8 +142,8 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				// Check if requested headers are allowed
 				requestHeaders := r.Header.Get(httpx.HeaderAccessControlRequestHeaders)
 				if requestHeaders != "" {
-					headers := strings.Split(requestHeaders, ",")
-					for _, header := range headers {
+					headers := strings.SplitSeq(requestHeaders, ",")
+					for header := range headers {
 						header = strings.ToLower(strings.TrimSpace(header))
 						if !allowedHeaderMap[header] {
 							detail := problem.NewDetail(http.StatusForbidden, "Request header not allowed")

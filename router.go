@@ -116,8 +116,7 @@ func handleHandlerError(w http.ResponseWriter, err error) {
 	}
 
 	// Check for validation errors (422)
-	var verr validator.ValidationErrorer
-	if errors.As(err, &verr) {
+	if verr, ok := errors.AsType[validator.ValidationErrorer](err); ok {
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON)
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		response := map[string]any{
@@ -155,10 +154,8 @@ func handleHandlerError(w http.ResponseWriter, err error) {
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON)
 		w.WriteHeader(http.StatusBadRequest)
 		detail := "Invalid request body"
-		var be *validator.BindError
-		if errors.As(err, &be) {
-			var syntaxErr *json.SyntaxError
-			if errors.As(be.Unwrap(), &syntaxErr) {
+		if be, ok := errors.AsType[*validator.BindError](err); ok {
+			if syntaxErr, ok := errors.AsType[*json.SyntaxError](be.Unwrap()); ok {
 				detail = syntaxErr.Error()
 			}
 		}
@@ -174,8 +171,7 @@ func handleHandlerError(w http.ResponseWriter, err error) {
 	}
 
 	// Check for request body too large errors (413)
-	var maxBytesErr *http.MaxBytesError
-	if errors.As(err, &maxBytesErr) {
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON)
 		w.WriteHeader(http.StatusRequestEntityTooLarge)
 		response := map[string]any{

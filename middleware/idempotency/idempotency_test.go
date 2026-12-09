@@ -275,7 +275,7 @@ func TestIdempotency_ReadFromCachesWithinLimit(t *testing.T) {
 
 	middleware := New(Config{TTL: time.Hour, MaxResponseSize: new(int64(64))})
 	var bodies []string
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		req := httptest.NewRequest(http.MethodPost, "/payments", bytes.NewReader([]byte(`{}`)))
 		req.Header.Set(httpx.HeaderIdempotencyKey, "readfrom-small")
 		rec := httptest.NewRecorder()
@@ -299,7 +299,7 @@ func TestIdempotency_ReadFromDoesNotCacheOverLimit(t *testing.T) {
 	})
 
 	middleware := New(Config{TTL: time.Hour, MaxResponseSize: new(int64(10))})
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		req := httptest.NewRequest(http.MethodPost, "/payments", bytes.NewReader([]byte(`{}`)))
 		req.Header.Set(httpx.HeaderIdempotencyKey, "readfrom-large")
 		rec := httptest.NewRecorder()
@@ -320,7 +320,7 @@ func TestIdempotency_DoesNotReplaySensitiveHeaders(t *testing.T) {
 	})
 
 	middleware := New(Config{TTL: time.Hour})
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		req := httptest.NewRequest(http.MethodPost, "/payments", bytes.NewReader([]byte(`{}`)))
 		req.Header.Set(httpx.HeaderIdempotencyKey, "cookie")
 		rec := httptest.NewRecorder()

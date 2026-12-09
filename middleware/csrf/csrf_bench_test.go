@@ -267,7 +267,7 @@ func BenchmarkCSRF_SetCookie(b *testing.B) {
 		CookieMaxAge:   new(86400),
 		CookiePath:     "/",
 		CookieDomain:   "",
-		CookieSecure:   boolPtr(true),
+		CookieSecure:   new(true),
 		CookieSameSite: http.SameSiteStrictMode,
 	}
 	token := "test-csrf-token-value"
@@ -441,9 +441,4 @@ func BenchmarkCSRF_HMACComparison(b *testing.B) {
 			_, _ = base64.RawURLEncoding.DecodeString(encoded)
 		}
 	})
-}
-
-// boolPtr is a helper to get a pointer to a bool
-func boolPtr(b bool) *bool {
-	return &b
 }

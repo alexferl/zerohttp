@@ -1,6 +1,7 @@
 package compress
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/alexferl/zerohttp/zhtest"
@@ -19,13 +20,7 @@ func TestCompressConfig_DefaultValues(t *testing.T) {
 
 	commonTypes := []string{"text/html", "text/css", "application/javascript", "application/json", "text/plain"}
 	for _, expectedType := range commonTypes {
-		found := false
-		for _, actualType := range cfg.Types {
-			if actualType == expectedType {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(cfg.Types, expectedType)
 		zhtest.AssertTrue(t, found)
 	}
 }

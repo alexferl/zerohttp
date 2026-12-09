@@ -85,10 +85,7 @@ func (b *defaultBinder) JSON(r io.Reader, dst any) error {
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(dst)
 	if err == nil {
-		offset := decoder.InputOffset()
-		if offset < 0 {
-			offset = 0
-		}
+		offset := max(decoder.InputOffset(), 0)
 		if len(bytes.TrimSpace(rr.trailingAfter(offset))) > 0 {
 			return errors.New("unexpected data after JSON value")
 		}

@@ -61,7 +61,7 @@ func (tr *typeRegistry) GetTypeInfo(t reflect.Type) *typeInfo {
 var validateInterface = reflect.TypeFor[interface{ Validate() error }]()
 
 // timeType is the cached reflect.Type for time.Time.
-var timeType = reflect.TypeOf(time.Time{})
+var timeType = reflect.TypeFor[time.Time]()
 
 // analyzeType analyzes a struct type and extracts all field information.
 func (tr *typeRegistry) analyzeType(t reflect.Type) *typeInfo {

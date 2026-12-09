@@ -363,9 +363,7 @@ func TestCircuitBreaker_ConcurrentRequests(t *testing.T) {
 	var mu sync.Mutex
 
 	for range 100 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			req := zhtest.NewRequest(http.MethodGet, "/test").Build()
 			w := zhtest.Serve(middleware, req)
 			mu.Lock()
@@ -373,7 +371,7 @@ func TestCircuitBreaker_ConcurrentRequests(t *testing.T) {
 				successCount++
 			}
 			mu.Unlock()
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -526,7 +524,7 @@ func TestCircuitBreaker_Metrics(t *testing.T) {
 	})(handler)
 
 	// Make requests that will cause failures
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		req := zhtest.NewRequest(http.MethodGet, "/test").Build()
 		zhtest.Serve(middleware, req)
 	}
@@ -548,7 +546,7 @@ func TestCircuitBreaker_ConcurrentReset(t *testing.T) {
 	}
 
 	// Create some circuits in open state
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		key := fmt.Sprintf("test-%d", i)
 		c := cbm.getCircuit(key)
 		c.mu.Lock()
@@ -559,7 +557,7 @@ func TestCircuitBreaker_ConcurrentReset(t *testing.T) {
 
 	// Concurrently reset circuits and create new ones
 	var wg sync.WaitGroup
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -572,7 +570,7 @@ func TestCircuitBreaker_ConcurrentReset(t *testing.T) {
 	wg.Wait()
 
 	// Verify all original circuits are reset
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		key := fmt.Sprintf("test-%d", i)
 		c := cbm.getCircuit(key)
 		zhtest.AssertEqual(t, StateClosed, c.getState())

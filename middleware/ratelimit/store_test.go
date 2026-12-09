@@ -39,7 +39,7 @@ func TestInMemoryStore_FixedWindow(t *testing.T) {
 	now := time.Now()
 
 	// Three requests allowed
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		allowed, _, _ := store.CheckAndRecord(ctx, "key1", now)
 		zhtest.AssertTrue(t, allowed)
 	}
@@ -56,7 +56,7 @@ func TestInMemoryStore_SlidingWindow(t *testing.T) {
 	now := time.Now()
 
 	// Two requests allowed
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		allowed, _, _ := store.CheckAndRecord(ctx, "key1", now)
 		zhtest.AssertTrue(t, allowed)
 	}
@@ -80,7 +80,7 @@ func TestInMemoryStore_MaxKeysEviction(t *testing.T) {
 	now := time.Now()
 
 	// Create 5 entries (at limit)
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		key := string(rune('a' + i))
 		allowed, _, _ := store.CheckAndRecord(ctx, key, now)
 		zhtest.AssertTrue(t, allowed)
@@ -211,7 +211,7 @@ func TestInMemoryStore_ResetTime(t *testing.T) {
 	now := time.Now()
 
 	// Use up half the tokens
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		store.CheckAndRecord(ctx, "key1", now)
 	}
 
@@ -237,7 +237,7 @@ func TestRateLimit_WithMaxKeysConfig(t *testing.T) {
 	}))
 
 	// Create 3 different keys
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		req := zhtest.NewRequest(http.MethodGet, "/test").Build()
 		req.RemoteAddr = "192.168.1." + string(rune('1'+i)) + ":12345"
 		w := zhtest.Serve(handler, req)
@@ -258,7 +258,7 @@ func TestInMemoryStore_MaxKeysEviction_FixedWindow(t *testing.T) {
 	now := time.Now()
 
 	// Create 3 entries (each uses 1 token)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		key := string(rune('a' + i))
 		store.CheckAndRecord(ctx, key, now)
 	}
@@ -287,7 +287,7 @@ func TestInMemoryStore_MaxKeysEviction_SlidingWindow(t *testing.T) {
 	now := time.Now()
 
 	// Create 3 entries
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		key := string(rune('a' + i))
 		store.CheckAndRecord(ctx, key, now)
 	}

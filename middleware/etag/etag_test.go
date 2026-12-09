@@ -1251,13 +1251,11 @@ func TestETag_ConcurrentWriteAndFlush(t *testing.T) {
 
 		// Simulate concurrent writes
 		for range 10 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				_, _ = w.Write([]byte("data"))
 				// Note: Flush is not safe for concurrent use in httptest.ResponseRecorder
 				// so we only test concurrent writes here which is the actual issue
-			}()
+			})
 		}
 
 		wg.Wait()

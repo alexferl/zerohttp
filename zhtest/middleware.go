@@ -3,6 +3,7 @@ package zhtest
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 )
 
 // Serve serves the handler with the given request and returns the response.
@@ -124,8 +125,8 @@ func TestMiddlewareChain(middlewares []func(http.Handler) http.Handler, req *htt
 	})
 
 	// Apply middleware in reverse order so the first middleware is outermost
-	for i := len(middlewares) - 1; i >= 0; i-- {
-		handler = middlewares[i](handler).ServeHTTP
+	for _, middleware := range slices.Backward(middlewares) {
+		handler = middleware(handler).ServeHTTP
 	}
 
 	return Serve(handler, req)

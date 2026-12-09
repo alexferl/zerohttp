@@ -134,7 +134,7 @@ func (r *defaultRouter) RouteMiddleware(method, pattern string) []MiddlewareFunc
 // score higher than parameters, which score higher than wildcards.
 func patternSpecificity(pattern string) int {
 	score := 0
-	for _, segment := range strings.Split(strings.Trim(pattern, "/"), "/") {
+	for segment := range strings.SplitSeq(strings.Trim(pattern, "/"), "/") {
 		switch {
 		case segment == "":
 			continue

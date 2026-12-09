@@ -1014,7 +1014,7 @@ func TestCache_FlushBeforeWriteDoesNotPoison(t *testing.T) {
 	})
 	middleware := New(Config{DefaultTTL: time.Minute, CacheControl: "public, max-age=60"})(handler)
 
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		rec := httptest.NewRecorder()
 		middleware.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/stream", nil))
 		zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("streamed-body")
@@ -1030,7 +1030,7 @@ func TestCache_OverflowDoesNotPoison(t *testing.T) {
 	})
 	middleware := New(Config{DefaultTTL: time.Minute, MaxBodySize: 4})(handler)
 
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		rec := httptest.NewRecorder()
 		middleware.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/large", nil))
 		zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("larger than the cache limit")

@@ -37,8 +37,8 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			}
 
 			for _, headerValue := range r.Header[httpx.HeaderContentEncoding] {
-				encodings := strings.Split(headerValue, ",")
-				for _, encoding := range encodings {
+				encodings := strings.SplitSeq(headerValue, ",")
+				for encoding := range encodings {
 					encoding = strings.TrimSpace(strings.ToLower(encoding))
 					if encoding != "" {
 						if _, ok := allowedEncodings[encoding]; !ok {

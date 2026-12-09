@@ -189,10 +189,8 @@ func (rp *reverseProxy) initBackend(target string, weight int, healthy bool) {
 	}
 
 	b := &backend{
-		Backend: Backend{
-			Target: target,
-			Weight: weight,
-		},
+		Target:    target,
+		Weight:    weight,
 		targetURL: targetURL,
 		proxy:     proxy,
 	}

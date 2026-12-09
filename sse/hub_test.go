@@ -305,7 +305,7 @@ func TestHub_BroadcastRaceCondition(t *testing.T) {
 
 		// Create multiple connections
 		var streams []*SSE
-		for i := 0; i < 10; i++ {
+		for range 10 {
 			w := httptest.NewRecorder()
 			r := httptest.NewRequest(http.MethodGet, "/sse", nil)
 			stream, err := New(w, r)
@@ -317,7 +317,7 @@ func TestHub_BroadcastRaceCondition(t *testing.T) {
 		zhtest.AssertEqual(t, 10, hub.ConnectionCount())
 
 		// Run multiple iterations to increase chance of race detection
-		for iter := 0; iter < 100; iter++ {
+		for range 100 {
 			var wg sync.WaitGroup
 			wg.Add(2)
 
@@ -330,7 +330,7 @@ func TestHub_BroadcastRaceCondition(t *testing.T) {
 			// Close connections from another goroutine
 			go func() {
 				defer wg.Done()
-				for i := 0; i < 10; i++ {
+				for i := range 10 {
 					if i%2 == 0 {
 						_ = streams[i].Close()
 					}
@@ -351,7 +351,7 @@ func TestHub_BroadcastRaceCondition(t *testing.T) {
 
 		// Create multiple connections subscribed to a topic
 		var streams []*SSE
-		for i := 0; i < 10; i++ {
+		for range 10 {
 			w := httptest.NewRecorder()
 			r := httptest.NewRequest(http.MethodGet, "/sse", nil)
 			stream, err := New(w, r)
@@ -363,7 +363,7 @@ func TestHub_BroadcastRaceCondition(t *testing.T) {
 		zhtest.AssertEqual(t, 10, hub.TopicCount("test-topic"))
 
 		// Run multiple iterations to increase chance of race detection
-		for iter := 0; iter < 100; iter++ {
+		for range 100 {
 			var wg sync.WaitGroup
 			wg.Add(2)
 
@@ -376,7 +376,7 @@ func TestHub_BroadcastRaceCondition(t *testing.T) {
 			// Close connections from another goroutine
 			go func() {
 				defer wg.Done()
-				for i := 0; i < 10; i++ {
+				for i := range 10 {
 					if i%2 == 0 {
 						_ = streams[i].Close()
 					}
@@ -398,7 +398,7 @@ func TestHub_BroadcastRaceCondition(t *testing.T) {
 		var streams []*SSE
 
 		// Create many connections
-		for i := 0; i < 50; i++ {
+		for range 50 {
 			w := httptest.NewRecorder()
 			r := httptest.NewRequest(http.MethodGet, "/sse", nil)
 			stream, err := New(w, r)
@@ -412,22 +412,22 @@ func TestHub_BroadcastRaceCondition(t *testing.T) {
 		iterations := 100
 
 		// Multiple broadcasters
-		for i := 0; i < numWorkers; i++ {
+		for i := range numWorkers {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for j := range iterations {
 					hub.Broadcast(context.Background(), Event{Data: []byte("test"), ID: fmt.Sprintf("worker-%d-iter-%d", id, j)})
 				}
 			}(i)
 		}
 
 		// Multiple closers
-		for i := 0; i < numWorkers; i++ {
+		for i := range numWorkers {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for j := range iterations {
 					idx := (id*iterations + j) % len(streams)
 					_ = streams[idx].Close()
 					// Re-register sometimes to keep the pool active
@@ -443,7 +443,7 @@ func TestHub_BroadcastRaceCondition(t *testing.T) {
 			wg.Add(1)
 			go func(id int) {
 				defer wg.Done()
-				for j := 0; j < iterations; j++ {
+				for j := range iterations {
 					idx := (id*iterations + j) % len(streams)
 					hub.Register(context.Background(), streams[idx])
 				}

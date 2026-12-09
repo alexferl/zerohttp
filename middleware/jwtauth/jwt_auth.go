@@ -230,8 +230,7 @@ func GetToken(r *http.Request) string {
 // GetError retrieves the JWT authentication error from the request context.
 func GetError(r *http.Request) *AuthError {
 	if err, ok := r.Context().Value(ErrorContextKey).(error); ok {
-		var jwtErr *AuthError
-		if errors.As(err, &jwtErr) {
+		if jwtErr, ok := errors.AsType[*AuthError](err); ok {
 			return jwtErr
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -183,9 +184,7 @@ func (rb *RequestBuilder) Build() *http.Request {
 	req := httptest.NewRequest(rb.method, rb.path, body)
 
 	// Set headers
-	for k, v := range rb.headers {
-		req.Header[k] = v
-	}
+	maps.Copy(req.Header, rb.headers)
 
 	// Set cookies
 	for _, c := range rb.cookies {

@@ -186,7 +186,7 @@ func TestResponseWriter_Flush_SupportsSSE(t *testing.T) {
 
 	// Verify it implements Flusher
 	var f http.Flusher
-	f, ok := interface{}(rw).(http.Flusher)
+	f, ok := any(rw).(http.Flusher)
 	zhtest.AssertTrue(t, ok)
 
 	// Write and flush like SSE would

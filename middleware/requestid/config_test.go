@@ -61,7 +61,7 @@ func TestGenerateRequestID(t *testing.T) {
 
 		for range numGoroutines {
 			go func() {
-				for j := 0; j < numIterations; j++ {
+				for range numIterations {
 					ids <- GenerateRequestID()
 				}
 			}()

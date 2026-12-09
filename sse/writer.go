@@ -74,8 +74,8 @@ func (s *Writer) WriteEvent(event Event) error {
 	}
 
 	if len(event.Data) > 0 {
-		lines := strings.Split(normalizeLineEndings(string(event.Data)), "\n")
-		for _, line := range lines {
+		lines := strings.SplitSeq(normalizeLineEndings(string(event.Data)), "\n")
+		for line := range lines {
 			buf.WriteString("data: ")
 			buf.WriteString(line)
 			buf.WriteByte('\n')

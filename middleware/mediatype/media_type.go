@@ -133,7 +133,7 @@ func normalizePatterns(patterns []string) []pattern {
 // findMatchingType parses the Accept header and returns the first matching
 // allowed type (normalized to lowercase). Returns empty string if no match.
 func findMatchingType(accept string, allowed []pattern) string {
-	for _, part := range strings.Split(accept, ",") {
+	for part := range strings.SplitSeq(accept, ",") {
 		part = strings.TrimSpace(part)
 		if idx := strings.Index(part, ";"); idx != -1 {
 			part = strings.TrimSpace(part[:idx])
@@ -160,7 +160,7 @@ func matchAcceptHeader(accept string, allowed []pattern) bool {
 	// NOTE: q-values are stripped and not used for priority ordering.
 	// This middleware only validates presence of an acceptable type, not preference.
 	// If format selection is added in the future, q-values must be respected per RFC 7231 §5.3.
-	for _, part := range strings.Split(accept, ",") {
+	for part := range strings.SplitSeq(accept, ",") {
 		part = strings.TrimSpace(part)
 		// Remove q-value if present
 		if idx := strings.Index(part, ";"); idx != -1 {

@@ -101,7 +101,7 @@ func BenchmarkCache_StoreGetConcurrent(b *testing.B) {
 	}
 
 	// Pre-populate with multiple keys to reduce contention
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		_ = store.Set(ctx, keyForIndex(i), record, time.Hour)
 	}
 
@@ -148,7 +148,7 @@ func BenchmarkCache_ConcurrentReadWrite(b *testing.B) {
 	}
 
 	// Pre-populate
-	for i := 0; i < 500; i++ {
+	for i := range 500 {
 		_ = store.Set(ctx, keyForIndex(i), record, time.Hour)
 	}
 

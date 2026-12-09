@@ -74,7 +74,7 @@ func TestGetTypeInfo_CacheHit(t *testing.T) {
 	// Create a fresh registry for isolation
 	freshRegistry := &typeRegistry{}
 
-	typ := reflect.TypeOf(testSimpleStruct{})
+	typ := reflect.TypeFor[testSimpleStruct]()
 
 	// First call - cache miss
 	info1 := freshRegistry.GetTypeInfo(typ)
@@ -89,7 +89,7 @@ func TestGetTypeInfo_CacheHit(t *testing.T) {
 func TestGetTypeInfo_LoadOrStoreRace(t *testing.T) {
 	// Create a fresh registry
 	freshRegistry := &typeRegistry{}
-	typ := reflect.TypeOf(testSimpleStruct{})
+	typ := reflect.TypeFor[testSimpleStruct]()
 
 	// Pre-populate the cache directly
 	prePopulatedInfo := &typeInfo{
@@ -108,7 +108,7 @@ func TestGetTypeInfo_ConcurrentAccess(t *testing.T) {
 	// Clear cache
 	Registry.cache = sync.Map{}
 
-	typ := reflect.TypeOf(testSimpleStruct{})
+	typ := reflect.TypeFor[testSimpleStruct]()
 	const numGoroutines = 100
 
 	var wg sync.WaitGroup
@@ -116,7 +116,7 @@ func TestGetTypeInfo_ConcurrentAccess(t *testing.T) {
 
 	results := make(chan *typeInfo, numGoroutines)
 
-	for i := 0; i < numGoroutines; i++ {
+	for range numGoroutines {
 		go func() {
 			defer wg.Done()
 			info := Registry.GetTypeInfo(typ)
@@ -139,7 +139,7 @@ func TestGetTypeInfo_ConcurrentAccess(t *testing.T) {
 
 // TestAnalyzeType_SimpleStruct tests analysis of a simple struct
 func TestAnalyzeType_SimpleStruct(t *testing.T) {
-	typ := reflect.TypeOf(testSimpleStruct{})
+	typ := reflect.TypeFor[testSimpleStruct]()
 	info := Registry.GetTypeInfo(typ)
 
 	zhtest.AssertFalse(t, info.hasCustomValidate)
@@ -164,7 +164,7 @@ func TestAnalyzeType_SimpleStruct(t *testing.T) {
 
 // TestAnalyzeType_EmbeddedStruct tests analysis of embedded structs
 func TestAnalyzeType_EmbeddedStruct(t *testing.T) {
-	typ := reflect.TypeOf(testEmbeddedStruct{})
+	typ := reflect.TypeFor[testEmbeddedStruct]()
 	info := Registry.GetTypeInfo(typ)
 
 	zhtest.AssertEqual(t, 2, len(info.fields))
@@ -183,7 +183,7 @@ func TestAnalyzeType_EmbeddedStruct(t *testing.T) {
 
 // TestAnalyzeType_PointerFields tests pointer field handling
 func TestAnalyzeType_PointerFields(t *testing.T) {
-	typ := reflect.TypeOf(testPtrStruct{})
+	typ := reflect.TypeFor[testPtrStruct]()
 	info := Registry.GetTypeInfo(typ)
 
 	zhtest.AssertEqual(t, 1, len(info.fields))
@@ -195,7 +195,7 @@ func TestAnalyzeType_PointerFields(t *testing.T) {
 
 // TestAnalyzeType_CollectionFields tests slice, array, and map fields
 func TestAnalyzeType_CollectionFields(t *testing.T) {
-	typ := reflect.TypeOf(testCollectionStruct{})
+	typ := reflect.TypeFor[testCollectionStruct]()
 	info := Registry.GetTypeInfo(typ)
 
 	zhtest.AssertEqual(t, 4, len(info.fields))
@@ -222,7 +222,7 @@ func TestAnalyzeType_CollectionFields(t *testing.T) {
 
 // TestAnalyzeType_TimeField tests time.Time field handling
 func TestAnalyzeType_TimeField(t *testing.T) {
-	typ := reflect.TypeOf(testTimeStruct{})
+	typ := reflect.TypeFor[testTimeStruct]()
 	info := Registry.GetTypeInfo(typ)
 
 	zhtest.AssertEqual(t, 1, len(info.fields))
@@ -234,7 +234,7 @@ func TestAnalyzeType_TimeField(t *testing.T) {
 
 // TestAnalyzeType_MixedTags tests various JSON tag combinations
 func TestAnalyzeType_MixedTags(t *testing.T) {
-	typ := reflect.TypeOf(testMixedTags{})
+	typ := reflect.TypeFor[testMixedTags]()
 	info := Registry.GetTypeInfo(typ)
 
 	zhtest.AssertEqual(t, 4, len(info.fields))
@@ -260,7 +260,7 @@ func TestAnalyzeType_MixedTags(t *testing.T) {
 
 // TestAnalyzeType_UnexportedFields tests that unexported fields are skipped
 func TestAnalyzeType_UnexportedFields(t *testing.T) {
-	typ := reflect.TypeOf(testUnexportedFields{})
+	typ := reflect.TypeFor[testUnexportedFields]()
 	info := Registry.GetTypeInfo(typ)
 
 	zhtest.AssertEqual(t, 1, len(info.fields))
@@ -269,7 +269,7 @@ func TestAnalyzeType_UnexportedFields(t *testing.T) {
 
 // TestAnalyzeType_SkipField tests that fields with "-" validate tag are skipped
 func TestAnalyzeType_SkipField(t *testing.T) {
-	typ := reflect.TypeOf(testSkipField{})
+	typ := reflect.TypeFor[testSkipField]()
 	info := Registry.GetTypeInfo(typ)
 
 	zhtest.AssertEqual(t, 1, len(info.fields))
@@ -279,19 +279,19 @@ func TestAnalyzeType_SkipField(t *testing.T) {
 // TestAnalyzeType_HasCustomValidate tests detection of Validate() method
 func TestAnalyzeType_HasCustomValidate(t *testing.T) {
 	// Struct without Validate()
-	simpleTyp := reflect.TypeOf(testSimpleStruct{})
+	simpleTyp := reflect.TypeFor[testSimpleStruct]()
 	simpleInfo := Registry.GetTypeInfo(simpleTyp)
 	zhtest.AssertFalse(t, simpleInfo.hasCustomValidate)
 
 	// Struct with Validate()
-	customTyp := reflect.TypeOf(testEmbeddedValue{})
+	customTyp := reflect.TypeFor[testEmbeddedValue]()
 	customInfo := Registry.GetTypeInfo(customTyp)
 	zhtest.AssertTrue(t, customInfo.hasCustomValidate)
 }
 
 // TestEachIndex_Default tests that eachIndex defaults to -1
 func TestEachIndex_Default(t *testing.T) {
-	typ := reflect.TypeOf(testSimpleStruct{})
+	typ := reflect.TypeFor[testSimpleStruct]()
 	info := Registry.GetTypeInfo(typ)
 
 	for _, field := range info.fields {
@@ -303,7 +303,7 @@ func TestEachIndex_Default(t *testing.T) {
 func TestEmptyStruct(t *testing.T) {
 	type emptyStruct struct{}
 
-	typ := reflect.TypeOf(emptyStruct{})
+	typ := reflect.TypeFor[emptyStruct]()
 	info := Registry.GetTypeInfo(typ)
 
 	zhtest.AssertEqual(t, 0, len(info.fields))
@@ -317,7 +317,7 @@ func TestStructWithOnlyUnexportedFields(t *testing.T) {
 		private2 int    //nolint:unused // intentionally unexported for testing
 	}
 
-	typ := reflect.TypeOf(onlyUnexported{})
+	typ := reflect.TypeFor[onlyUnexported]()
 	info := Registry.GetTypeInfo(typ)
 
 	zhtest.AssertEqual(t, 0, len(info.fields))
@@ -330,7 +330,7 @@ func TestStructWithOnlySkippedFields(t *testing.T) {
 		Field2 int    `validate:"-"`
 	}
 
-	typ := reflect.TypeOf(onlySkipped{})
+	typ := reflect.TypeFor[onlySkipped]()
 	info := Registry.GetTypeInfo(typ)
 
 	zhtest.AssertEqual(t, 0, len(info.fields))
@@ -342,7 +342,7 @@ func TestNestedPointerStruct(t *testing.T) {
 		Nested *testSimpleStruct
 	}
 
-	typ := reflect.TypeOf(nestedPtr{})
+	typ := reflect.TypeFor[nestedPtr]()
 	info := Registry.GetTypeInfo(typ)
 
 	zhtest.AssertEqual(t, 1, len(info.fields))

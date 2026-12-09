@@ -8,6 +8,7 @@ import (
 	"net/mail"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -234,10 +235,8 @@ func (v *defaultValidator) registerBuiltins() {
 			if s == "" {
 				return nil
 			}
-			for _, opt := range options {
-				if s == opt {
-					return nil
-				}
+			if slices.Contains(options, s) {
+				return nil
 			}
 			return fmt.Errorf("must be one of: %s", strings.Join(options, ", "))
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -283,10 +282,8 @@ func (v *defaultValidator) registerBuiltins() {
 		case reflect.String:
 			for i := 0; i < value.Len(); i++ {
 				s := value.Index(i).String()
-				for _, opt := range options {
-					if s == opt {
-						return nil
-					}
+				if slices.Contains(options, s) {
+					return nil
 				}
 			}
 			return fmt.Errorf("must have at least one element matching: %s", tag)
