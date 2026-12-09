@@ -2894,6 +2894,73 @@ func TestRefreshTokenHandler_PreCheckRevoked(t *testing.T) {
 	zhtest.AssertFalse(t, consumeCalled)
 }
 
+func TestRefreshTokenHandler_AdvisoryIsRevokedError(t *testing.T) {
+	generated := false
+	store := &mockTokenStore{
+		validateFunc: func(context.Context, string) (JWTClaims, error) {
+			return map[string]any{
+				"sub":  "user123",
+				"type": TokenTypeRefresh,
+				"jti":  "old-jti",
+			}, nil
+		},
+		generateFunc: func(context.Context, JWTClaims, TokenType, time.Duration) (string, error) {
+			generated = true
+			return "token", nil
+		},
+		isRevokedFunc: func(context.Context, map[string]any) (bool, error) {
+			return false, errors.New("read path unavailable")
+		},
+	}
+	handler := RefreshTokenHandler(Config{Store: store})
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/refresh", strings.NewReader(`{"refresh_token":"token"}`))
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusInternalServerError, rr.Code)
+	zhtest.AssertFalse(t, generated)
+}
+
+func TestRefreshTokenHandler_FallbackRevokedAfterMint(t *testing.T) {
+	generated := false
+	revoked := false
+	calls := 0
+	store := &mockTokenStore{
+		validateFunc: func(context.Context, string) (JWTClaims, error) {
+			return map[string]any{
+				"sub":  "user123",
+				"type": TokenTypeRefresh,
+				"jti":  "old-jti",
+			}, nil
+		},
+		generateFunc: func(context.Context, JWTClaims, TokenType, time.Duration) (string, error) {
+			generated = true
+			return "token", nil
+		},
+		isRevokedFunc: func(context.Context, map[string]any) (bool, error) {
+			calls++
+			return calls > 1, nil
+		},
+		revokeFunc: func(context.Context, map[string]any) error {
+			revoked = true
+			return nil
+		},
+	}
+	handler := RefreshTokenHandler(Config{Store: store})
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/refresh", strings.NewReader(`{"refresh_token":"token"}`))
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusUnauthorized, rr.Code)
+	zhtest.AssertTrue(t, generated)
+	zhtest.AssertFalse(t, revoked)
+	zhtest.AssertFalse(t, strings.Contains(rr.Body.String(), "access_token"))
+}
+
 func TestRefreshTokenHandler_IsRevokedErrorWithAtomicConsume(t *testing.T) {
 	generated := false
 	store := &mockConsumingTokenStore{

@@ -1,6 +1,7 @@
 package jwtauth
 
 import (
+	"container/heap"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -475,6 +476,32 @@ func TestHS256TokenStore_RevokeIgnoresExpiredAndIncompleteClaims(t *testing.T) {
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertFalse(t, revoked)
 	}
+}
+
+func TestHS256TokenStore_ZeroValueInitializesMap(t *testing.T) {
+	ctx := context.Background()
+	exp := float64(time.Now().Add(time.Hour).Unix())
+
+	revokeStore := &HS256Store{}
+	revokeClaims := HS256Claims{"sub": "user123", "jti": "revoked", "exp": exp}
+	zhtest.AssertNoError(t, revokeStore.Revoke(ctx, revokeClaims))
+
+	revoked, err := revokeStore.IsRevoked(ctx, revokeClaims)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, revoked)
+
+	consumeStore := &HS256Store{}
+	consumed, err := consumeStore.Consume(ctx, HS256Claims{"sub": "user123", "jti": "consumed", "exp": exp})
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, consumed)
+}
+
+func TestHS256RevocationHeap_PopLastEntry(t *testing.T) {
+	h := hs256RevocationHeap{{key: "only", exp: time.Now()}}
+
+	entry := heap.Pop(&h).(hs256RevocationEntry)
+	zhtest.AssertEqual(t, "only", entry.key)
+	zhtest.AssertTrue(t, h == nil)
 }
 
 func TestHS256TokenStore_Consume(t *testing.T) {

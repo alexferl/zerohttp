@@ -87,6 +87,39 @@ func (m *lockableMockStorage) Unlock(ctx context.Context, key string) error {
 	return nil
 }
 
+// failingMockStorage injects errors into individual storage operations.
+type failingMockStorage struct {
+	*lockableMockStorage
+	lockErr error
+	getErr  error
+	setErr  error
+}
+
+func newFailingMockStorage() *failingMockStorage {
+	return &failingMockStorage{lockableMockStorage: newLockableMockStorage()}
+}
+
+func (m *failingMockStorage) Lock(ctx context.Context, key string, ttl time.Duration) (bool, error) {
+	if m.lockErr != nil {
+		return false, m.lockErr
+	}
+	return m.lockableMockStorage.Lock(ctx, key, ttl)
+}
+
+func (m *failingMockStorage) Get(ctx context.Context, key string) ([]byte, bool, error) {
+	if m.getErr != nil {
+		return nil, false, m.getErr
+	}
+	return m.lockableMockStorage.Get(ctx, key)
+}
+
+func (m *failingMockStorage) Set(ctx context.Context, key string, val []byte, ttl time.Duration) error {
+	if m.setErr != nil {
+		return m.setErr
+	}
+	return m.lockableMockStorage.Set(ctx, key, val, ttl)
+}
+
 func TestNewStorageAdapter(t *testing.T) {
 	mock := newMockStorage()
 
@@ -142,6 +175,14 @@ func TestStorageAdapter_Revoke(t *testing.T) {
 		zhtest.AssertTrue(t, ok)
 		zhtest.AssertEqual(t, 30*time.Minute, entry.ttl)
 	})
+
+	t.Run("empty jti is ignored", func(t *testing.T) {
+		err := adapter.Revoke(ctx, "", time.Hour)
+		zhtest.AssertNoError(t, err)
+
+		_, ok := mock.data["test:"]
+		zhtest.AssertFalse(t, ok)
+	})
 }
 
 func TestStorageAdapter_IsRevoked(t *testing.T) {
@@ -163,6 +204,22 @@ func TestStorageAdapter_IsRevoked(t *testing.T) {
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertFalse(t, revoked)
 	})
+
+	t.Run("empty jti is not revoked", func(t *testing.T) {
+		revoked, err := adapter.IsRevoked(ctx, "")
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertFalse(t, revoked)
+	})
+}
+
+func TestStorageAdapter_IsRevokedError(t *testing.T) {
+	store := newFailingMockStorage()
+	store.getErr = errors.New("storage unavailable")
+	adapter := NewStorageAdapter(store, StorageAdapterConfig{KeyPrefix: "test:"})
+
+	revoked, err := adapter.IsRevoked(context.Background(), "token-123")
+	zhtest.AssertFalse(t, revoked)
+	zhtest.AssertErrorContains(t, err, "failed to check token revocation")
 }
 
 func TestStorageAdapter_Close(t *testing.T) {
@@ -200,6 +257,52 @@ func TestStorageAdapter_ConsumeLockInProgress(t *testing.T) {
 	consumed, err := consumer.Consume(context.Background(), "token-123", time.Minute)
 	zhtest.AssertFalse(t, consumed)
 	zhtest.AssertTrue(t, errors.Is(err, ErrConsumeInProgress))
+}
+
+func TestStorageAdapter_ConsumeErrors(t *testing.T) {
+	ctx := context.Background()
+
+	assertLockReleased := func(t *testing.T, store *failingMockStorage) {
+		store.mu.Lock()
+		held := len(store.locks)
+		store.mu.Unlock()
+		zhtest.AssertEqual(t, 0, held)
+	}
+
+	t.Run("lock error", func(t *testing.T) {
+		store := newFailingMockStorage()
+		store.lockErr = errors.New("lock unavailable")
+		consumer, err := NewConsumingStorageAdapter(store, StorageAdapterConfig{KeyPrefix: "test:"})
+		zhtest.AssertNoError(t, err)
+
+		consumed, err := consumer.Consume(ctx, "token-123", time.Minute)
+		zhtest.AssertFalse(t, consumed)
+		zhtest.AssertErrorContains(t, err, "lock token for consumption")
+	})
+
+	t.Run("revocation check error", func(t *testing.T) {
+		store := newFailingMockStorage()
+		store.getErr = errors.New("read unavailable")
+		consumer, err := NewConsumingStorageAdapter(store, StorageAdapterConfig{KeyPrefix: "test:"})
+		zhtest.AssertNoError(t, err)
+
+		consumed, err := consumer.Consume(ctx, "token-123", time.Minute)
+		zhtest.AssertFalse(t, consumed)
+		zhtest.AssertErrorContains(t, err, "failed to check token revocation")
+		assertLockReleased(t, store)
+	})
+
+	t.Run("revoke error", func(t *testing.T) {
+		store := newFailingMockStorage()
+		store.setErr = errors.New("write unavailable")
+		consumer, err := NewConsumingStorageAdapter(store, StorageAdapterConfig{KeyPrefix: "test:"})
+		zhtest.AssertNoError(t, err)
+
+		consumed, err := consumer.Consume(ctx, "token-123", time.Minute)
+		zhtest.AssertFalse(t, consumed)
+		zhtest.AssertErrorContains(t, err, "write unavailable")
+		assertLockReleased(t, store)
+	})
 }
 
 func TestStorageAdapter_ConsumeDetachesFromCanceledContext(t *testing.T) {
@@ -298,6 +401,19 @@ func TestConsumingStoreAdapter(t *testing.T) {
 	})
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertFalse(t, consumed)
+
+	// Revoke and IsRevoked ignore claims that cannot produce a jti and TTL.
+	for _, incomplete := range []map[string]any{
+		{"jti": "missing-exp"},
+		{"exp": float64(time.Now().Add(time.Minute).Unix())},
+		{"jti": "expired", "exp": float64(time.Now().Add(-time.Minute).Unix())},
+	} {
+		zhtest.AssertNoError(t, store.Revoke(ctx, incomplete))
+
+		revoked, err := store.IsRevoked(ctx, incomplete)
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertFalse(t, revoked)
+	}
 }
 
 func TestStorageAdapter_Integration(t *testing.T) {
