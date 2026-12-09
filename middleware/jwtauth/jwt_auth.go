@@ -955,29 +955,24 @@ func normalizeClaims(claims JWTClaims) map[string]any {
 // getStringClaim extracts a string claim from claims
 func getStringClaim(claims JWTClaims, key string) string {
 	m := normalizeClaims(claims)
-	if m != nil {
-		if v, ok := m[key]; ok {
-			switch s := v.(type) {
-			case string:
-				return s
-			case []string:
-				if len(s) > 0 {
-					return s[0]
-				}
-			case []any:
-				if len(s) > 0 {
-					if str, ok := s[0].(string); ok {
-						return str
-					}
+	if m == nil {
+		return ""
+	}
+	if v, ok := m[key]; ok {
+		switch s := v.(type) {
+		case string:
+			return s
+		case []string:
+			if len(s) > 0 {
+				return s[0]
+			}
+		case []any:
+			if len(s) > 0 {
+				if str, ok := s[0].(string); ok {
+					return str
 				}
 			}
 		}
-		return ""
-	}
-
-	// Handle other map types (e.g., jwt.MapClaims from golang-jwt) via reflection
-	if v := getMapClaim(claims, key); v != nil {
-		return extractStringValue(v)
 	}
 	return ""
 }
@@ -993,7 +988,8 @@ func getMapClaim(claims JWTClaims, key string) any {
 	default:
 		v := reflect.ValueOf(claims)
 		if v.Kind() == reflect.Map && v.Type().Key().Kind() == reflect.String {
-			val := v.MapIndex(reflect.ValueOf(key))
+			mapKey := reflect.ValueOf(key).Convert(v.Type().Key())
+			val := v.MapIndex(mapKey)
 			if val.IsValid() {
 				return val.Interface()
 			}
@@ -1089,13 +1085,9 @@ func addClaim(claims JWTClaims, key string, value any) JWTClaims {
 			return claims
 		}
 
-		keyValue := reflect.ValueOf(key)
-		if keyValue.Type() != v.Type().Key() {
-			if !keyValue.Type().ConvertibleTo(v.Type().Key()) {
-				return claims
-			}
-			keyValue = keyValue.Convert(v.Type().Key())
-		}
+		// The map key kind is string, so converting the string key to a named
+		// string type is always valid.
+		keyValue := reflect.ValueOf(key).Convert(v.Type().Key())
 
 		valueValue := reflect.ValueOf(value)
 		if !valueValue.IsValid() || !valueValue.Type().AssignableTo(v.Type().Elem()) {
@@ -1123,10 +1115,13 @@ func addTypeToClaims(claims JWTClaims, tokenType string) JWTClaims {
 	return addClaim(claims, JWTClaimType, tokenType)
 }
 
+// randRead is a test seam for simulating entropy failures.
+var randRead = rand.Read
+
 // generateJTI returns a new random token identifier.
 func generateJTI() (string, error) {
 	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
+	if _, err := randRead(b[:]); err != nil {
 		return "", fmt.Errorf("generate jti: %w", err)
 	}
 	return base64.RawURLEncoding.EncodeToString(b[:]), nil

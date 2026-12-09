@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"mime/multipart"
 	"net/http"
@@ -1174,6 +1175,28 @@ func TestCSRF_SafeRequestReissuesCookieAfterKeyRotation(t *testing.T) {
 	zhtest.AssertNotEqual(t, oldToken, token)
 	zhtest.AssertEqual(t, token, cookieValue(rr, "csrf_token"))
 	zhtest.AssertTrue(t, compareTokens(token, token, testHMACKey))
+}
+
+func TestCSRF_ErrorTokenGenerationFailure(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	const header = "X-CSRF-Token"
+	csrf := New(Config{
+		HMACKey:             testHMACKey,
+		TokenResponseHeader: header,
+		TokenGenerator: func([]byte) (string, error) {
+			return "", errors.New("generator failed")
+		},
+	})(handler)
+
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	rr := httptest.NewRecorder()
+	csrf.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusForbidden, rr.Code)
+	zhtest.AssertEqual(t, "", rr.Header().Get(header))
 }
 
 func TestCSRF_TokenResponseHeaderDisabledByDefault(t *testing.T) {

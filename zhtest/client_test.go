@@ -71,6 +71,26 @@ func TestClientReplaysSecureCookiesForRelativeRequests(t *testing.T) {
 	AssertEqual(t, "secure", cookie.Value)
 }
 
+func TestClientCookieMissing(t *testing.T) {
+	client := NewClient(newCookieTestHandler())
+	req := NewRequest(http.MethodGet, "/me").Build()
+
+	cookie, ok := client.Cookie(req, "session")
+
+	AssertFalse(t, ok)
+	AssertNil(t, cookie)
+}
+
+func TestRequestURLDefaultsHost(t *testing.T) {
+	req := NewRequest(http.MethodGet, "/").Build()
+	req.Host = ""
+
+	u := requestURL(req)
+
+	AssertEqual(t, "https", u.Scheme)
+	AssertEqual(t, "example.com", u.Host)
+}
+
 func TestClientDeletesCookies(t *testing.T) {
 	client := NewClient(newCookieTestHandler())
 

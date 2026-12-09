@@ -3,6 +3,8 @@ package zerohttp
 import (
 	"embed"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -2437,4 +2439,59 @@ func TestHasPathPrefix(t *testing.T) {
 			t.Errorf("hasPathPrefix(%q, %q) = %v, want %v", tt.path, tt.prefix, got, tt.want)
 		}
 	}
+}
+
+type statErrorFile struct{}
+
+func (statErrorFile) Stat() (fs.FileInfo, error) { return nil, fmt.Errorf("stat failed") }
+func (statErrorFile) Read([]byte) (int, error)   { return 0, io.EOF }
+func (statErrorFile) Close() error               { return nil }
+
+type statErrorFS struct{}
+
+func (statErrorFS) Open(string) (fs.File, error) { return statErrorFile{}, nil }
+
+func TestConfigHolderNil(t *testing.T) {
+	var h *configHolder
+	zhtest.AssertEqual(t, "", h.get().Addr)
+	h.set(Config{Addr: "ignored"})
+	zhtest.AssertEqual(t, "", h.get().Addr)
+}
+
+func TestSetStaticCacheControlNil(t *testing.T) {
+	w := httptest.NewRecorder()
+	setStaticCacheControl(w, nil, "app.js", false)
+	zhtest.AssertEqual(t, "", w.Header().Get(httpx.HeaderCacheControl))
+}
+
+func TestStatStaticPath_StatError(t *testing.T) {
+	_, ok := statStaticPath(statErrorFS{}, "file")
+	zhtest.AssertFalse(t, ok)
+}
+
+func TestStaticInvalidEmbedDirPanics(t *testing.T) {
+	t.Run("Files", func(t *testing.T) {
+		defer func() {
+			zhtest.AssertNotNil(t, recover())
+		}()
+		NewRouter().Files("/static/", testFilesFS, "../invalid")
+	})
+
+	t.Run("Static", func(t *testing.T) {
+		defer func() {
+			zhtest.AssertNotNil(t, recover())
+		}()
+		NewRouter().Static(testStaticFS, "../invalid", true)
+	})
+}
+
+func TestStaticDirMissingDirectory(t *testing.T) {
+	router := NewRouter()
+	router.StaticDir(t.TempDir()+"/missing", true)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusNotFound, rr.Code)
 }

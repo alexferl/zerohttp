@@ -2690,3 +2690,185 @@ func TestRefreshTokenHandler_CookieDisabled(t *testing.T) {
 		zhtest.AssertWith(t, rr).CookieNotExists("jwt_token")
 	})
 }
+
+func TestNew_SetsDefaultExtractor(t *testing.T) {
+	old := DefaultConfig.Extractor
+	DefaultConfig.Extractor = nil
+	t.Cleanup(func() { DefaultConfig.Extractor = old })
+
+	zhtest.AssertNotNil(t, New())
+}
+
+func TestJTIEntropyFailure(t *testing.T) {
+	old := randRead
+	randRead = func([]byte) (int, error) { return 0, errors.New("entropy unavailable") }
+	t.Cleanup(func() { randRead = old })
+
+	_, err := generateJTI()
+	zhtest.AssertError(t, err)
+
+	_, err = addJTI(map[string]any{"sub": "user123"})
+	zhtest.AssertError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	cfg := Config{Store: newLifecycleStore()}
+	_, err = GenerateAccessToken(req, map[string]any{"sub": "user123"}, cfg)
+	zhtest.AssertError(t, err)
+	_, err = GenerateRefreshToken(req, map[string]any{"sub": "user123"}, cfg)
+	zhtest.AssertError(t, err)
+}
+
+func TestRefreshTokenHandler_GenerateJTIError(t *testing.T) {
+	store := &mockTokenStore{
+		validateFunc: func(context.Context, string) (JWTClaims, error) {
+			return map[string]any{
+				"sub":  "user123",
+				"type": TokenTypeRefresh,
+			}, nil
+		},
+	}
+	handler := RefreshTokenHandler(Config{Store: store})
+
+	old := randRead
+	randRead = func([]byte) (int, error) { return 0, errors.New("entropy unavailable") }
+	t.Cleanup(func() { randRead = old })
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/refresh", strings.NewReader(`{"refresh_token":"token"}`))
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusInternalServerError, rr.Code)
+}
+
+func TestRefreshTokenFromRequest_DefaultRefreshName(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.AddCookie(&http.Cookie{Name: DefaultCookieConfig.RefreshName, Value: "cookie-token"})
+
+	got := refreshTokenFromRequest(req, Config{Cookie: CookieConfig{Enabled: true}})
+
+	zhtest.AssertEqual(t, "cookie-token", got)
+}
+
+func TestRefreshTokenHandler_NoStore(t *testing.T) {
+	handler := RefreshTokenHandler(Config{})
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/refresh", strings.NewReader(`{"refresh_token":"token"}`))
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	rr := httptest.NewRecorder()
+
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusUnauthorized, rr.Code)
+}
+
+func TestRefreshTokenHandler_RevokeError(t *testing.T) {
+	store := &mockTokenStore{
+		validateFunc: func(context.Context, string) (JWTClaims, error) {
+			return map[string]any{
+				"sub":  "user123",
+				"type": TokenTypeRefresh,
+				"jti":  "token-id",
+			}, nil
+		},
+		revokeFunc: func(context.Context, map[string]any) error {
+			return errors.New("database error")
+		},
+	}
+	handler := RefreshTokenHandler(Config{Store: store})
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/refresh", strings.NewReader(`{"refresh_token":"token"}`))
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	rr := httptest.NewRecorder()
+
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusInternalServerError, rr.Code)
+}
+
+func TestLogoutTokenHandler_IsRevokedError(t *testing.T) {
+	store := &mockTokenStore{
+		validateFunc: func(context.Context, string) (JWTClaims, error) {
+			return map[string]any{
+				"sub":  "user123",
+				"type": TokenTypeRefresh,
+				"jti":  "token-id",
+			}, nil
+		},
+		isRevokedFunc: func(context.Context, map[string]any) (bool, error) {
+			return false, errors.New("database error")
+		},
+	}
+	handler := LogoutTokenHandler(Config{Store: store})
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/logout", strings.NewReader(`{"refresh_token":"token"}`))
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	rr := httptest.NewRecorder()
+
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusInternalServerError, rr.Code)
+}
+
+func TestHandleJWTError_DefaultHandler(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rr := httptest.NewRecorder()
+
+	handleJWTError(rr, req, errInvalidToken, nil)
+
+	zhtest.AssertEqual(t, http.StatusUnauthorized, rr.Code)
+}
+
+func TestAddClaimMapTypes(t *testing.T) {
+	type namedKey string
+	type namedKeyMap map[namedKey]any
+	type stringValueMap map[string]string
+	type intKeyMap map[int]any
+
+	t.Run("nil map[string]any", func(t *testing.T) {
+		got := addClaim(map[string]any(nil), JWTClaimJWTID, "id")
+		m, ok := got.(map[string]any)
+		zhtest.AssertTrue(t, ok)
+		zhtest.AssertEqual(t, "id", m[JWTClaimJWTID])
+	})
+
+	t.Run("nil HS256Claims", func(t *testing.T) {
+		got := addClaim(HS256Claims(nil), JWTClaimJWTID, "id")
+		m, ok := got.(HS256Claims)
+		zhtest.AssertTrue(t, ok)
+		zhtest.AssertEqual(t, "id", m[JWTClaimJWTID])
+	})
+
+	t.Run("named key type", func(t *testing.T) {
+		claims := namedKeyMap{"sub": "user123"}
+		got := addClaim(claims, JWTClaimJWTID, "id")
+		m, ok := got.(namedKeyMap)
+		zhtest.AssertTrue(t, ok)
+		zhtest.AssertEqual(t, "id", m[JWTClaimJWTID])
+		zhtest.AssertEqual(t, "user123", m["sub"])
+		zhtest.AssertFalse(t, hasClaim(claims, JWTClaimJWTID))
+	})
+
+	t.Run("value type cannot hold value", func(t *testing.T) {
+		claims := stringValueMap{"sub": "user123"}
+		got := addClaim(claims, JWTClaimExpiration, int64(123))
+		m, ok := got.(stringValueMap)
+		zhtest.AssertTrue(t, ok)
+		zhtest.AssertEqual(t, "user123", m["sub"])
+		_, exists := m[JWTClaimExpiration]
+		zhtest.AssertFalse(t, exists)
+	})
+
+	t.Run("non-map claims", func(t *testing.T) {
+		got := addClaim("not-a-map", JWTClaimJWTID, "id")
+		zhtest.AssertEqual(t, "not-a-map", got)
+	})
+
+	t.Run("non-string key map", func(t *testing.T) {
+		claims := intKeyMap{1: "value"}
+		got := addClaim(claims, JWTClaimJWTID, "id")
+		m, ok := got.(intKeyMap)
+		zhtest.AssertTrue(t, ok)
+		zhtest.AssertEqual(t, "value", m[1])
+	})
+}
