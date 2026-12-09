@@ -26,6 +26,9 @@ go run ./examples/core/binding
 
 ## Example applications
 
+- [`zerohttp-starter`](https://github.com/alexferl/zerohttp-starter):
+  a minimal API starter with typed CRUD, validation, Problem Details, OpenAPI,
+  health probes, configuration, metrics, tracing, and Docker.
 - [`zerohttp-example-fullstack`](https://github.com/alexferl/zerohttp-example-fullstack):
   a full-stack starter with a Solid SPA embedded in the Go binary, cookie JWT
   sessions with CSRF, MongoDB and Redis support, and observability.
