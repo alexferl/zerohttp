@@ -254,8 +254,22 @@ func (cw *compressResponseWriter) isCompressible() bool {
 		return true
 	}
 	if contentType, _, hadSlash := strings.Cut(contentType, "/"); hadSlash {
-		_, ok := cw.contentWildcards[contentType]
+		if _, ok := cw.contentWildcards[contentType]; ok {
+			return true
+		}
+	}
+	// RFC 6839 structured syntax suffixes: a "+json" or "+xml" subtype is
+	// JSON or XML regardless of the vendor prefix (application/openapi+json,
+	// application/problem+json, application/ld+json, ...). Compress it when the
+	// corresponding base type is allowed.
+	if strings.HasSuffix(contentType, "+json") {
+		_, ok := cw.contentTypes[httpx.MIMEApplicationJSON]
 		return ok
+	}
+	if strings.HasSuffix(contentType, "+xml") {
+		_, application := cw.contentTypes[httpx.MIMEApplicationXML]
+		_, text := cw.contentTypes[httpx.MIMETextXML]
+		return application || text
 	}
 	return false
 }

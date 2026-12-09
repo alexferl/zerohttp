@@ -1377,3 +1377,55 @@ func TestCompress_WriteHeaderBeforeWrite(t *testing.T) {
 		zhtest.AssertEqual(t, "", rr.Header().Get(httpx.HeaderContentEncoding))
 	})
 }
+
+func TestCompressStructuredSyntaxSuffixes(t *testing.T) {
+	// RFC 6839 suffixes: +json and +xml are compressible whenever their base
+	// type is allowed, regardless of the vendor prefix.
+	tests := []struct {
+		name        string
+		contentType string
+	}{
+		{"openapi json", "application/openapi+json; charset=utf-8"},
+		{"problem json", "application/problem+json"},
+		{"ld json", "application/ld+json"},
+		{"vnd api json", "application/vnd.api+json"},
+		{"generic xml", "application/vnd.example+xml"},
+		{"text xml", "text/vnd.example+xml"},
+	}
+
+	middleware := New()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set(httpx.HeaderContentType, tt.contentType)
+				_, err := w.Write([]byte(strings.Repeat(`{"test":true}`, 10)))
+				zhtest.AssertNoError(t, err)
+			}))
+
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set(httpx.HeaderAcceptEncoding, httpx.ContentEncodingGzip)
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			zhtest.AssertEqual(t, httpx.ContentEncodingGzip, rr.Header().Get(httpx.HeaderContentEncoding))
+		})
+	}
+}
+
+func TestCompressStructuredSuffixRespectsAllowedTypes(t *testing.T) {
+	// Without application/json in the allowed types, +json must stay plain.
+	middleware := New(Config{Types: []string{httpx.MIMETextHTML}})
+
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentType, "application/problem+json")
+		_, err := w.Write([]byte(`{"detail":"nope"}`))
+		zhtest.AssertNoError(t, err)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(httpx.HeaderAcceptEncoding, httpx.ContentEncodingGzip)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, "", rr.Header().Get(httpx.HeaderContentEncoding))
+}
