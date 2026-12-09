@@ -107,7 +107,28 @@ app.Files("/static/", public, "public")
 app.FilesDir("/assets/", "./assets")
 
 // Serve an SPA from ./dist, falling back to index.html for unknown paths.
-app.StaticDir("./dist", true)
+// Existing files are still served; missing paths under a prefix return 404
+// instead of the SPA shell. Matching is segment-aware, so "/api/" excludes
+// "/api" and "/api/notes" but not "/apix".
+app.StaticDir("./dist", true, "/api/", "/assets/")
+```
+
+Set a cache policy for successful static responses with
+`Config.StaticCacheControl`. It receives the file path and whether index.html
+is being served as the SPA fallback:
+
+```go
+app := zh.New(zh.Config{
+    StaticCacheControl: func(name string, fallback bool) string {
+        if fallback || name == "index.html" {
+            return "no-cache"
+        }
+        if strings.HasPrefix(name, "assets/") {
+            return "public, max-age=31536000, immutable"
+        }
+        return ""
+    },
+})
 ```
 
 See the [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp) for

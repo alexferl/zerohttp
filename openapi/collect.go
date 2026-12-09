@@ -77,6 +77,7 @@ func Collect(r zh.Router, cfg Config) (*Document, error) {
 		op.Security = security.requirements(
 			info.Endpoint.Security,
 			r.RouteMiddleware(route.Method, route.Pattern),
+			route.Pattern,
 		)
 		setPathOperation(item, route.Method, op)
 	}

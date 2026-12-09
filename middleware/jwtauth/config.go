@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"time"
+
+	"github.com/alexferl/zerohttp/internal/mwutil"
 )
 
 // TokenType indicates the type of token being generated
@@ -40,17 +42,17 @@ type Store interface {
 	// JWT library. Some libraries expect time.Time, others expect Unix timestamp.
 	Generate(ctx context.Context, claims JWTClaims, tokenType TokenType, ttl time.Duration) (string, error)
 
-	// Revoke invalidates a refresh token (called during logout/refresh).
+	// Revoke invalidates a token (called during logout/refresh).
 	// Implement this to store revoked token identifiers (e.g., jti) in database/Redis.
 	// Return nil if revocation succeeds or if token doesn't need revocation.
 	//
 	// Note: claims is always passed as map[string]any for consistency.
 	Revoke(ctx context.Context, claims map[string]any) error
 
-	// IsRevoked checks if a refresh token has been revoked.
+	// IsRevoked checks if a token has been revoked by its JTI.
 	// Return (true, nil) if token was revoked, (false, nil) if not revoked.
 	// Return error if the check fails (e.g., database connection error).
-	// Called during token refresh to prevent use of revoked tokens.
+	// Called for every authenticated request and during token refresh.
 	//
 	// Note: claims is always passed as map[string]any for consistency.
 	IsRevoked(ctx context.Context, claims map[string]any) (bool, error)
@@ -58,6 +60,19 @@ type Store interface {
 	// Close releases resources associated with the store.
 	// Returns an error if the close operation fails.
 	Close() error
+}
+
+// AppliesTo reports whether JWT validation runs for path, honoring
+// IncludedPaths and ExcludedPaths. It can be passed to
+// openapi.Security.WithPathFilter so excluded routes are not documented as
+// requiring authentication.
+//
+// In OpenAPI collection, path is the registered route pattern, which may
+// contain parameters or wildcards (for example "/api/{version}/notes"), not a
+// concrete request path. Prefix filters that cross a parameter need to account
+// for the pattern, or those operations should set Endpoint.Security directly.
+func (c Config) AppliesTo(path string) bool {
+	return mwutil.ShouldProcessMiddleware(path, c.IncludedPaths, c.ExcludedPaths)
 }
 
 // Config configures JWT authentication middleware
@@ -70,6 +85,12 @@ type Config struct {
 	// Used by SetCookie and DeleteCookie helpers.
 	// Default: sensible defaults with HttpOnly, Secure, SameSite=Strict
 	Cookie CookieConfig
+
+	// CookieOnly makes the built-in token handlers deliver tokens only through
+	// cookies. RefreshTokenHandler responds with 204 No Content instead of a
+	// JSON body. Requires Cookie.Enabled; ignored otherwise.
+	// Default: false
+	CookieOnly bool
 
 	// Store handles all token operations (validate, generate, revoke).
 	// This is the PLUGGABLE INTERFACE - users implement this with their JWT library.

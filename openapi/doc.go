@@ -49,11 +49,31 @@
 //	    },
 //	})
 //
-// Matching compares middleware values, so wrapping a middleware hides it from
-// inference. Config.DefaultMiddlewares and Config.ServerMiddleware are part of
-// every route's reported chain and are inferred normally. Middleware applied by
-// manually wrapping the server or router in your own handler is not visible;
-// set Endpoint.Security for operations protected that way.
+// Matching compares middleware constructors (code pointers), so wrapping a
+// middleware hides it from inference. Config.DefaultMiddlewares and
+// Config.ServerMiddleware are part of every route's reported chain and are
+// inferred normally. Middleware applied by manually wrapping the server or
+// router in your own handler is not visible; set Endpoint.Security for
+// operations protected that way.
+//
+// Because matching uses the constructor, separate middleware values from the
+// same constructor are indistinguishable. If they protect different routes
+// (for example separate admin and user jwtauth configurations), attach path
+// filters to their schemes or set Endpoint.Security explicitly.
+//
+// If a middleware skips some routes, attach a path filter so those operations
+// are not marked as secured. jwtauth.Config.AppliesTo implements the check for
+// IncludedPaths and ExcludedPaths:
+//
+//	openapi.APIKey("cookieAuth", auth, "cookie", "access_token").
+//	    WithPathFilter(jwtCfg.AppliesTo)
+//
+// Path filters receive the registered route pattern, which may contain
+// parameters or wildcards, not a concrete request path. Prefix filters that
+// cross a parameter need to account for the pattern.
+//
+// Multiple schemes may use the same middleware; each is inferred as an
+// alternative security requirement.
 //
 // # Document
 //

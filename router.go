@@ -324,15 +324,21 @@ type Router interface {
 	// Static serves a static web application from embedded FS with configurable fallback behavior.
 	// If fallback is true, falls back to index.html for non-existent files (SPA behavior).
 	// If fallback is false, uses the custom NotFound handler for missing files.
-	// Requests matching apiPrefix patterns return 404 regardless.
-	// Files are served with file-based ETags and range support.
+	// Existing files are served even under an apiPrefix; missing requests under
+	// one return 404 instead of falling back. Prefixes are matched by path
+	// segment, so "/api/" matches "/api" and "/api/notes" but not "/apix".
+	// Files are served with file-based ETags and range support. The Cache-Control
+	// header for successful responses can be set with Config.StaticCacheControl.
 	Static(embedFS embed.FS, distDir string, fallback bool, apiPrefix ...string)
 
 	// StaticDir serves a static web application from a directory with configurable fallback behavior.
 	// If fallback is true, falls back to index.html for non-existent files (SPA behavior).
 	// If fallback is false, uses the custom NotFound handler for missing files.
-	// Requests matching apiPrefix patterns return 404 regardless.
-	// Files are served with file-based ETags and range support.
+	// Existing files are served even under an apiPrefix; missing requests under
+	// one return 404 instead of falling back. Prefixes are matched by path
+	// segment, so "/api/" matches "/api" and "/api/notes" but not "/apix".
+	// Files are served with file-based ETags and range support. The Cache-Control
+	// header for successful responses can be set with Config.StaticCacheControl.
 	StaticDir(dir string, fallback bool, apiPrefix ...string)
 
 	// ServeMux returns the underlying http.ServeMux for advanced usage or integration.
@@ -397,6 +403,32 @@ type Router interface {
 // Ensure defaultRouter implements Router
 var _ Router = (*defaultRouter)(nil)
 
+// configHolder stores a router's configuration. The parent router and every
+// group share one holder, so SetConfig on either applies everywhere and
+// request-time reads (such as StaticCacheControl) are race-free.
+type configHolder struct {
+	mu  sync.RWMutex
+	cfg Config
+}
+
+func (h *configHolder) get() Config {
+	if h == nil {
+		return Config{}
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.cfg
+}
+
+func (h *configHolder) set(cfg Config) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.cfg = cfg
+	h.mu.Unlock()
+}
+
 // defaultRouter is the concrete implementation of the Router interface.
 // It wraps Go's standard http.ServeMux and adds method-specific routing,
 // middleware support, and proper HTTP status code handling.
@@ -449,9 +481,9 @@ type defaultRouter struct {
 	logger log.Logger
 
 	// config holds the complete configuration for the router including
-	// middleware settings and behavioral options. This configuration
-	// affects how routes and error responses are handled.
-	config Config
+	// middleware settings and behavioral options. Groups share the parent's
+	// holder, so a config change applies to routes registered in either scope.
+	config *configHolder
 
 	// finalizeOnce ensures the router is finalized exactly once, even with concurrent access.
 	// The finalize operation registers the catch-all handler for 404/405 responses.
@@ -482,7 +514,7 @@ func NewRouter(mw ...MiddlewareFunc) Router {
 		routeChain:              make(map[string]map[string][]MiddlewareFunc),
 		routeGroupChain:         make(map[string]map[string][]MiddlewareFunc),
 		logger:                  logger,
-		config:                  cfg,
+		config:                  &configHolder{cfg: cfg},
 	}
 	return r
 }
@@ -536,7 +568,7 @@ func (r *defaultRouter) Group(fn func(Router)) {
 		routeChain:              r.routeChain,       // Share map with parent
 		routeGroupChain:         r.routeGroupChain,  // Share map with parent
 		logger:                  r.logger,
-		config:                  r.config,
+		config:                  r.config, // Share the holder with the parent.
 	}
 	fn(groupRouter)
 }
@@ -628,7 +660,7 @@ func (r *defaultRouter) Files(prefix string, embedFS embed.FS, dir string) {
 		panic(fmt.Errorf("failed to create sub-filesystem: %w", err))
 	}
 
-	handler := http.StripPrefix(prefix, staticFileHandler(subFS, newStaticETagCache()))
+	handler := http.StripPrefix(prefix, staticFileHandler(subFS, newStaticETagCache(), r.staticCacheControl()))
 
 	// Ensure prefix ends with slash for subtree matching
 	if !strings.HasSuffix(prefix, "/") {
@@ -641,7 +673,7 @@ func (r *defaultRouter) Files(prefix string, embedFS embed.FS, dir string) {
 // FilesDir serves static files from a directory at the specified prefix.
 // Files are served with file-based ETags and range support.
 func (r *defaultRouter) FilesDir(prefix, dir string) {
-	handler := http.StripPrefix(prefix, staticFileHandler(os.DirFS(dir), newStaticETagCache()))
+	handler := http.StripPrefix(prefix, staticFileHandler(os.DirFS(dir), newStaticETagCache(), r.staticCacheControl()))
 
 	if !strings.HasSuffix(prefix, "/") {
 		prefix += "/"
@@ -686,7 +718,7 @@ func (r *defaultRouter) Static(embedFS embed.FS, distDir string, fallback bool, 
 		panic(fmt.Errorf("failed to create sub-filesystem: %w", err))
 	}
 
-	handler := r.createStaticHandler(subFS, fallback, apiPrefix)
+	handler := r.createStaticHandler(subFS, fallback, apiPrefix, r.staticCacheControl())
 
 	r.checkAndMarkRoot("Static()", handler)
 
@@ -702,7 +734,7 @@ func (r *defaultRouter) StaticDir(dir string, fallback bool, apiPrefix ...string
 	// Unlike fs.Sub in Static(), validation is deferred to Open calls.
 	filesystem := os.DirFS(dir)
 
-	handler := r.createStaticHandler(filesystem, fallback, apiPrefix)
+	handler := r.createStaticHandler(filesystem, fallback, apiPrefix, r.staticCacheControl())
 
 	r.checkAndMarkRoot("StaticDir()", handler)
 
@@ -771,20 +803,48 @@ func (c *staticETagCache) get(filesystem fs.FS, name string, info fs.FileInfo) s
 	return tag
 }
 
+// isIndexHTMLPath reports whether name points directly at an index.html file.
+// http.FileServer redirects those requests to "./" instead of serving the file,
+// so cache metadata must not be attached to the redirect.
+func isIndexHTMLPath(name string) bool {
+	return name == "index.html" || strings.HasSuffix(name, "/index.html")
+}
+
+// setStaticFileHeaders adds ETag and Cache-Control for a file that
+// http.FileServer is about to serve successfully.
+func setStaticFileHeaders(w http.ResponseWriter, filesystem fs.FS, etags *staticETagCache, cacheControl func(string, bool) string, name string, info fs.FileInfo, fallback bool) {
+	if tag := etags.get(filesystem, name, info); tag != "" {
+		w.Header().Set(httpx.HeaderETag, tag)
+	}
+	setStaticCacheControl(w, cacheControl, name, fallback)
+}
+
 // staticFileHandler serves files from filesystem with file-based ETags.
-func staticFileHandler(filesystem fs.FS, etags *staticETagCache) http.Handler {
+func staticFileHandler(filesystem fs.FS, etags *staticETagCache, cacheControl func(string, bool) string) http.Handler {
 	fileServer := http.FileServer(http.FS(filesystem))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-		if name != "" && name != "." {
-			if file, err := filesystem.Open(name); err == nil {
-				info, statErr := file.Stat()
-				_ = file.Close()
-				if statErr == nil && !info.IsDir() {
-					if tag := etags.get(filesystem, name, info); tag != "" {
-						w.Header().Set(httpx.HeaderETag, tag)
+		switch {
+		case name == "" || name == ".":
+			// A directory root (for example /files/) is served as index.html.
+			if info, ok := statStaticFile(filesystem, "index.html"); ok {
+				setStaticFileHeaders(w, filesystem, etags, cacheControl, "index.html", info, false)
+			}
+		case !isIndexHTMLPath(name):
+			if info, ok := statStaticPath(filesystem, name); ok {
+				if info.IsDir() {
+					// Serve the directory index rather than the directory
+					// itself. Without a trailing slash FileServer redirects
+					// first, so only add metadata for the successful response.
+					if strings.HasSuffix(r.URL.Path, "/") {
+						index := name + "/index.html"
+						if indexInfo, ok := statStaticFile(filesystem, index); ok {
+							setStaticFileHeaders(w, filesystem, etags, cacheControl, index, indexInfo, false)
+						}
 					}
+				} else {
+					setStaticFileHeaders(w, filesystem, etags, cacheControl, name, info, false)
 				}
 			}
 		}
@@ -792,7 +852,72 @@ func staticFileHandler(filesystem fs.FS, etags *staticETagCache) http.Handler {
 	})
 }
 
-func (r *defaultRouter) createStaticHandler(filesystem fs.FS, fallback bool, apiPrefixes []string) http.Handler {
+// statStaticPath returns info for an existing path, including a directory.
+func statStaticPath(filesystem fs.FS, name string) (fs.FileInfo, bool) {
+	file, err := filesystem.Open(name)
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, false
+	}
+	return info, true
+}
+
+// statStaticFile returns info for a regular file, or false when name is
+// missing or a directory.
+func statStaticFile(filesystem fs.FS, name string) (fs.FileInfo, bool) {
+	info, ok := statStaticPath(filesystem, name)
+	if !ok || info.IsDir() {
+		return nil, false
+	}
+	return info, true
+}
+
+// staticCacheControl returns a function that reads the router's current static
+// cache policy, so SetConfig is honored even when called after route
+// registration.
+func (r *defaultRouter) staticCacheControl() func(string, bool) string {
+	return func(name string, fallback bool) string {
+		// Snapshot under the config lock; the callback itself runs outside it
+		// so it may safely call SetConfig.
+		cfg := r.config.get()
+		if cfg.StaticCacheControl == nil {
+			return ""
+		}
+		return cfg.StaticCacheControl(name, fallback)
+	}
+}
+
+// setStaticCacheControl applies the configured Cache-Control value for a
+// successfully served file.
+func setStaticCacheControl(w http.ResponseWriter, cacheControl func(string, bool) string, name string, fallback bool) {
+	if cacheControl == nil {
+		return
+	}
+	if value := cacheControl(name, fallback); value != "" {
+		w.Header().Set(httpx.HeaderCacheControl, value)
+	}
+}
+
+// hasPathPrefix reports whether p is prefix itself or is under prefix,
+// treating prefix as a path segment rather than a raw string prefix. A
+// trailing slash on prefix is ignored, so "/api/" matches "/api" and
+// "/api/notes" but not "/apix".
+func hasPathPrefix(p, prefix string) bool {
+	if prefix == "" {
+		return false
+	}
+	if prefix == "/" {
+		return true
+	}
+	prefix = strings.TrimSuffix(prefix, "/")
+	return p == prefix || strings.HasPrefix(p, prefix+"/")
+}
+
+func (r *defaultRouter) createStaticHandler(filesystem fs.FS, fallback bool, apiPrefixes []string, cacheControl func(string, bool) string) http.Handler {
 	logger := r.logger
 	fileServer := http.FileServer(http.FS(filesystem))
 	etags := newStaticETagCache()
@@ -813,38 +938,38 @@ func (r *defaultRouter) createStaticHandler(filesystem fs.FS, fallback bool, api
 
 		cleanPath := path.Clean(req.URL.Path)
 
-		// Skip API routes - return 404
+		// Serve existing files first, including files under an apiPrefix. A
+		// prefix only suppresses the index.html fallback for missing paths, so
+		// "/assets/" can 404 missing assets while still serving real ones.
+		// Close immediately after stat - we only need to verify existence.
+		name := strings.TrimPrefix(cleanPath, "/")
+		if stat, ok := statStaticFile(filesystem, name); ok {
+			// http.FileServer redirects direct index.html requests to "./".
+			if !isIndexHTMLPath(name) {
+				if tag := etags.get(filesystem, name, stat); tag != "" {
+					w.Header().Set(httpx.HeaderETag, tag)
+				}
+				setStaticCacheControl(w, cacheControl, name, false)
+			}
+			fileServer.ServeHTTP(w, req)
+			return
+		}
+
+		// Missing paths under an API or asset prefix return 404 instead of
+		// falling back to the SPA shell.
 		for _, prefix := range apiPrefixes {
-			if strings.HasPrefix(cleanPath, prefix) {
+			if hasPathPrefix(cleanPath, prefix) {
 				notFoundHandler.ServeHTTP(w, req)
 				return
 			}
 		}
 
-		// Check if file exists and is not a directory
-		// Close immediately after stat - we only need to verify existence
-		name := strings.TrimPrefix(cleanPath, "/")
-		if file, err := filesystem.Open(name); err == nil {
-			stat, statErr := file.Stat()
-			_ = file.Close() // Close immediately - http.FileServer will open it again
-			if statErr == nil && !stat.IsDir() {
-				if tag := etags.get(filesystem, name, stat); tag != "" {
+		if fallback {
+			if info, ok := statStaticFile(filesystem, "index.html"); ok {
+				if tag := etags.get(filesystem, "index.html", info); tag != "" {
 					w.Header().Set(httpx.HeaderETag, tag)
 				}
-				fileServer.ServeHTTP(w, req)
-				return
-			}
-		}
-
-		if fallback {
-			if file, err := filesystem.Open("index.html"); err == nil {
-				info, statErr := file.Stat()
-				_ = file.Close()
-				if statErr == nil && !info.IsDir() {
-					if tag := etags.get(filesystem, "index.html", info); tag != "" {
-						w.Header().Set(httpx.HeaderETag, tag)
-					}
-				}
+				setStaticCacheControl(w, cacheControl, "index.html", true)
 			}
 
 			// Serve the SPA entry point. Restore the path so the server-level
@@ -898,17 +1023,19 @@ func (r *defaultRouter) SetLogger(logger log.Logger) {
 // This configuration controls various aspects of router behavior
 // including middleware settings and error response handling.
 func (r *defaultRouter) Config() Config {
-	return r.config
+	return r.config.get()
 }
 
 // SetConfig updates the router's configuration. This affects how
 // the router handles various behaviors including middleware settings
-// and error response processing.
+// and error response processing. Groups share the parent's configuration,
+// so the change applies to routes registered in either scope. It is safe
+// to call while the router is serving requests.
 //
 // Note: Changing the configuration affects both regular routes
 // and 404/405 error responses.
 func (r *defaultRouter) SetConfig(cfg Config) {
-	r.config = cfg
+	r.config.set(cfg)
 }
 
 // wrap applies middleware to a handler function.
@@ -1004,10 +1131,11 @@ func (r *defaultRouter) trackRoute(method, pattern string, chain []MiddlewareFun
 // shouldLogRequest returns true if request logging should be enabled.
 // It checks both the RequestLogger.Enabled setting and DisableDefaultMiddlewares.
 func (r *defaultRouter) shouldLogRequest() bool {
-	if r.config.DisableDefaultMiddlewares {
+	cfg := r.config.get()
+	if cfg.DisableDefaultMiddlewares {
 		return false
 	}
-	return r.config.RequestLogger.Enabled == nil || *r.config.RequestLogger.Enabled
+	return cfg.RequestLogger.Enabled == nil || *cfg.RequestLogger.Enabled
 }
 
 // catchAllHandler returns a handler that processes unmatched requests.

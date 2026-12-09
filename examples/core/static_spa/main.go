@@ -19,11 +19,14 @@ func main() {
 		return zh.R.JSON(w, 200, zh.M{"status": "healthy"})
 	}))
 
-	// Static handler - serves files from embedded dist folder
-	app.Static(spaFiles, "dist", true)
+	// Static handler - serves files from embedded dist folder.
+	// Existing files under /assets/ are served. Missing paths under /api/ or
+	// /assets/ return 404 instead of falling back to index.html, so unknown
+	// API routes and missing assets are not masked.
+	app.Static(spaFiles, "dist", true, "/api/", "/assets/")
 
-	// Or for development with custom API prefix:
-	// app.StaticDir("./dist", "/api/v1/", true)
+	// Or for development with a custom API prefix:
+	// app.StaticDir("./dist", true, "/api/v1/")
 
 	log.Fatal(app.Start())
 }

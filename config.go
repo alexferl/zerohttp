@@ -147,6 +147,15 @@ type Config struct {
 	// SecurityHeaders holds the configuration for the security headers middleware.
 	SecurityHeaders securityheaders.Config
 
+	// StaticCacheControl configures the Cache-Control header for files served
+	// by Files, FilesDir, Static, and StaticDir. name is the file path relative
+	// to the served directory; fallback reports whether index.html is being
+	// served as the SPA fallback. For a directory index, name is the resolved
+	// index path (for example "docs/index.html"). Return "" to leave the header
+	// unset. The function is only called for successful responses.
+	// Default: nil (no Cache-Control header)
+	StaticCacheControl func(name string, fallback bool) string
+
 	// Metrics holds the configuration for the metrics middleware.
 	Metrics metrics.Config
 

@@ -17,9 +17,25 @@
 //	    HMACKey:    []byte("your-secret-32-byte-key-here!!"),
 //	}))
 //
+// # Single-Page Apps
+//
+// The CSRF cookie is HttpOnly, so JavaScript cannot read it. Set
+// TokenResponseHeader to mirror the current token (including the rotated
+// token on validated mutations and a usable token on rejected mutations) into
+// a response header:
+//
+//	app.Use(csrf.New(csrf.Config{
+//	    HMACKey:             key,
+//	    TokenResponseHeader: "X-CSRF-Token",
+//	}))
+//
+// On safe requests the middleware reuses the cookie only when its signature
+// matches HMACKey. After a key rotation the stale cookie is replaced instead of
+// being mirrored until it expires.
+//
 // # Token Lookup
 //
-// Tokens are extracted via TokenLookup (default: "header:X-Csrf-Token"):
+// Tokens are extracted via TokenLookup (default: "header:X-CSRF-Token"):
 //
 //	// Extract from header
 //	app.Use(csrf.New(csrf.Config{

@@ -2,8 +2,11 @@ package jwtauth
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -72,6 +75,16 @@ var (
 		Title:  "Token Store Not Configured",
 		Status: http.StatusUnauthorized,
 		Detail: "JWT authentication is not properly configured",
+	}
+	errTokenGenerationFailed = &AuthError{
+		Title:  "Token Generation Failed",
+		Status: http.StatusInternalServerError,
+		Detail: "failed to generate token",
+	}
+	errRevocationCheckFailed = &AuthError{
+		Title:  "Token Revocation Check Failed",
+		Status: http.StatusInternalServerError,
+		Detail: "token revocation check failed",
 	}
 )
 
@@ -356,7 +369,10 @@ func (j Claims) Raw() JWTClaims {
 }
 
 // GenerateAccessToken generates a new access token for the given claims.
-// Automatically sets 'exp' claim based on AccessTokenTTL.
+// Automatically sets 'exp' claim based on AccessTokenTTL. If the claims do not
+// already contain a 'jti', a new one is added so the token can be revoked.
+// Claims may be map[string]any, HS256Claims, or another string-keyed map whose
+// values can hold any (for example jwt.MapClaims).
 // Requires Store to be configured.
 func GenerateAccessToken(r *http.Request, claims JWTClaims, cfg Config) (string, error) {
 	if cfg.Store == nil {
@@ -368,6 +384,10 @@ func GenerateAccessToken(r *http.Request, claims JWTClaims, cfg Config) (string,
 		ttl = DefaultConfig.AccessTokenTTL
 	}
 
+	claims, err := addJTI(claims)
+	if err != nil {
+		return "", err
+	}
 	claims = addExpirationToClaims(claims, ttl)
 
 	return cfg.Store.Generate(r.Context(), claims, AccessToken, ttl)
@@ -375,6 +395,9 @@ func GenerateAccessToken(r *http.Request, claims JWTClaims, cfg Config) (string,
 
 // GenerateRefreshToken generates a new refresh token for the given claims.
 // Automatically sets 'exp' claim based on RefreshTokenTTL and 'type': 'refresh'.
+// If the claims do not already contain a 'jti', a new one is added so the token
+// can be revoked. Claims may be map[string]any, HS256Claims, or another
+// string-keyed map whose values can hold any (for example jwt.MapClaims).
 // Requires Store to be configured.
 func GenerateRefreshToken(r *http.Request, claims JWTClaims, cfg Config) (string, error) {
 	if cfg.Store == nil {
@@ -386,7 +409,10 @@ func GenerateRefreshToken(r *http.Request, claims JWTClaims, cfg Config) (string
 		ttl = DefaultConfig.RefreshTokenTTL
 	}
 
-	// Add expiration and type if claims is a map
+	claims, err := addJTI(claims)
+	if err != nil {
+		return "", err
+	}
 	claims = addExpirationToClaims(claims, ttl)
 	claims = addTypeToClaims(claims, TokenTypeRefresh)
 
@@ -446,6 +472,35 @@ func DeleteCookie(w http.ResponseWriter, cfg Config) {
 		HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
 		SameSite: cookieCfg.SameSite,
 	}
+	http.SetCookie(w, cookie)
+}
+
+// DeleteRefreshCookie deletes the refresh token cookie by setting MaxAge to -1.
+// Uses Config.Cookie.RefreshName and Config.Cookie.RefreshPath.
+func DeleteRefreshCookie(w http.ResponseWriter, cfg Config) {
+	cookieCfg := cfg.Cookie
+	name := cookieCfg.RefreshName
+	if name == "" {
+		name = DefaultCookieConfig.RefreshName
+	}
+	path := cookieCfg.RefreshPath
+	if path == "" {
+		path = DefaultCookieConfig.RefreshPath
+	}
+
+	cookie := &http.Cookie{
+		Name:     name,
+		Value:    "",
+		Path:     path,
+		Domain:   cookieCfg.Domain,
+		MaxAge:   -1,
+		Secure:   zconfig.OrDefault(cookieCfg.Secure, true),
+		HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
+		SameSite: cookieCfg.SameSite,
+	}
+	// Secure defaults to true; it can be disabled explicitly for local HTTP
+	// development, so the unconditional check reports a false positive here.
+	// codeql[go/cookie-secure-not-set]
 	http.SetCookie(w, cookie)
 }
 
@@ -524,6 +579,31 @@ func writeJWTError(w http.ResponseWriter, r *http.Request, jwtErr *AuthError) {
 	_ = detail.RenderAuto(w, r)
 }
 
+// refreshTokenFromRequest reads the refresh token from the request body, or
+// from the refresh cookie when cookies are enabled.
+func refreshTokenFromRequest(r *http.Request, cfg Config) string {
+	if r.Body != nil {
+		var req struct {
+			RefreshToken string `json:"refresh_token"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err == nil && req.RefreshToken != "" {
+			return req.RefreshToken
+		}
+	}
+
+	if cfg.Cookie.Enabled {
+		name := cfg.Cookie.RefreshName
+		if name == "" {
+			name = DefaultCookieConfig.RefreshName
+		}
+		if cookie, err := r.Cookie(name); err == nil && cookie.Value != "" {
+			return cookie.Value
+		}
+	}
+
+	return ""
+}
+
 // tokenHandlerRequest parses and validates the refresh token from the request body.
 // Returns the claims if validation succeeds, or an error response if it fails.
 func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (JWTClaims, bool) {
@@ -538,27 +618,7 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (JW
 		return nil, false
 	}
 
-	refreshToken := ""
-
-	// First try to read from request body
-	var req struct {
-		RefreshToken string `json:"refresh_token"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err == nil {
-		refreshToken = req.RefreshToken
-	}
-
-	// Fall back to refresh token cookie if body didn't have it and cookies are enabled
-	if refreshToken == "" && cfg.Cookie.Enabled {
-		cookieName := cfg.Cookie.RefreshName
-		if cookieName == "" {
-			cookieName = DefaultCookieConfig.RefreshName
-		}
-		if cookie, err := r.Cookie(cookieName); err == nil {
-			refreshToken = cookie.Value
-		}
-	}
-
+	refreshToken := refreshTokenFromRequest(r, cfg)
 	if refreshToken == "" {
 		writeJWTError(w, r, &AuthError{
 			Title:  "Missing Refresh Token",
@@ -589,11 +649,7 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (JW
 	revoked, err := cfg.Store.IsRevoked(r.Context(), normalizedClaims)
 	if err != nil {
 		log.GetGlobalLogger().Error("JWT revocation check failed", log.E(err))
-		writeJWTError(w, r, &AuthError{
-			Title:  "Token Revocation Check Failed",
-			Status: http.StatusInternalServerError,
-			Detail: "token revocation check failed",
-		})
+		writeJWTError(w, r, errRevocationCheckFailed)
 		return nil, false
 	}
 	if revoked {
@@ -619,9 +675,10 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (JW
 }
 
 // RefreshTokenHandler returns an http.HandlerFunc that handles token refresh.
-// Accepts: { "refresh_token": "..." } or reads from cookie if Cookie.Enabled is true
-// Returns: { "access_token": "...", "refresh_token": "...", "token_type": httpx.AuthSchemeBearer, "expires_in": 900 }
-// Also sets the new refresh token as a cookie when Cookie.Enabled is true.
+// Accepts: { "refresh_token": "..." } or reads from cookie if Cookie.Enabled is true.
+// When Cookie.Enabled is true, the new pair is set as cookies. With CookieOnly
+// enabled it responds with 204 No Content and no body; otherwise it returns
+// { "access_token": "...", "refresh_token": "...", "token_type": "Bearer", "expires_in": 900 }.
 // Users mount this at their chosen path: app.POST("/auth/refresh", jwtauth.RefreshTokenHandler(cfg))
 func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -630,9 +687,15 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 			return
 		}
 
-		// Extract subject to identify user - in production, fetch fresh claims from database here
+		// Extract subject to identify user - in production, fetch fresh claims from database here.
+		// The access and refresh tokens share the new jti, so revoking one revokes the pair.
 		subject := extractSubject(claims)
-		accessClaims := map[string]any{"sub": subject}
+		jti, err := generateJTI()
+		if err != nil {
+			writeJWTError(w, r, errTokenGenerationFailed)
+			return
+		}
+		accessClaims := map[string]any{"sub": subject, JWTClaimJWTID: jti}
 
 		accessToken, err := GenerateAccessToken(r, accessClaims, cfg)
 		if err != nil {
@@ -640,7 +703,8 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 			return
 		}
 
-		// Use same user claims but GenerateRefreshToken will add new jti and type
+		// Reuse the pair's claims; GenerateRefreshToken adds exp and type, and
+		// preserves the fresh jti set above.
 		refreshToken, err := GenerateRefreshToken(r, accessClaims, cfg)
 		if err != nil {
 			writeJWTError(w, r, errTokenGeneratorNotConfigured)
@@ -706,6 +770,13 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 			http.SetCookie(w, refreshCookie)
 		}
 
+		// Cookie-only mode keeps the tokens out of the response body, where
+		// JavaScript could read them. It is only meaningful with cookies on.
+		if cfg.Cookie.Enabled && cfg.CookieOnly {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -718,67 +789,85 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 }
 
 // LogoutTokenHandler returns an http.HandlerFunc that handles token revocation (logout).
-// Accepts: { "refresh_token": "..." } or reads from cookie if Cookie.Enabled is true
-// Returns: { "message": "logged out successfully" }
-// Also deletes the cookie when Cookie.Enabled is true.
+// Accepts: { "refresh_token": "..." } or reads from cookie if Cookie.Enabled is true.
+// Logout is idempotent for a presented token: an invalid, expired, or already
+// revoked refresh token still clears both auth cookies and returns 204.
+// A request with no refresh token returns 204 without modifying cookies, so an
+// unauthenticated cross-site request cannot force a logout. Mount the handler
+// behind CSRF protection when cookies are enabled.
 // Users mount this at their chosen path: app.POST("/auth/logout", jwtauth.LogoutTokenHandler(cfg))
 // Requires Store to be configured in Config.
 func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		_, ok := tokenHandlerRequest(w, r, cfg)
-		if !ok {
+		if r.Method != http.MethodPost {
+			detail := problem.NewDetail(http.StatusMethodNotAllowed, "Method not allowed")
+			_ = detail.RenderAuto(w, r)
 			return
 		}
 
-		// Delete both cookies if enabled (access token with Path: /, refresh token with RefreshPath)
-		if cfg.Cookie.Enabled {
-			cookieCfg := cfg.Cookie
-			if cookieCfg.Name == "" {
-				cookieCfg.Name = DefaultCookieConfig.Name
-			}
-
-			// Delete access token cookie with Path: /
-			accessPath := cookieCfg.Path
-			if accessPath == "" {
-				accessPath = DefaultCookieConfig.Path
-			}
-			accessCookie := &http.Cookie{
-				Name:     cookieCfg.Name,
-				Value:    "",
-				Path:     accessPath,
-				Domain:   cookieCfg.Domain,
-				MaxAge:   -1,
-				Secure:   zconfig.OrDefault(cookieCfg.Secure, true),
-				HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
-				SameSite: cookieCfg.SameSite,
-			}
-			http.SetCookie(w, accessCookie)
-
-			// Delete refresh token cookie with RefreshPath
-			refreshPath := cookieCfg.RefreshPath
-			if refreshPath == "" {
-				refreshPath = DefaultCookieConfig.RefreshPath
-			}
-			refreshName := cookieCfg.RefreshName
-			if refreshName == "" {
-				refreshName = DefaultCookieConfig.RefreshName
-			}
-			refreshCookie := &http.Cookie{
-				Name:     refreshName,
-				Value:    "",
-				Path:     refreshPath,
-				Domain:   cookieCfg.Domain,
-				MaxAge:   -1,
-				Secure:   zconfig.OrDefault(cookieCfg.Secure, true),
-				HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
-				SameSite: cookieCfg.SameSite,
-			}
-			http.SetCookie(w, refreshCookie)
+		if cfg.Store == nil {
+			writeJWTError(w, r, errTokenStoreNotConfigured)
+			return
 		}
 
-		w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+		token := refreshTokenFromRequest(r, cfg)
+		if token == "" {
+			// Do not clear cookies here: without a token this may be a
+			// cross-site request. A real client with stale cookies presents
+			// the refresh token below.
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		claims, err := cfg.Store.Validate(r.Context(), token)
+		if err != nil {
+			clearAuthCookies(w, cfg)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		normalizedClaims := normalizeClaims(claims)
+		if getStringClaim(normalizedClaims, JWTClaimType) != TokenTypeRefresh {
+			clearAuthCookies(w, cfg)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		revoked, err := cfg.Store.IsRevoked(r.Context(), normalizedClaims)
+		if err != nil {
+			log.GetGlobalLogger().Error("JWT revocation check failed", log.E(err))
+			writeJWTError(w, r, errRevocationCheckFailed)
+			return
+		}
+		if revoked {
+			clearAuthCookies(w, cfg)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		if err := cfg.Store.Revoke(r.Context(), normalizedClaims); err != nil {
+			// Leave cookies in place so the client can retry logout.
+			log.GetGlobalLogger().Error("JWT token revocation failed", log.E(err))
+			writeJWTError(w, r, &AuthError{
+				Title:  "Token Revocation Failed",
+				Status: http.StatusInternalServerError,
+				Detail: "token revocation failed",
+			})
+			return
+		}
+
+		clearAuthCookies(w, cfg)
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// clearAuthCookies deletes both auth cookies when cookie authentication is
+// enabled. It is a no-op otherwise.
+func clearAuthCookies(w http.ResponseWriter, cfg Config) {
+	if !cfg.Cookie.Enabled {
+		return
+	}
+	DeleteCookie(w, cfg)
+	DeleteRefreshCookie(w, cfg)
 }
 
 // extractBearerToken extracts the JWT token from the Authorization header
@@ -867,29 +956,24 @@ func normalizeClaims(claims JWTClaims) map[string]any {
 // getStringClaim extracts a string claim from claims
 func getStringClaim(claims JWTClaims, key string) string {
 	m := normalizeClaims(claims)
-	if m != nil {
-		if v, ok := m[key]; ok {
-			switch s := v.(type) {
-			case string:
-				return s
-			case []string:
-				if len(s) > 0 {
-					return s[0]
-				}
-			case []any:
-				if len(s) > 0 {
-					if str, ok := s[0].(string); ok {
-						return str
-					}
+	if m == nil {
+		return ""
+	}
+	if v, ok := m[key]; ok {
+		switch s := v.(type) {
+		case string:
+			return s
+		case []string:
+			if len(s) > 0 {
+				return s[0]
+			}
+		case []any:
+			if len(s) > 0 {
+				if str, ok := s[0].(string); ok {
+					return str
 				}
 			}
 		}
-		return ""
-	}
-
-	// Handle other map types (e.g., jwt.MapClaims from golang-jwt) via reflection
-	if v := getMapClaim(claims, key); v != nil {
-		return extractStringValue(v)
 	}
 	return ""
 }
@@ -905,7 +989,8 @@ func getMapClaim(claims JWTClaims, key string) any {
 	default:
 		v := reflect.ValueOf(claims)
 		if v.Kind() == reflect.Map && v.Type().Key().Kind() == reflect.String {
-			val := v.MapIndex(reflect.ValueOf(key))
+			mapKey := reflect.ValueOf(key).Convert(v.Type().Key())
+			val := v.MapIndex(mapKey)
 			if val.IsValid() {
 				return val.Interface()
 			}
@@ -974,36 +1059,87 @@ func deepCopySlice(s []any) []any {
 	return newSlice
 }
 
-// addExpirationToClaims adds exp claim to map claims
-func addExpirationToClaims(claims JWTClaims, ttl time.Duration) JWTClaims {
+// addClaim returns a copy of claims with key set to value, preserving the
+// claims' map type. It supports map[string]any, HS256Claims, and other
+// string-keyed map types such as jwt.MapClaims. Claims that are not
+// string-keyed maps, or whose values cannot hold value, are returned
+// unchanged.
+func addClaim(claims JWTClaims, key string, value any) JWTClaims {
 	switch c := claims.(type) {
 	case map[string]any:
 		newClaims := deepCopyMap(c)
-		newClaims[JWTClaimExpiration] = time.Now().Add(ttl).Unix()
+		if newClaims == nil {
+			newClaims = make(map[string]any)
+		}
+		newClaims[key] = value
 		return newClaims
 	case HS256Claims:
 		newClaims := deepCopyMap(c)
-		newClaims[JWTClaimExpiration] = time.Now().Add(ttl).Unix()
+		if newClaims == nil {
+			newClaims = make(map[string]any)
+		}
+		newClaims[key] = value
 		return HS256Claims(newClaims)
 	default:
-		return claims
+		v := reflect.ValueOf(claims)
+		if !v.IsValid() || v.Kind() != reflect.Map || v.Type().Key().Kind() != reflect.String {
+			return claims
+		}
+
+		// The map key kind is string, so converting the string key to a named
+		// string type is always valid.
+		keyValue := reflect.ValueOf(key).Convert(v.Type().Key())
+
+		valueValue := reflect.ValueOf(value)
+		if !valueValue.IsValid() || !valueValue.Type().AssignableTo(v.Type().Elem()) {
+			return claims
+		}
+
+		// Copy the map so callers' claims are not modified.
+		copied := reflect.MakeMapWithSize(v.Type(), v.Len()+1)
+		iter := v.MapRange()
+		for iter.Next() {
+			copied.SetMapIndex(iter.Key(), iter.Value())
+		}
+		copied.SetMapIndex(keyValue, valueValue)
+		return copied.Interface()
 	}
+}
+
+// addExpirationToClaims adds exp claim to map claims
+func addExpirationToClaims(claims JWTClaims, ttl time.Duration) JWTClaims {
+	return addClaim(claims, JWTClaimExpiration, time.Now().Add(ttl).Unix())
 }
 
 // addTypeToClaims adds type claim to map claims
 func addTypeToClaims(claims JWTClaims, tokenType string) JWTClaims {
-	switch c := claims.(type) {
-	case map[string]any:
-		newClaims := deepCopyMap(c)
-		newClaims[JWTClaimType] = tokenType
-		return newClaims
-	case HS256Claims:
-		newClaims := deepCopyMap(c)
-		newClaims[JWTClaimType] = tokenType
-		return HS256Claims(newClaims)
-	default:
-		return claims
+	return addClaim(claims, JWTClaimType, tokenType)
+}
+
+// randRead is a test seam for simulating entropy failures.
+var randRead = rand.Read
+
+// generateJTI returns a new random token identifier.
+func generateJTI() (string, error) {
+	var b [16]byte
+	if _, err := randRead(b[:]); err != nil {
+		return "", fmt.Errorf("generate jti: %w", err)
 	}
+	return base64.RawURLEncoding.EncodeToString(b[:]), nil
+}
+
+// addJTI adds a random jti claim if the claims don't already have one.
+// Any string-keyed map with values that can hold a string is supported,
+// including named types such as jwt.MapClaims.
+func addJTI(claims JWTClaims) (JWTClaims, error) {
+	if getStringClaim(claims, JWTClaimJWTID) != "" {
+		return claims, nil
+	}
+	jti, err := generateJTI()
+	if err != nil {
+		return nil, err
+	}
+	return addClaim(claims, JWTClaimJWTID, jti), nil
 }
 
 // extractSubject extracts the subject (sub) claim from claims

@@ -279,7 +279,7 @@ func (ti *typeInfo) collectFieldsRecursive(path fieldPath, tagName string, allow
 		return result, nil
 	}
 
-	// Skip pointer-to-struct fields (except file fields) — they are not bindable
+	// Skip pointer-to-struct fields (except file fields); they are not bindable
 	// primitives and pointer embeds are not expanded (Kind() == Ptr bypassed isEmbedded check).
 	if !isFileField && fieldType.Kind() == reflect.Pointer &&
 		fieldType.Elem().Kind() == reflect.Struct {

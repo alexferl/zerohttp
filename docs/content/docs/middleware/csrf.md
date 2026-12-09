@@ -33,6 +33,29 @@ Read the current token in a handler or template with `csrf.Get(r)`:
 token := csrf.Get(r)
 ```
 
+## Single-page apps
+
+The CSRF cookie is `HttpOnly`, so JavaScript cannot read it. Set
+`TokenResponseHeader` to mirror the token into a response header the SPA can
+read. The middleware rotates the token on validated mutating requests and
+writes the new value to the same header:
+
+```go
+app.Use(csrf.New(csrf.Config{
+    HMACKey:             key,
+    TokenResponseHeader: "X-CSRF-Token",
+}))
+```
+
+The first safe request (for example `GET /api/csrf`) issues a token, and each
+processed response carries the current one. That includes rejected mutating
+requests, so an SPA whose token was rotated in another tab can resynchronize
+from the 403 response and retry.
+
+On safe requests the middleware reuses a cookie only when its signature matches
+`HMACKey`. After a key rotation the stale cookie is replaced instead of being
+mirrored until it expires.
+
 ## Token lookup
 
 Change where the token is read from:
@@ -61,6 +84,7 @@ csrf.New(csrf.Config{
 | `IncludedPaths` | none | If set, only these paths are validated |
 | `ErrorHandler` | 403 plain text | Custom failure handler |
 | `TokenGenerator` | crypto/rand | Custom token generator |
+| `TokenResponseHeader` | none | Response header that mirrors the current token (useful for SPAs) |
 
 `ExcludedPaths` and `IncludedPaths` accept exact paths, prefixes ending in `/`,
 and wildcards ending in `*`. Setting both panics.

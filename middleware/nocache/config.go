@@ -34,10 +34,25 @@ type Config struct {
 	// ETagHeaders are headers to delete.
 	// Default: ETag-related headers
 	ETagHeaders []string
+
+	// ExcludedPaths contains paths that skip no-cache handling.
+	// Supports exact matches, prefixes (ending with /), and wildcards (ending with *).
+	// Cannot be used with IncludedPaths - setting both will panic.
+	// Default: []
+	ExcludedPaths []string
+
+	// IncludedPaths contains paths where no-cache handling is explicitly applied.
+	// If set, only matching paths are processed.
+	// Supports exact matches, prefixes (ending with /), and wildcards (ending with *).
+	// Cannot be used with ExcludedPaths - setting both will panic.
+	// Default: []
+	IncludedPaths []string
 }
 
 // DefaultConfig contains the default values for no-cache configuration.
 var DefaultConfig = Config{
-	Headers:     DefaultHeaders,
-	ETagHeaders: DefaultETagHeaders,
+	Headers:       DefaultHeaders,
+	ETagHeaders:   DefaultETagHeaders,
+	ExcludedPaths: []string{},
+	IncludedPaths: []string{},
 }
