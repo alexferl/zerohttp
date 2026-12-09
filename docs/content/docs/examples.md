@@ -26,9 +26,9 @@ go run ./examples/core/binding
 
 ## Example applications
 
-- [`zerohttp-example-shop`](https://github.com/alexferl/zerohttp-example-shop):
-  a complete service with MongoDB, Redis, JWT authentication, rate limiting,
-  and observability.
+- [`zerohttp-example-fullstack`](https://github.com/alexferl/zerohttp-example-fullstack):
+  a full-stack starter with a Solid SPA embedded in the Go binary, cookie JWT
+  sessions with CSRF, MongoDB and Redis support, and observability.
 - [`zerohttp-example-gateway`](https://github.com/alexferl/zerohttp-example-gateway):
   an API gateway with routing, authentication, weighted traffic, resilience,
   and tracing.
