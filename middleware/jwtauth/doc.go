@@ -22,14 +22,12 @@
 //
 // # Token Revocation
 //
-// For token revocation (logout/refresh), implement Revoke and IsRevoked on your Store,
-// or use the StorageAdapter with a shared storage backend:
+// For token revocation (logout/refresh), implement Revoke and IsRevoked on
+// your Store. Use NewStorageAdapter to back them with a storage.Storage:
 //
 //	// Share storage between idempotency, cache, and jwtauth
 //	redisStorage := storage.NewRedisStorage(redisClient, storage.RedisStorageConfig{})
 //	revocationStore := jwtauth.NewStorageAdapter(redisStorage)
-//
-//	// Use with your custom Store
 //	myStore := &myStoreImpl{RevocationStore: revocationStore}
 //
 // GenerateAccessToken and GenerateRefreshToken add a random jti when the
@@ -41,6 +39,23 @@
 // expired, or already revoked token still clears both cookies and returns 204.
 // A request without a token returns 204 without changing cookies; mount the
 // handler behind CSRF protection when cookies are enabled.
+//
+// Stores that can check and revoke atomically should also implement
+// ConsumingStore. RefreshTokenHandler then uses Consume for single-use rotation
+// instead of the racy IsRevoked/Revoke fallback. HS256Store does this in
+// memory; use a shared store for multiple instances. To combine a
+// validation/generation Store with a storage.Locker backend:
+//
+//	revocations, err := jwtauth.NewConsumingStorageAdapter(redisStorage)
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
+//	store := jwtauth.NewConsumingStoreAdapter(validationStore, revocations)
+//
+// RefreshTokenHandler and LogoutTokenHandler require RefreshTokenTTL to be at
+// least AccessTokenTTL. Tokens without exp cannot be consumed and return
+// ErrTokenNotConsumable. Wrappers around a ConsumingStore must forward Consume
+// explicitly; embedding Store hides it and selects the fallback.
 //
 // # Accessing Claims
 //

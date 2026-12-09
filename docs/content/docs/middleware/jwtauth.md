@@ -45,6 +45,30 @@ with a new shared `jti`, and sets both cookies when `Cookie.Enabled` is true.
 With `CookieOnly: true` it responds `204 No Content` and omits the tokens from
 the body. Protect the route with CSRF middleware like any other POST.
 
+A `Store` that implements `ConsumingStore` gets atomic refresh-token
+consumption. `Consume` must check and revoke in one operation and return true
+only for the caller that performed the revocation, for example with Redis
+`SET NX`. `HS256Store` implements this in memory; use a shared store for
+multiple instances. Stores without `Consume` fall back to `IsRevoked` plus
+`Revoke`, which is not safe under concurrent refreshes.
+
+`StorageAdapter` provides `Revoke` and `IsRevoked`. To combine a
+validation/generation `Store` with a `storage.Locker` backend:
+
+```go
+revocations, err := jwtauth.NewConsumingStorageAdapter(redisStorage)
+if err != nil {
+    log.Fatal(err)
+}
+store := jwtauth.NewConsumingStoreAdapter(validationStore, revocations)
+```
+
+`RefreshTokenHandler` and `LogoutTokenHandler` require `RefreshTokenTTL` to be
+at least `AccessTokenTTL` and panic otherwise. Wrappers around a
+`ConsumingStore` must forward `Consume` explicitly; embedding `Store` hides it
+and selects the fallback. Tokens without `exp` cannot be consumed and return
+`422`.
+
 `LogoutTokenHandler` is idempotent for a presented token: an invalid, expired,
 or already revoked refresh token still deletes both cookies and returns 204.
 A request with no refresh token returns 204 without changing cookies, so an

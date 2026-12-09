@@ -64,6 +64,22 @@ func (s *JWTTokenStore) IsRevoked(_ context.Context, claims map[string]any) (boo
 	return s.revoked[jti], nil
 }
 
+// Consume atomically checks and revokes a refresh token by its jti claim.
+func (s *JWTTokenStore) Consume(_ context.Context, claims map[string]any) (bool, error) {
+	jti := getJTI(claims)
+	if jti == "" {
+		return false, jwtauth.ErrTokenNotConsumable
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.revoked[jti] {
+		return false, nil
+	}
+	s.revoked[jti] = true
+	return true, nil
+}
+
 // Close releases resources associated with the store.
 // For JWTTokenStore, this is a no-op.
 func (s *JWTTokenStore) Close() error {
