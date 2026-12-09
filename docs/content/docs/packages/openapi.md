@@ -74,8 +74,8 @@ schemes can share one middleware; each becomes an alternative requirement.
 
 Inference matches middleware by constructor (its code pointer), not by
 instance. Distinct middleware values returned by the same constructor cannot be
-told apart. If you use them for different routes — for example separate admin
-and user `jwtauth.New` configurations — attach a path filter to each scheme, or
+told apart. If you use them for different routes (for example, separate admin
+and user `jwtauth.New` configurations), attach a path filter to each scheme, or
 set `Endpoint.Security` explicitly on those routes.
 
 If a middleware skips some routes, add a path filter so those operations are

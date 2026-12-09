@@ -20,8 +20,8 @@
 // # Single-Page Apps
 //
 // The CSRF cookie is HttpOnly, so JavaScript cannot read it. Set
-// TokenResponseHeader to mirror the current token — including the rotated
-// token on validated mutations and a usable token on rejected mutations — into
+// TokenResponseHeader to mirror the current token (including the rotated
+// token on validated mutations and a usable token on rejected mutations) into
 // a response header:
 //
 //	app.Use(csrf.New(csrf.Config{

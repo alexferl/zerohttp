@@ -41,9 +41,9 @@ which lets an access/refresh pair share one. Claims may be `map[string]any`,
 named types such as `jwt.MapClaims`.
 
 `RefreshTokenHandler` revokes the presented refresh token, mints a fresh pair
-with a new shared `jti`, and — with `Cookie.Enabled` — sets both cookies. With
-`CookieOnly: true` it responds `204 No Content` and omits the tokens from the
-body. Protect the route with CSRF middleware like any other POST.
+with a new shared `jti`, and sets both cookies when `Cookie.Enabled` is true.
+With `CookieOnly: true` it responds `204 No Content` and omits the tokens from
+the body. Protect the route with CSRF middleware like any other POST.
 
 `LogoutTokenHandler` is idempotent for a presented token: an invalid, expired,
 or already revoked refresh token still deletes both cookies and returns 204.
