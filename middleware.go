@@ -13,9 +13,14 @@ import (
 // The returned middlewares are applied in the following order:
 //   - RequestID: Assigns a unique request ID to each request
 //   - Recover: Recovers from panics and logs errors
-//   - RequestBodySize: Limits the maximum request body size
-//   - SecurityHeaders: Adds security-related HTTP headers
 //   - RequestLogger: Logs HTTP requests and responses
+//   - SecurityHeaders: Adds security-related HTTP headers
+//   - RequestBodySize: Limits the maximum request body size
+//
+// RequestLogger runs outside RequestBodySize because it only tees the request
+// body as the handler reads it. Placing the body limit inside body-capturing
+// middleware keeps http.MaxBytesReader authoritative: the handler reads through
+// it, so oversized bodies still fail with *http.MaxBytesError.
 func DefaultMiddlewares(cfg Config, logger log.Logger) []MiddlewareFunc {
 	// Sync RequestID header configuration with Recover config
 	recoverConfig := cfg.Recover
@@ -24,8 +29,8 @@ func DefaultMiddlewares(cfg Config, logger log.Logger) []MiddlewareFunc {
 	return []MiddlewareFunc{
 		requestid.New(cfg.RequestID),
 		recover.New(logger, recoverConfig),
-		requestbodysize.New(cfg.RequestBodySize),
-		securityheaders.New(cfg.SecurityHeaders),
 		requestlogger.New(logger, cfg.RequestLogger),
+		securityheaders.New(cfg.SecurityHeaders),
+		requestbodysize.New(cfg.RequestBodySize),
 	}
 }

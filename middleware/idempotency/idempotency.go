@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"math"
 	"math/rand"
@@ -68,22 +69,25 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
-			body, err := io.ReadAll(io.LimitReader(r.Body, c.MaxBodySize+1))
+			body, tooLarge, err := readRequestBody(r, c.MaxBodySize)
 			if err != nil {
+				if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+					detail := problem.NewDetail(http.StatusRequestEntityTooLarge, "Request body exceeds maximum allowed size")
+					_ = detail.RenderAuto(w, r)
+					return
+				}
 				log.GetGlobalLogger().Error("Failed to read request body for idempotency", log.E(err))
 				detail := problem.NewDetail(http.StatusInternalServerError, "Failed to read request body")
 				_ = detail.RenderAuto(w, r)
 				return
 			}
-			_ = r.Body.Close()
 
-			if int64(len(body)) > c.MaxBodySize {
-				r.Body = io.NopCloser(bytes.NewReader(body))
+			if tooLarge {
+				// The body exceeds the hash limit, so it is not cached. The
+				// full stream is restored for the handler; nothing was lost.
 				next.ServeHTTP(w, r)
 				return
 			}
-
-			r.Body = io.NopCloser(bytes.NewReader(body))
 
 			bodyHash := sha256.Sum256(body)
 			cacheKey := idempotencyKey + ":" + r.Method + ":" + r.URL.Path + ":" + hex.EncodeToString(bodyHash[:])
@@ -284,4 +288,44 @@ func addJitter(base time.Duration) time.Duration {
 	// Random value between 0.5 and 1.5 (represents +/- 50% jitter)
 	jitter := 0.5 + rand.Float64()
 	return time.Duration(float64(base) * jitter)
+}
+
+// prefixReadCloser exposes buffered bytes followed by the unread remainder of
+// the original body, and closes the original body once.
+type prefixReadCloser struct {
+	io.Reader
+	io.Closer
+}
+
+// readRequestBody buffers up to maxSize bytes of the request body so it can be
+// hashed. A body larger than maxSize is not truncated for the handler: the
+// buffered prefix and the unread remainder are restored as one stream.
+// Errors from the underlying reader, including *http.MaxBytesError from an
+// inner body-size limit, are returned unchanged.
+func readRequestBody(r *http.Request, maxSize int64) ([]byte, bool, error) {
+	if r.Body == nil {
+		r.Body = http.NoBody
+		return nil, false, nil
+	}
+	if r.Body == http.NoBody {
+		return nil, false, nil
+	}
+
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxSize+1))
+	if err != nil {
+		return body, false, err
+	}
+
+	if int64(len(body)) > maxSize {
+		r.Body = &prefixReadCloser{
+			Reader: io.MultiReader(bytes.NewReader(body), r.Body),
+			Closer: r.Body,
+		}
+		return body, true, nil
+	}
+
+	// The entire body was read, so reading from a buffer is equivalent for the
+	// handler and keeps the bytes available for it.
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	return body, false, nil
 }

@@ -55,6 +55,11 @@ Values of common sensitive fields (`password`, `token`, `secret`,
 `authorization`, and similar) are masked automatically. Add your own names with
 `SensitiveFields`.
 
+Request body logging tees the body as the handler reads it. It does not replace
+or truncate the stream, so body size limits still apply and the handler sees the
+same bytes and errors as without logging. Only the bytes the handler reads are
+logged.
+
 ## Configuration
 
 | Field | Default | Description |

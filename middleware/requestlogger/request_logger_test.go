@@ -79,6 +79,15 @@ func (h *statusTestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte("test response"))
 }
 
+// bodyReadingHandler consumes the request body before writing the status.
+// Request body logging only captures bytes the handler actually reads.
+func bodyReadingHandler(statusCode int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		w.WriteHeader(statusCode)
+	}
+}
+
 func TestRequestLogger_LogLevels(t *testing.T) {
 	logger := &requestLoggerMockLogger{}
 	middleware := New(logger)
@@ -301,7 +310,7 @@ func TestDefaultRequestLoggerConfig(t *testing.T) {
 func TestRequestLogger_RequestBodyLogging(t *testing.T) {
 	t.Run("enabled", func(t *testing.T) {
 		logger := &requestLoggerMockLogger{}
-		handler := &statusTestHandler{statusCode: http.StatusOK}
+		handler := bodyReadingHandler(http.StatusOK)
 		middleware := New(logger, Config{
 			Fields:         []LogField{FieldMethod, FieldRequestBody},
 			LogRequestBody: true,
@@ -420,7 +429,7 @@ func TestRequestLogger_ResponseBodyLogging(t *testing.T) {
 func TestRequestLogger_MaxBodySize(t *testing.T) {
 	t.Run("request body truncated", func(t *testing.T) {
 		logger := &requestLoggerMockLogger{}
-		handler := &statusTestHandler{statusCode: http.StatusOK}
+		handler := bodyReadingHandler(http.StatusOK)
 		middleware := New(logger, Config{
 			Fields:         []LogField{FieldRequestBody},
 			LogRequestBody: true,
@@ -483,7 +492,7 @@ func TestRequestLogger_MaxBodySize(t *testing.T) {
 func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 	t.Run("masks password field", func(t *testing.T) {
 		logger := &requestLoggerMockLogger{}
-		handler := &statusTestHandler{statusCode: http.StatusOK}
+		handler := bodyReadingHandler(http.StatusOK)
 		middleware := New(logger, Config{
 			Fields:         []LogField{FieldRequestBody},
 			LogRequestBody: true,
@@ -525,7 +534,7 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 
 	t.Run("custom sensitive fields", func(t *testing.T) {
 		logger := &requestLoggerMockLogger{}
-		handler := &statusTestHandler{statusCode: http.StatusOK}
+		handler := bodyReadingHandler(http.StatusOK)
 		middleware := New(logger, Config{
 			Fields:          []LogField{FieldRequestBody},
 			LogRequestBody:  true,
@@ -548,7 +557,7 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 
 	t.Run("nested object masking", func(t *testing.T) {
 		logger := &requestLoggerMockLogger{}
-		handler := &statusTestHandler{statusCode: http.StatusOK}
+		handler := bodyReadingHandler(http.StatusOK)
 		middleware := New(logger, Config{
 			Fields:         []LogField{FieldRequestBody},
 			LogRequestBody: true,
@@ -569,7 +578,7 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 
 	t.Run("array of objects masking", func(t *testing.T) {
 		logger := &requestLoggerMockLogger{}
-		handler := &statusTestHandler{statusCode: http.StatusOK}
+		handler := bodyReadingHandler(http.StatusOK)
 		middleware := New(logger, Config{
 			Fields:         []LogField{FieldRequestBody},
 			LogRequestBody: true,
@@ -592,7 +601,7 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 
 	t.Run("non-json body passthrough", func(t *testing.T) {
 		logger := &requestLoggerMockLogger{}
-		handler := &statusTestHandler{statusCode: http.StatusOK}
+		handler := bodyReadingHandler(http.StatusOK)
 		middleware := New(logger, Config{
 			Fields:         []LogField{FieldRequestBody},
 			LogRequestBody: true,
@@ -610,7 +619,7 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 
 	t.Run("empty sensitive fields list", func(t *testing.T) {
 		logger := &requestLoggerMockLogger{}
-		handler := &statusTestHandler{statusCode: http.StatusOK}
+		handler := bodyReadingHandler(http.StatusOK)
 		middleware := New(logger, Config{
 			Fields:          []LogField{FieldRequestBody},
 			LogRequestBody:  true,
@@ -645,23 +654,52 @@ func TestMaskObject_Nil(t *testing.T) {
 	zhtest.AssertNil(t, maskArray(nil, []string{"password"}))
 }
 
-func TestCaptureRequestBody_EdgeCases(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/", nil)
-	zhtest.AssertEqual(t, "", captureRequestBody(req, 10))
+func TestRequestBodyRecorder(t *testing.T) {
+	t.Run("nil and empty bodies", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		zhtest.AssertNil(t, newRequestBodyRecorder(req, 10))
 
-	req.Body = nil
-	zhtest.AssertEqual(t, "", captureRequestBody(req, 10))
+		req.Body = nil
+		zhtest.AssertNil(t, newRequestBodyRecorder(req, 10))
+	})
 
-	req = httptest.NewRequest(http.MethodPost, "/", strings.NewReader("hello"))
-	zhtest.AssertEqual(t, "", captureRequestBody(req, 0))
-	zhtest.AssertEqual(t, "hello", captureRequestBody(req, 10))
+	t.Run("non-positive max size disables capture", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("hello"))
+		zhtest.AssertNil(t, newRequestBodyRecorder(req, 0))
+	})
 
-	req = httptest.NewRequest(http.MethodPost, "/", strings.NewReader("hello world"))
-	zhtest.AssertEqual(t, "hello...", captureRequestBody(req, 5))
+	t.Run("captures body without changing handler input", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("hello"))
+		rec := newRequestBodyRecorder(req, 10)
+		zhtest.AssertNotNil(t, rec)
 
-	req = httptest.NewRequest(http.MethodPost, "/", nil)
-	req.Body = io.NopCloser(failingReader{})
-	zhtest.AssertEqual(t, "", captureRequestBody(req, 10))
+		body, err := io.ReadAll(req.Body)
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertEqual(t, "hello", string(body))
+		zhtest.AssertEqual(t, "hello", rec.bodyString())
+	})
+
+	t.Run("truncates only the captured copy", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("hello world"))
+		rec := newRequestBodyRecorder(req, 5)
+		zhtest.AssertNotNil(t, rec)
+
+		body, err := io.ReadAll(req.Body)
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertEqual(t, "hello world", string(body))
+		zhtest.AssertEqual(t, "hello...", rec.bodyString())
+	})
+
+	t.Run("read errors pass through", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.Body = io.NopCloser(failingReader{})
+		rec := newRequestBodyRecorder(req, 10)
+		zhtest.AssertNotNil(t, rec)
+
+		_, err := io.ReadAll(req.Body)
+		zhtest.AssertError(t, err)
+		zhtest.AssertEqual(t, "", rec.bodyString())
+	})
 }
 
 func TestBodyCapturingResponseWriter_Truncation(t *testing.T) {
@@ -732,6 +770,7 @@ func TestRequestLogger_IncludedPaths(t *testing.T) {
 	t.Run("body logging only for included paths", func(t *testing.T) {
 		logger := &requestLoggerMockLogger{}
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.ReadAll(r.Body)
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
 		})
 		middleware := New(logger, Config{
@@ -777,6 +816,7 @@ func TestRequestLogger_IncludedPaths(t *testing.T) {
 	t.Run("prefix matching for included paths", func(t *testing.T) {
 		logger := &requestLoggerMockLogger{}
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.ReadAll(r.Body)
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
 		})
 		middleware := New(logger, Config{
@@ -800,6 +840,7 @@ func TestRequestLogger_IncludedPaths(t *testing.T) {
 	t.Run("empty included paths allows all", func(t *testing.T) {
 		logger := &requestLoggerMockLogger{}
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.ReadAll(r.Body)
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
 		})
 		middleware := New(logger, Config{
