@@ -13,4 +13,10 @@
 //
 // Middlewares provide adapter types that wrap storage.Storage and handle
 // serialization of their specific Record types.
+//
+// Backends that support distributed locking also implement Locker. Locker is a
+// lease contract: Lock returns an opaque [LockToken], and Unlock releases the
+// lock only when given that token. Implementations should store the token with
+// the lock and release it with compare-and-delete, so an expired lease cannot
+// be released by its previous holder after another caller acquires it.
 package storage

@@ -138,7 +138,7 @@ func (a *StorageAdapter) Consume(ctx context.Context, jti string, ttl time.Durat
 	defer cancel()
 
 	lockKey := a.revokeKey(jti) + ":consume-lock"
-	acquired, err := locker.Lock(opCtx, lockKey, consumeLockTTL)
+	lockToken, acquired, err := locker.Lock(opCtx, lockKey, consumeLockTTL)
 	if err != nil {
 		return false, fmt.Errorf("lock token for consumption: %w", err)
 	}
@@ -148,7 +148,7 @@ func (a *StorageAdapter) Consume(ctx context.Context, jti string, ttl time.Durat
 	defer func() {
 		unlockCtx, unlockCancel := context.WithTimeout(context.WithoutCancel(ctx), consumeUnlockTimeout)
 		defer unlockCancel()
-		_ = locker.Unlock(unlockCtx, lockKey)
+		_ = locker.Unlock(unlockCtx, lockKey, lockToken)
 	}()
 
 	revoked, err := a.IsRevoked(opCtx, jti)

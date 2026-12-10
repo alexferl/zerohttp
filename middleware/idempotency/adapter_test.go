@@ -2,6 +2,8 @@ package idempotency
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,30 +45,66 @@ func (m *mockStorage) Close() error {
 	return nil
 }
 
-// mockLocker implements storage.Locker for testing
+// mockLease is a lock held by mockLocker.
+type mockLease struct {
+	token   storage.LockToken
+	expires time.Time
+}
+
+// mockLocker implements storage.Locker for testing. It stores a token per key
+// and releases a lock only when Unlock receives the matching token.
 type mockLocker struct {
-	locks map[string]bool
-	ttl   time.Duration
+	mu     sync.Mutex
+	locks  map[string]mockLease
+	ttl    time.Duration
+	nextID uint64
 }
 
 func newMockLocker() *mockLocker {
 	return &mockLocker{
-		locks: make(map[string]bool),
+		locks: make(map[string]mockLease),
 	}
 }
 
-func (m *mockLocker) Lock(ctx context.Context, key string, ttl time.Duration) (bool, error) {
-	if m.locks[key] {
-		return false, nil
+func (m *mockLocker) Lock(ctx context.Context, key string, ttl time.Duration) (storage.LockToken, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	now := time.Now()
+	if lease, ok := m.locks[key]; ok && lease.expires.After(now) {
+		return "", false, nil
 	}
-	m.locks[key] = true
+
+	m.nextID++
+	token := storage.LockToken(fmt.Sprintf("lease-%d", m.nextID))
+	m.locks[key] = mockLease{token: token, expires: now.Add(ttl)}
 	m.ttl = ttl
-	return true, nil
+	return token, true, nil
 }
 
-func (m *mockLocker) Unlock(ctx context.Context, key string) error {
+func (m *mockLocker) Unlock(ctx context.Context, key string, token storage.LockToken) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	lease, ok := m.locks[key]
+	if !ok || lease.token != token || !lease.expires.After(time.Now()) {
+		return storage.ErrLockNotHeld
+	}
 	delete(m.locks, key)
 	return nil
+}
+
+// expire moves an existing lease into the past so the next Lock can take over.
+func (m *mockLocker) expire(key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	lease, ok := m.locks[key]
+	if !ok {
+		return
+	}
+	lease.expires = time.Now().Add(-time.Second)
+	m.locks[key] = lease
 }
 
 // mockStorageWithLocker combines both interfaces
@@ -108,10 +146,15 @@ func TestNewStorageAdapter_WithLockTTL(t *testing.T) {
 
 	// Verify custom TTL is used by checking lock behavior
 	ctx := context.Background()
-	locked, err := adapter.Lock(ctx, "test-key")
+	token, locked, err := adapter.Lock(ctx, "test-key")
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, locked)
-	// TTL verification would require checking the mock
+	zhtest.AssertNotEqual(t, storage.LockToken(""), token)
+
+	s.mu.Lock()
+	ttl := s.ttl
+	s.mu.Unlock()
+	zhtest.AssertEqual(t, customTTL, ttl)
 }
 
 func TestNewStorageAdapter_PartialConfig(t *testing.T) {
@@ -240,15 +283,17 @@ func TestStorageAdapter_Lock(t *testing.T) {
 		s := newMockStorageWithLocker()
 		adapter, _ := NewStorageAdapter(s)
 
-		// First lock should succeed
-		got, err := adapter.Lock(ctx, "key")
+		// First lock should succeed and return a lease token
+		token, got, err := adapter.Lock(ctx, "key")
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertTrue(t, got)
+		zhtest.AssertNotEqual(t, storage.LockToken(""), token)
 
-		// Second lock should fail (already locked)
-		got, err = adapter.Lock(ctx, "key")
+		// Second lock should fail (already locked) and return no token
+		token, got, err = adapter.Lock(ctx, "key")
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertFalse(t, got)
+		zhtest.AssertEqual(t, storage.LockToken(""), token)
 	})
 }
 
@@ -260,17 +305,53 @@ func TestStorageAdapter_Unlock(t *testing.T) {
 		adapter, _ := NewStorageAdapter(s)
 
 		// Lock first
-		_, err := adapter.Lock(ctx, "key")
+		token, _, err := adapter.Lock(ctx, "key")
 		zhtest.AssertNoError(t, err)
 
-		// Unlock should succeed
-		err = adapter.Unlock(ctx, "key")
+		// Unlock should succeed with the matching token
+		err = adapter.Unlock(ctx, "key", token)
 		zhtest.AssertNoError(t, err)
 
 		// Should be able to lock again
-		got, _ := adapter.Lock(ctx, "key")
+		_, got, _ := adapter.Lock(ctx, "key")
 		zhtest.AssertTrue(t, got)
 	})
+}
+
+func TestStorageAdapter_ExpiredLeaseCannotBeReleasedByOldHolder(t *testing.T) {
+	ctx := context.Background()
+	s := newMockStorageWithLocker()
+	adapter, _ := NewStorageAdapter(s)
+
+	staleToken, acquired, err := adapter.Lock(ctx, "key")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, acquired)
+
+	// Simulate the lease TTL expiring while the original handler still runs.
+	s.expire("idemp:key")
+
+	// Another request takes over the expired lease.
+	freshToken, acquired, err := adapter.Lock(ctx, "key")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, acquired)
+	zhtest.AssertNotEqual(t, staleToken, freshToken)
+
+	// The old holder must not be able to release the new lease.
+	err = adapter.Unlock(ctx, "key", staleToken)
+	zhtest.AssertErrorIs(t, err, storage.ErrLockNotHeld)
+
+	// The new lease is still held.
+	_, acquired, err = adapter.Lock(ctx, "key")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertFalse(t, acquired)
+
+	// The current holder can release it.
+	err = adapter.Unlock(ctx, "key", freshToken)
+	zhtest.AssertNoError(t, err)
+
+	_, acquired, err = adapter.Lock(ctx, "key")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, acquired)
 }
 
 func TestStorageAdapter_Close(t *testing.T) {

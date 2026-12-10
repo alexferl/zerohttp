@@ -3,6 +3,8 @@ package idempotency
 import (
 	"context"
 	"time"
+
+	"github.com/alexferl/zerohttp/storage"
 )
 
 // Store is the interface for idempotency storage backends.
@@ -22,15 +24,19 @@ type Store interface {
 	// Returns an error if the operation fails (e.g., network error for external stores).
 	Set(ctx context.Context, key string, record Record, ttl time.Duration) error
 
-	// Lock acquires an exclusive lock for the given key.
-	// Returns true if the lock was acquired, false if the key is already locked (in-flight).
-	// The lock should be released by calling Unlock.
+	// Lock acquires an exclusive lease for the given key.
+	// Returns a non-empty token and true if the lock was acquired, or an empty
+	// token and false if the key is already locked (in-flight).
+	// The token must be passed to Unlock to release the lease.
 	// Returns an error if the lock operation fails (e.g., network error).
-	Lock(ctx context.Context, key string) (bool, error)
+	Lock(ctx context.Context, key string) (storage.LockToken, bool, error)
 
-	// Unlock releases the lock for the given key.
+	// Unlock releases the lock for the given key only if token matches the
+	// current holder. Implementations must return storage.ErrLockNotHeld and
+	// leave the lock untouched when the token is stale, for example after the
+	// lease expired and another request acquired the lock.
 	// Returns an error if the unlock operation fails.
-	Unlock(ctx context.Context, key string) error
+	Unlock(ctx context.Context, key string, token storage.LockToken) error
 
 	// Close releases resources associated with the store.
 	// Returns an error if the close operation fails.

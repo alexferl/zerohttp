@@ -19,7 +19,7 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 4. A3. JWT expiration and claims (done in #260)
 5. A4. CORS Vary and credentials (done in #261)
 6. A5. pprof exposure (done in #262)
-7. F1. Core storage lock contract
+7. F1. Core storage lock contract (done in #264)
 8. F2. Redis lock ownership
 9. C1. Binding correctness
 10. E1. Metrics labels
@@ -180,11 +180,12 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 
 ## Track F: Storage and contrib data integrity
 
-- [ ] **F1. Core storage lock contract**
+- [x] **F1. Core storage lock contract**
   - Findings: `S-01 (storage)`
   - Scope: `Lock` returns an opaque token or handle, `Unlock` requires it, and adapters use compare-and-delete semantics.
   - Depends on: none.
   - Done when: an expired lock cannot be released by its old holder, and the interface and docs describe lease ownership.
+  - Completed in: [#264](https://github.com/alexferl/zerohttp/pull/264).
 
 - [ ] **F2. Redis lock ownership**
   - Findings: `F Redis locks`
