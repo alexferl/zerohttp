@@ -123,6 +123,9 @@ Example applications built on the starter:
   and tracing.
 - [`zerohttp-example-edge-cache`](https://github.com/alexferl/zerohttp-example-edge-cache):
   an RFC 9111 edge cache with Redis, purge, signed URLs, and tracing.
+- [`zerohttp-example-jobs`](https://github.com/alexferl/zerohttp-example-jobs):
+  a simulated pipeline runner with live SSE job logs, Redis Streams replay,
+  and Pub/Sub fan-out across replicas.
 
 Integrations such as Redis storage, JWT/JWKS authentication, OpenTelemetry
 tracing, and distributed rate-limit stores live in
