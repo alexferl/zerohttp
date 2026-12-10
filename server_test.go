@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/alexferl/zerohttp/log"
+	"github.com/alexferl/zerohttp/metrics"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -1122,4 +1123,66 @@ func getEventually(t *testing.T, url string) *http.Response {
 	}
 	zhtest.AssertFailf(t, "GET %s failed: %v", url, lastErr)
 	return nil
+}
+
+// failAcceptListener is a listener whose Accept fails once fail is closed.
+type failAcceptListener struct {
+	net.Listener
+	fail chan struct{}
+}
+
+func (l *failAcceptListener) Accept() (net.Conn, error) {
+	<-l.fail
+	return nil, errors.New("accept failed")
+}
+
+func TestServer_Start_StopsAllServersOnFatalError(t *testing.T) {
+	realListener, err := net.Listen("tcp", "127.0.0.1:0")
+	zhtest.AssertNoError(t, err)
+	t.Cleanup(func() { _ = realListener.Close() })
+
+	listener := &failAcceptListener{Listener: realListener, fail: make(chan struct{})}
+
+	app := New(Config{
+		Listener: listener,
+		Metrics: metrics.Config{
+			Enabled:    new(true),
+			ServerAddr: new("127.0.0.1:0"),
+		},
+	})
+	app.GET("/ping", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		return R.Text(w, http.StatusOK, "pong")
+	}))
+
+	startDone := make(chan error, 1)
+	go func() {
+		startDone <- app.Start()
+	}()
+
+	// Wait until the metrics listener is bound before failing the HTTP server.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && app.MetricsAddr() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	zhtest.AssertNotNil(t, app.MetricsAddr())
+
+	close(listener.fail)
+
+	select {
+	case err := <-startDone:
+		zhtest.AssertError(t, err)
+		zhtest.AssertErrorContains(t, err, "accept failed")
+	case <-time.After(2 * time.Second):
+		zhtest.AssertFail(t, "Start did not return after the fatal server error")
+	}
+
+	// The first fatal error stops the other servers, including metrics.
+	metricsAddr := app.MetricsAddr()
+	zhtest.AssertNotNil(t, metricsAddr)
+
+	resp, err := http.Get("http://" + metricsAddr.String() + "/metrics")
+	if err == nil {
+		_ = resp.Body.Close()
+		zhtest.AssertFail(t, "metrics server still accepting requests after fatal error")
+	}
 }

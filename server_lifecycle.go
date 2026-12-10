@@ -28,7 +28,8 @@ func (s *Server) RegisterPreStartupHook(name string, hook StartupHook) {
 	s.preStartupHooks = append(s.preStartupHooks, StartupHookConfig{Name: name, Hook: hook})
 }
 
-// RegisterStartupHook registers a hook to run concurrently with servers starting up.
+// RegisterStartupHook registers a hook to run before the servers start
+// accepting connections.
 // Startup hooks execute sequentially in registration order, after PreStartupHooks.
 // If any startup hook returns an error, the server will not start.
 //

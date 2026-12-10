@@ -229,12 +229,11 @@ func TestServer_MetricsDedicatedServerNotExposedOnMainServer(t *testing.T) {
 	_ = srv.Shutdown(ctx)
 }
 
-func TestServer_RequestContextCancellation(t *testing.T) {
-	// This test verifies that when Shutdown is called, the base context
-	// is cancelled and requests can detect it via r.Context().Done()
-
-	ctxCancelled := make(chan bool, 1)
-	requestStarted := make(chan bool, 1)
+func TestServer_Shutdown_DrainsRequestsBeforeCancel(t *testing.T) {
+	requestStarted := make(chan struct{})
+	release := make(chan struct{})
+	ctxAlive := make(chan bool, 1)
+	requestDone := make(chan struct{})
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	zhtest.AssertNoError(t, err)
@@ -242,59 +241,86 @@ func TestServer_RequestContextCancellation(t *testing.T) {
 
 	server := New(Config{Listener: listener})
 
-	// Add a handler that waits for context cancellation
 	server.GET("/wait", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		close(requestStarted)
 
 		select {
-		case <-r.Context().Done():
-			ctxCancelled <- true
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return nil
-		case <-time.After(5 * time.Second):
-			ctxCancelled <- false
+		case <-release:
+			ctxAlive <- r.Context().Err() == nil
 			w.WriteHeader(http.StatusOK)
-			return nil
+		case <-r.Context().Done():
+			ctxAlive <- false
+			w.WriteHeader(http.StatusServiceUnavailable)
 		}
+		close(requestDone)
+		return nil
 	}))
 
-	// Start server in goroutine using ListenAndServe (not Start)
 	go func() {
 		_ = server.ListenAndServe()
 	}()
 
-	// Wait for server to start
-	time.Sleep(50 * time.Millisecond)
-
-	// Make a request in the background
+	// Wait for the listener to accept connections, then start a request.
+	getResp := make(chan *http.Response, 1)
 	go func() {
-		_, _ = http.Get("http://" + listener.Addr().String() + "/wait")
+		resp, _ := http.Get("http://" + listener.Addr().String() + "/wait")
+		getResp <- resp
 	}()
 
-	// Wait for request to start
 	select {
 	case <-requestStarted:
-		// Good, request started
 	case <-time.After(2 * time.Second):
 		zhtest.AssertFail(t, "request did not start in time")
 	}
 
-	// Small delay to ensure handler is waiting
-	time.Sleep(100 * time.Millisecond)
-
-	// Shutdown the server - this should cancel the base context
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	zhtest.AssertNoError(t, server.Shutdown(shutdownCtx))
+	shutdownDone := make(chan error, 1)
+	go func() {
+		shutdownDone <- server.Shutdown(shutdownCtx)
+	}()
 
-	// Wait to see if the handler detected context cancellation
+	// The in-flight request must be allowed to finish; shutdown must still be
+	// waiting for it while its context stays alive.
 	select {
-	case wasCancelled := <-ctxCancelled:
-		zhtest.AssertTrue(t, wasCancelled)
-	case <-time.After(2 * time.Second):
-		zhtest.AssertFail(t, "timeout waiting for handler to detect cancellation")
+	case err := <-shutdownDone:
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertFail(t, "Shutdown returned before the in-flight request finished")
+	case <-time.After(100 * time.Millisecond):
 	}
+
+	close(release)
+
+	select {
+	case <-requestDone:
+	case <-time.After(2 * time.Second):
+		zhtest.AssertFail(t, "request did not finish")
+	}
+
+	select {
+	case err := <-shutdownDone:
+		zhtest.AssertNoError(t, err)
+	case <-time.After(2 * time.Second):
+		zhtest.AssertFail(t, "Shutdown did not complete")
+	}
+
+	// The handler's context stayed alive for the whole drain.
+	select {
+	case alive := <-ctxAlive:
+		zhtest.AssertTrue(t, alive)
+	default:
+		zhtest.AssertFail(t, "handler did not report its context state")
+	}
+
+	resp := <-getResp
+	if resp != nil {
+		_ = resp.Body.Close()
+		zhtest.AssertEqual(t, http.StatusOK, resp.StatusCode)
+	}
+
+	// Request contexts are cancelled only after the servers finish draining.
+	zhtest.AssertErrorIs(t, server.baseCtx.Err(), context.Canceled)
 }
 
 // TestServer_MetricsRecordsErrors verifies that 404 and 405 responses are recorded in metrics

@@ -413,7 +413,7 @@ var DefaultConfig = Config{
 // ============================================================================
 
 // StartupHook is a function called before the server starts accepting connections.
-// The context passed to the hook has a deadline based on any configured timeout.
+// The context is cancelled when shutdown begins, so hooks can stop early.
 //
 // Startup hooks execute sequentially in registration order.
 // If any startup hook returns an error, the server will not start.

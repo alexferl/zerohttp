@@ -31,7 +31,39 @@ const (
 	// explicitly to avoid confusion and ensure the intended timeout is used.
 	DefaultIdleTimeout    = 60 * time.Second
 	DefaultMaxHeaderBytes = 16 * 1024 // 16 KB -> actual limit is ~20 KB (Go adds +4096)
+
+	// defaultShutdownTimeout bounds the shutdown triggered by a failed start
+	// or a fatal server error.
+	defaultShutdownTimeout = 5 * time.Second
 )
+
+// serverState tracks the lifecycle of a [Server].
+type serverState int
+
+const (
+	stateIdle serverState = iota
+	stateStarting
+	stateRunning
+	stateShuttingDown
+	stateStopped
+)
+
+func (s serverState) String() string {
+	switch s {
+	case stateIdle:
+		return "idle"
+	case stateStarting:
+		return "starting"
+	case stateRunning:
+		return "running"
+	case stateShuttingDown:
+		return "shutting down"
+	case stateStopped:
+		return "stopped"
+	default:
+		return "unknown"
+	}
+}
 
 // DefaultHTTPServer returns a new http.Server with sensible defaults.
 // Use this as a base when you need to customize only specific server fields
@@ -110,11 +142,28 @@ type Server struct {
 	mu sync.RWMutex
 
 	// baseCtx is the root context for all requests.
-	// It is cancelled when Shutdown is called to signal request cancellation.
+	// It is cancelled after all servers have shut down, so in-flight requests
+	// are not interrupted during a graceful drain.
 	baseCtx context.Context
 
 	// cancelBaseCtx cancels the base context.
 	cancelBaseCtx context.CancelFunc
+
+	// lifecycleCtx is cancelled when shutdown begins. Startup hooks observe it,
+	// so shutdown can stop them without cancelling in-flight request contexts.
+	lifecycleCtx context.Context
+
+	// cancelLifecycle cancels the lifecycle context.
+	cancelLifecycle context.CancelFunc
+
+	// state tracks the lifecycle of the server. Guarded by mu.
+	state serverState
+
+	// shutdownOnce runs the shutdown path at most once. shutdownDone is closed
+	// when it completes and shutdownErr holds its result.
+	shutdownOnce sync.Once
+	shutdownDone chan struct{}
+	shutdownErr  error
 
 	// server is the HTTP server instance for handling plain HTTP traffic.
 	// If nil, HTTP server will not be started.
@@ -290,6 +339,7 @@ func New(cfg ...Config) *Server {
 	metricsServer := createMetricsServer(c, registry, logger)
 
 	baseCtx, cancelBaseCtx := context.WithCancel(context.Background())
+	lifecycleCtx, cancelLifecycle := context.WithCancel(context.Background())
 
 	s := &Server{
 		Router:           router,
@@ -324,6 +374,9 @@ func New(cfg ...Config) *Server {
 		postShutdownHooks:  c.Lifecycle.PostShutdownHooks,
 		baseCtx:            baseCtx,
 		cancelBaseCtx:      cancelBaseCtx,
+		lifecycleCtx:       lifecycleCtx,
+		cancelLifecycle:    cancelLifecycle,
+		shutdownDone:       make(chan struct{}),
 	}
 
 	setupMiddleware(s, c, registry)
@@ -390,22 +443,43 @@ func (s *Server) ListenAndServe() error {
 
 // Start begins serving HTTP, HTTPS, and metrics traffic concurrently.
 // It starts all configured servers (HTTP, HTTPS, metrics, HTTP/3, WebTransport)
-// in separate goroutines and blocks until all servers exit.
+// in separate goroutines after pre-startup and startup hooks complete, then
+// blocks until all servers exit.
 //
 // For HTTPS, the server will start if:
 //   - TLS server is configured AND
 //   - Either certificates are loaded in TLS config OR certificate files are specified
 //
-// Start blocks until all servers exit. If any server encounters an unexpected
-// error (i.e. not ErrServerClosed), that error is returned immediately.
-// Returns nil when all servers shut down cleanly (e.g. via Shutdown()).
+// If any server encounters an unexpected error (i.e. not ErrServerClosed),
+// Start stops every other server, waits for them, and returns the joined
+// errors. Returns nil when all servers shut down cleanly (e.g. via Shutdown()).
+// A Server can be started only once.
 func (s *Server) Start() error {
+	s.mu.Lock()
+	if s.state != stateIdle {
+		state := s.state
+		s.mu.Unlock()
+		return fmt.Errorf("server cannot start: %s", state)
+	}
+	s.state = stateStarting
+	s.mu.Unlock()
+
 	s.logger.Info("Starting server...")
 
-	// Run pre-startup hooks first
-	if err := s.runPreStartupHooks(s.baseCtx); err != nil {
-		s.logger.Error("Pre-startup hook failed, server not starting", log.E(err))
-		return err
+	// Hooks run before any listener accepts traffic, so initialization is
+	// complete before the first request is handled.
+	if err := s.runPreStartupHooks(s.lifecycleCtx); err != nil {
+		return s.failStartup(err)
+	}
+	if err := s.runStartupHooks(s.lifecycleCtx); err != nil {
+		return s.failStartup(err)
+	}
+
+	// Shutdown may have been requested while the hooks were running. Let that
+	// shutdown finish; it owns the teardown and hook execution.
+	if s.shutdownRequested() {
+		<-s.shutdownDone
+		return s.shutdownErr
 	}
 
 	// Use the handler built by setupServerHandlers so the default middleware
@@ -437,7 +511,7 @@ func (s *Server) Start() error {
 			(len(s.tlsServer.TLSConfig.Certificates) == 0 && s.tlsServer.TLSConfig.GetCertificate == nil) {
 			if err := s.loadTLSCertificate(s.certFile, s.keyFile); err != nil {
 				s.logger.Error("Failed to load TLS certificate", log.E(err))
-				return fmt.Errorf("failed to load certificate files: %w", err)
+				return s.failStartup(fmt.Errorf("failed to load certificate files: %w", err))
 			}
 		}
 	}
@@ -470,7 +544,7 @@ func (s *Server) Start() error {
 	if s.server != nil {
 		ln, created, err := s.ensureHTTPListener()
 		if err != nil {
-			return fmt.Errorf("failed to create HTTP listener: %w", err)
+			return s.failStartup(fmt.Errorf("failed to create HTTP listener: %w", err))
 		}
 		httpListener = ln
 		if created {
@@ -483,7 +557,7 @@ func (s *Server) Start() error {
 		ln, created, err := s.ensureTLSListener()
 		if err != nil {
 			closeCreatedListeners()
-			return fmt.Errorf("failed to create HTTPS listener: %w", err)
+			return s.failStartup(fmt.Errorf("failed to create HTTPS listener: %w", err))
 		}
 		tlsListener = ln
 		if created {
@@ -496,13 +570,24 @@ func (s *Server) Start() error {
 		ln, created, err := s.ensureMetricsListener()
 		if err != nil {
 			closeCreatedListeners()
-			return fmt.Errorf("failed to create metrics listener: %w", err)
+			return s.failStartup(fmt.Errorf("failed to create metrics listener: %w", err))
 		}
 		if created {
 			createdMetrics = true
 			createdListeners = append(createdListeners, ln)
 		}
 	}
+
+	// Shutdown may have started while the listeners were being bound.
+	s.mu.Lock()
+	if s.state != stateStarting {
+		s.mu.Unlock()
+		closeCreatedListeners()
+		<-s.shutdownDone
+		return s.shutdownErr
+	}
+	s.state = stateRunning
+	s.mu.Unlock()
 
 	var wg sync.WaitGroup
 
@@ -614,56 +699,67 @@ func (s *Server) Start() error {
 		return nil
 	}
 
-	// Run startup hooks concurrently with servers
-	startupHookErrCh := make(chan error, 1)
-	go func() {
-		if err := s.runStartupHooks(s.baseCtx); err != nil {
-			s.logger.Error("Startup hook failed, initiating shutdown", log.E(err))
-			startupHookErrCh <- err
-			// Trigger shutdown to stop the servers
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_ = s.Shutdown(shutdownCtx)
-			return
-		}
-		close(startupHookErrCh)
-
-		// Run post-startup hooks after startup hooks complete successfully
-		if err := s.runPostStartupHooks(s.baseCtx); err != nil {
+	// Run post-startup hooks after listeners are active. Errors are logged but
+	// do not stop the server.
+	if !s.shutdownRequested() {
+		if err := s.runPostStartupHooks(s.lifecycleCtx); err != nil {
 			s.logger.Error("Post-startup hook failed", log.E(err))
-			// Non-fatal - continue running
 		}
-	}()
+	}
 
-	// Close errCh when all goroutines complete, then range to collect any errors
+	// Close errCh when all tracked serve goroutines complete.
 	go func() {
 		wg.Wait()
 		close(errCh)
 	}()
 
-	// Check for server errors or startup hook errors
-	var hookErr error
-	select {
-	case err := <-errCh:
+	firstErr := <-errCh
+	if firstErr == nil {
+		// All servers stopped without an unexpected error: graceful shutdown.
+		return nil
+	}
+
+	// A server failed. Stop every other server, wait for them, and report the
+	// joined errors.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
+	shutdownErr := s.Shutdown(shutdownCtx)
+	cancel()
+
+	errs := []error{firstErr}
+	if shutdownErr != nil {
+		errs = append(errs, shutdownErr)
+	}
+	for err := range errCh {
 		if err != nil {
-			return err
-		}
-		hookErr = <-startupHookErrCh
-	case hookErr = <-startupHookErrCh:
-		if hookErr != nil {
-			// Drain errCh
-			go func() {
-				for range errCh {
-				}
-			}()
-			return hookErr
-		}
-		err := <-errCh
-		if err != nil {
-			return err
+			errs = append(errs, err)
 		}
 	}
-	return hookErr
+	return errors.Join(errs...)
+}
+
+// failStartup tears down a partially started server after a startup failure.
+// When shutdown was requested while startup was in progress, that shutdown
+// takes precedence and its result is returned instead of the startup error.
+func (s *Server) failStartup(startErr error) error {
+	if s.shutdownRequested() {
+		<-s.shutdownDone
+		return s.shutdownErr
+	}
+
+	s.logger.Error("Startup failed, shutting down", log.E(startErr))
+
+	ctx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
+	defer cancel()
+
+	shutdownErr := s.Shutdown(ctx)
+	return errors.Join(startErr, shutdownErr)
+}
+
+// shutdownRequested reports whether shutdown has started or completed.
+func (s *Server) shutdownRequested() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.state == stateShuttingDown || s.state == stateStopped
 }
 
 // ListenerAddr returns the actual network address the HTTP listener is bound
@@ -720,76 +816,111 @@ func (s *Server) Validator() Validator {
 	return s.validator
 }
 
-// Shutdown gracefully shuts down both HTTP and HTTPS servers without interrupting
-// any active connections. It waits for active connections to finish or for the
-// provided context to be cancelled.
+// Shutdown gracefully shuts down all servers without interrupting active
+// connections. It waits for active requests to finish or for ctx to be
+// cancelled; when ctx is cancelled the servers are forcefully closed. Request
+// contexts are cancelled only after the servers finish draining, so a graceful
+// shutdown does not cancel in-flight handlers.
+//
+// Shutdown is idempotent: the first call performs the shutdown, and later calls
+// wait for it to complete and return the same result.
 //
 // Parameters:
-//   - ctx: Context that controls the shutdown timeout. If the context is cancelled
-//     before shutdown completes, the servers will be forcefully closed.
+//   - ctx: Context that controls the shutdown timeout.
 //
-// The shutdown process runs concurrently for both servers. If any server
-// encounters an error during shutdown, that error is returned.
-// Shutdown hooks are executed during the shutdown process:
+// The shutdown process runs concurrently for all servers. Hooks run as follows:
 //   - Pre-shutdown hooks run sequentially before server shutdown begins
 //   - Shutdown hooks run concurrently with server shutdown
 //   - Post-shutdown hooks run sequentially after all servers are shut down
 //
 // Returns the first error encountered during shutdown, or nil if successful.
 func (s *Server) Shutdown(ctx context.Context) error {
+	s.shutdownOnce.Do(func() {
+		s.shutdownErr = s.shutdown(ctx)
+		close(s.shutdownDone)
+	})
+
+	select {
+	case <-s.shutdownDone:
+		return s.shutdownErr
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// shutdown performs the shutdown path exactly once.
+func (s *Server) shutdown(ctx context.Context) error {
 	s.logger.Info("Shutting down server...")
 
-	// Cancel the base context to signal all requests to close
-	// This happens before pre-shutdown hooks so requests can start terminating
-	if s.cancelBaseCtx != nil {
-		s.cancelBaseCtx()
+	s.mu.Lock()
+	s.state = stateShuttingDown
+	s.mu.Unlock()
+
+	// Signal startup hooks to stop. Request contexts use baseCtx, which is
+	// cancelled only after the servers finish draining.
+	if s.cancelLifecycle != nil {
+		s.cancelLifecycle()
 	}
 
-	// Execute pre-shutdown hooks sequentially
+	// Execute pre-shutdown hooks sequentially. Cancellation skips the remaining
+	// hooks and forces the servers closed, but does not skip the shutdown.
+	forceClose := false
 	if err := s.runPreShutdownHooks(ctx); err != nil {
 		s.logger.Error("Pre-shutdown hook error", log.E(err))
-		// Return context errors as they indicate shutdown was cancelled
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return err
+			forceClose = true
 		}
 	}
 
-	// Start shutdown hooks concurrently and wait for them
+	// Start shutdown hooks concurrently and wait for them.
 	hookWg, hookErrCh := s.startShutdownHooks(ctx)
 
 	var wg sync.WaitGroup
-	errCh := make(chan error, 5) // 5 potential goroutines: server, tlsServer, webTransport, http3, metrics
+	errCh := make(chan error, 5) // server, tlsServer, webTransport, http3, metrics
 
-	if s.server != nil {
+	shutdownHTTP := func(name string, srv *http.Server) {
 		wg.Go(func() {
-			s.logger.Info("Shutting down HTTP server")
-			if err := s.server.Shutdown(ctx); err != nil {
-				s.logger.Error("Error shutting down HTTP server", log.F("error", err))
+			s.logger.Info("Shutting down " + name)
+
+			var err error
+			if forceClose {
+				err = srv.Close()
+			} else {
+				err = srv.Shutdown(ctx)
+				if err != nil && ctx.Err() != nil {
+					// Graceful shutdown could not finish; force close so the
+					// server stops accepting and active connections end.
+					_ = srv.Close()
+				}
+			}
+
+			if err != nil {
+				s.logger.Error("Error shutting down "+name, log.F("error", err))
 				errCh <- err
 			} else {
-				s.logger.Info("HTTP server shutdown complete")
+				s.logger.Info(name + " shutdown complete")
 			}
 		})
+	}
+
+	if s.server != nil {
+		shutdownHTTP("HTTP server", s.server)
 	}
 
 	if s.tlsServer != nil {
-		wg.Go(func() {
-			s.logger.Info("Shutting down HTTPS server")
-			if err := s.tlsServer.Shutdown(ctx); err != nil {
-				s.logger.Error("Error shutting down HTTPS server", log.F("error", err))
-				errCh <- err
-			} else {
-				s.logger.Info("HTTPS server shutdown complete")
-			}
-		})
+		shutdownHTTP("HTTPS server", s.tlsServer)
 	}
 
-	// Shutdown WebTransport and HTTP/3 concurrently
+	if s.metricsServer != nil {
+		shutdownHTTP("metrics server", s.metricsServer)
+	}
+
+	// Shutdown WebTransport and HTTP/3 concurrently.
 	if s.webTransportServer != nil {
 		wg.Go(func() {
 			s.logger.Info("Closing WebTransport server")
 			if err := s.webTransportServer.Close(); err != nil {
-				s.logger.Error("Error closing WebTransport server", log.F("error", err))
+				s.logger.Error("Error closing WebTransport server", log.E(err))
 				errCh <- err
 			} else {
 				s.logger.Info("WebTransport server closed")
@@ -800,8 +931,19 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if s.http3Server != nil {
 		wg.Go(func() {
 			s.logger.Info("Shutting down HTTP/3 server")
-			if err := s.http3Server.Shutdown(ctx); err != nil {
-				s.logger.Error("Error shutting down HTTP/3 server", log.F("error", err))
+
+			var err error
+			if forceClose {
+				err = s.http3Server.Close()
+			} else {
+				err = s.http3Server.Shutdown(ctx)
+				if err != nil && ctx.Err() != nil {
+					_ = s.http3Server.Close()
+				}
+			}
+
+			if err != nil {
+				s.logger.Error("Error shutting down HTTP/3 server", log.E(err))
 				errCh <- err
 			} else {
 				s.logger.Info("HTTP/3 server shutdown complete")
@@ -809,45 +951,45 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		})
 	}
 
-	// Shutdown metrics server
-	if s.metricsServer != nil {
-		wg.Go(func() {
-			s.logger.Info("Shutting down metrics server")
-			if err := s.metricsServer.Shutdown(ctx); err != nil {
-				s.logger.Error("Error shutting down metrics server", log.F("error", err))
-				errCh <- err
-			} else {
-				s.logger.Info("Metrics server shutdown complete")
-			}
-		})
-	}
-
 	wg.Wait()
 	close(errCh)
 
-	// Collect errors from servers and return the first one
+	// Collect errors from servers and return the first one.
 	var firstErr error
 	for err := range errCh {
 		if err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
+	if firstErr == nil && ctx.Err() != nil {
+		firstErr = ctx.Err()
+	}
 
-	// Wait for shutdown hooks to complete
+	// The servers have drained (or were force closed); cancel request contexts
+	// now, not before, so graceful shutdown does not interrupt active request.
+	if s.cancelBaseCtx != nil {
+		s.cancelBaseCtx()
+	}
+
+	// Wait for shutdown hooks to complete.
 	hookWg.Wait()
 	close(hookErrCh)
 
-	// Drain hook errors (log them but don't fail shutdown)
+	// Drain hook errors (log them but don't fail shutdown).
 	for err := range hookErrCh {
 		if err != nil {
 			s.logger.Error("Shutdown hook error", log.E(err))
 		}
 	}
 
-	// Execute post-shutdown hooks sequentially
+	// Execute post-shutdown hooks sequentially.
 	if err := s.runPostShutdownHooks(ctx); err != nil {
 		s.logger.Error("Post-shutdown hook error", log.E(err))
 	}
+
+	s.mu.Lock()
+	s.state = stateStopped
+	s.mu.Unlock()
 
 	s.logger.Info("Server shutdown complete")
 	return firstErr

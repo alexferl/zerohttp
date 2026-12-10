@@ -3,6 +3,8 @@ package zerohttp
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -414,33 +416,64 @@ func TestServer_StartupHook_StopsOnFirstError(t *testing.T) {
 	}
 }
 
-func TestServer_StartupHook_RespectsContextCancellation(t *testing.T) {
-	// Create a server with a startup hook that checks context
-	var hookCalled bool
+func TestServer_Shutdown_DuringStartupHook(t *testing.T) {
+	hookEntered := make(chan struct{})
+	var mu sync.Mutex
+	shutdownHookCalls := 0
+
 	server := New(configWithListener(t, Config{
 		Lifecycle: LifecycleConfig{
 			StartupHooks: []StartupHookConfig{
-				{Name: "context-check", Hook: func(ctx context.Context) error {
-					hookCalled = true
-					select {
-					case <-ctx.Done():
-						return ctx.Err()
-					default:
-						return nil
-					}
+				{Name: "blocking", Hook: func(ctx context.Context) error {
+					close(hookEntered)
+					<-ctx.Done()
+					return ctx.Err()
+				}},
+			},
+			ShutdownHooks: []ShutdownHookConfig{
+				{Name: "count", Hook: func(ctx context.Context) error {
+					mu.Lock()
+					shutdownHookCalls++
+					mu.Unlock()
+					return nil
 				}},
 			},
 		},
 	}))
 
-	// Cancel the base context before starting
-	server.cancelBaseCtx()
+	startDone := make(chan error, 1)
+	go func() {
+		startDone <- server.Start()
+	}()
 
-	err := server.Start()
-	zhtest.AssertError(t, err)
+	select {
+	case <-hookEntered:
+	case <-time.After(time.Second):
+		zhtest.AssertFail(t, "startup hook did not run")
+	}
 
-	// When context is cancelled before hooks run, hooks should not be called
-	zhtest.AssertFalse(t, hookCalled)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	zhtest.AssertNoError(t, server.Shutdown(ctx))
+
+	select {
+	case err := <-startDone:
+		// Shutdown during startup is not a startup failure.
+		zhtest.AssertNoError(t, err)
+	case <-time.After(2 * time.Second):
+		zhtest.AssertFail(t, "Start() did not return after shutdown")
+	}
+
+	mu.Lock()
+	zhtest.AssertEqual(t, 1, shutdownHookCalls)
+	mu.Unlock()
+
+	// A second shutdown must not run the hooks again.
+	zhtest.AssertNoError(t, server.Shutdown(ctx))
+	mu.Lock()
+	zhtest.AssertEqual(t, 1, shutdownHookCalls)
+	mu.Unlock()
 }
 
 func TestServer_StartupHook_ViaRegisterMethod(t *testing.T) {
@@ -666,4 +699,143 @@ func TestServer_PostStartupHook_RunsAfterStartupHookCompletes(t *testing.T) {
 		zhtest.AssertEqual(t, "startup", order[0])
 		zhtest.AssertEqual(t, "post", order[1])
 	}
+}
+
+func TestServer_Shutdown_Idempotent(t *testing.T) {
+	server := New()
+
+	var mu sync.Mutex
+	shutdownHookCalls := 0
+	server.RegisterShutdownHook("count", func(ctx context.Context) error {
+		mu.Lock()
+		shutdownHookCalls++
+		mu.Unlock()
+		return nil
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	zhtest.AssertNoError(t, server.Shutdown(ctx))
+
+	// Concurrent calls wait for the first shutdown and do not repeat it.
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	for range 2 {
+		wg.Go(func() {
+			errs <- server.Shutdown(ctx)
+		})
+	}
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		zhtest.AssertNoError(t, err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	zhtest.AssertEqual(t, 1, shutdownHookCalls)
+}
+
+func TestServer_Shutdown_CanceledContextStopsServers(t *testing.T) {
+	app := New(Config{Addr: "127.0.0.1:0"})
+	app.GET("/ping", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		return R.Text(w, http.StatusOK, "pong")
+	}))
+
+	startDone := make(chan error, 1)
+	go func() {
+		startDone <- app.Start()
+	}()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = app.Shutdown(ctx)
+	})
+
+	var addr net.Addr
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if addr = app.ListenerAddr(); addr != nil {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	zhtest.AssertNotNil(t, addr)
+	resp := getEventually(t, "http://"+addr.String()+"/ping")
+	_ = resp.Body.Close()
+
+	// An already-cancelled shutdown context must still stop the servers.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	zhtest.AssertErrorIs(t, app.Shutdown(ctx), context.Canceled)
+
+	select {
+	case err := <-startDone:
+		zhtest.AssertNoError(t, err)
+	case <-time.After(2 * time.Second):
+		zhtest.AssertFail(t, "Start did not return after canceled-context shutdown")
+	}
+
+	// The listener is closed, so new requests are refused.
+	_, err := http.Get("http://" + addr.String() + "/ping")
+	zhtest.AssertError(t, err)
+}
+
+func TestServer_StartupHooksRunBeforeAccepting(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+
+	app := New(Config{
+		Addr: "127.0.0.1:0",
+		Lifecycle: LifecycleConfig{
+			StartupHooks: []StartupHookConfig{
+				{Name: "gate", Hook: func(ctx context.Context) error {
+					close(entered)
+					select {
+					case <-release:
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}},
+			},
+		},
+	})
+	app.GET("/ping", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		return R.Text(w, http.StatusOK, "pong")
+	}))
+
+	go func() { _ = app.Start() }()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = app.Shutdown(ctx)
+	})
+
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		zhtest.AssertFail(t, "startup hook did not run")
+	}
+
+	// Hooks run before listeners are bound, so there is no address to serve on.
+	zhtest.AssertNil(t, app.ListenerAddr())
+
+	close(release)
+
+	var addr net.Addr
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if addr = app.ListenerAddr(); addr != nil {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	zhtest.AssertNotNil(t, addr)
+
+	resp := getEventually(t, "http://"+addr.String()+"/ping")
+	_ = resp.Body.Close()
+	zhtest.AssertEqual(t, http.StatusOK, resp.StatusCode)
 }

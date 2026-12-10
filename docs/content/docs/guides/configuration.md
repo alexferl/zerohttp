@@ -91,8 +91,13 @@ app := zh.New(zh.Config{
 
 ## Lifecycle
 
-`Start` blocks until the server stops. `Shutdown` drains connections with the
-context deadline you provide:
+`Start` runs pre-startup and startup hooks before any listener accepts
+traffic, then blocks until the server stops. If a server fails at runtime,
+`Start` stops every other server and returns the joined errors.
+
+`Shutdown` drains connections with the context deadline you provide. Request
+contexts are cancelled only after in-flight requests finish, and shutdown is
+idempotent: later calls wait for the first one and return the same result.
 
 ```go
 go func() {
