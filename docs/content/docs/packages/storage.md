@@ -86,7 +86,9 @@ app.Use(cache.New(cache.Config{
 }))
 ```
 
-The `zerohttp-contrib` repository includes a production Redis implementation of `storage.Storage` and `storage.Locker`.
+The `zerohttp-contrib` repository includes a production
+[Redis implementation](https://alexferl.github.io/zerohttp-contrib/docs/storage/)
+of `storage.Storage` and `storage.Locker`.
 
 ## API reference
 

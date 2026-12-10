@@ -52,6 +52,10 @@ only for the caller that performed the revocation, for example with Redis
 multiple instances. Stores without `Consume` fall back to `IsRevoked` plus
 `Revoke`, which is not safe under concurrent refreshes.
 
+A jwx-based implementation with Redis revocation and atomic refresh-token
+rotation is available in
+[`zerohttp-contrib`](https://alexferl.github.io/zerohttp-contrib/docs/middleware/jwtauth/).
+
 `StorageAdapter` provides `Revoke` and `IsRevoked`. To combine a
 validation/generation `Store` with a `storage.Locker` backend:
 

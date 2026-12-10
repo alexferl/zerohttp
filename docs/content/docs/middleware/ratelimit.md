@@ -81,4 +81,4 @@ type Store interface {
 ```
 
 A Redis-backed store is available in
-[`zerohttp-contrib`](https://github.com/alexferl/zerohttp-contrib).
+[`zerohttp-contrib`](https://alexferl.github.io/zerohttp-contrib/docs/middleware/ratelimit/).

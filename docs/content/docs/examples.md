@@ -45,4 +45,6 @@ Example applications built on the starter:
 
 Redis storage, JWT/JWKS authentication, OpenTelemetry tracing, and distributed
 rate-limit stores live in
-[`zerohttp-contrib`](https://github.com/alexferl/zerohttp-contrib).
+[`zerohttp-contrib`](https://github.com/alexferl/zerohttp-contrib). See the
+[contrib documentation](https://alexferl.github.io/zerohttp-contrib/) for
+installation, configuration, and runnable examples.
