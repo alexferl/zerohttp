@@ -137,7 +137,7 @@ func NewMiddleware(reg Registry, cfg ...Config) func(http.Handler) http.Handler 
 			r = r.WithContext(WithRegistry(r.Context(), reg))
 
 			requestPath := mwutil.OriginalPath(r)
-			if !mwutil.ShouldProcessMiddleware(requestPath, mm.includedPaths, mm.excludedPaths) {
+			if !mwutil.ShouldProcessRequest(r, mm.includedPaths, mm.excludedPaths) {
 				next.ServeHTTP(w, r)
 				return
 			}

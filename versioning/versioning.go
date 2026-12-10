@@ -267,7 +267,8 @@ func (v *Versioning) Middleware() zerohttp.MiddlewareFunc {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			path := r.URL.Path
-			if !mwutil.ShouldProcessMiddleware(path, nil, v.excludedPaths) {
+			escapedPath := r.URL.EscapedPath()
+			if !mwutil.ShouldProcessMiddleware(escapedPath, nil, v.excludedPaths) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -291,6 +292,7 @@ func (v *Versioning) Middleware() zerohttp.MiddlewareFunc {
 				first, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
 				if first != pathVersion {
 					ctx := mwutil.WithOriginalPath(r.Context(), path)
+					ctx = mwutil.WithEscapedPath(ctx, escapedPath)
 					r = r.WithContext(ctx)
 					r.URL.Path = versionPath(pathVersion, strings.TrimPrefix(path, "/"+first))
 					if r.URL.RawPath != "" {
@@ -348,6 +350,7 @@ func (v *Versioning) Middleware() zerohttp.MiddlewareFunc {
 			v.setVersionHeaders(w, version)
 
 			ctx := mwutil.WithOriginalPath(r.Context(), path)
+			ctx = mwutil.WithEscapedPath(ctx, escapedPath)
 			r = r.WithContext(ctx)
 			r.URL.Path = versionPath(version, path)
 			if r.URL.RawPath != "" {

@@ -42,7 +42,7 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			for _, excludedPath := range c.ExcludedPaths {
-				if mwutil.PathMatches(mwutil.OriginalPath(r), excludedPath) {
+				if mwutil.PathMatches(mwutil.EscapedPath(r), excludedPath) {
 					next.ServeHTTP(w, r)
 					return
 				}
@@ -50,7 +50,7 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 
 			start := time.Now()
 
-			bodyLoggingAllowed := isBodyLoggingAllowed(mwutil.OriginalPath(r), c.IncludedPaths)
+			bodyLoggingAllowed := isBodyLoggingAllowed(r, c.IncludedPaths)
 
 			var requestBody string
 			if c.LogRequestBody && bodyLoggingAllowed {
@@ -340,17 +340,9 @@ func isSensitiveField(field string, sensitiveFields []string) bool {
 	return false
 }
 
-// isBodyLoggingAllowed checks if body logging is allowed for the given path.
+// isBodyLoggingAllowed checks if body logging is allowed for the request.
 // If includedPaths is empty, body logging is allowed for all paths.
 // If includedPaths is set, body logging is only allowed for matching paths.
-func isBodyLoggingAllowed(path string, includedPaths []string) bool {
-	if len(includedPaths) == 0 {
-		return true
-	}
-	for _, allowedPath := range includedPaths {
-		if mwutil.PathMatches(path, allowedPath) {
-			return true
-		}
-	}
-	return false
+func isBodyLoggingAllowed(r *http.Request, includedPaths []string) bool {
+	return mwutil.ShouldProcessRequest(r, includedPaths, nil)
 }

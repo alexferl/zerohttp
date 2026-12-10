@@ -119,16 +119,11 @@ func (c *Compressor) SetEncoder(encoding string, fn EncoderFunc) {
 	c.encodingPrecedence = append([]string{encoding}, c.encodingPrecedence...)
 }
 
-// isExcludedPath checks if a path should be excluded from compression
-func (c *Compressor) isExcludedPath(path string) bool {
-	return !mwutil.ShouldProcessMiddleware(path, c.includedPaths, c.excludedPaths)
-}
-
 // Handler returns a new middleware that will compress the response.
 func (c *Compressor) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Check excluded paths first
-		if c.isExcludedPath(mwutil.OriginalPath(r)) {
+		if !mwutil.ShouldProcessRequest(r, c.includedPaths, c.excludedPaths) {
 			next.ServeHTTP(w, r)
 			return
 		}
