@@ -43,22 +43,27 @@ func (s *Server) applyHTTP3TLSConfig(manager autocert.Manager) {
 // Returns any error encountered while starting or running the HTTP/3 server.
 func (s *Server) ListenAndServeHTTP3(certFile, keyFile string) error {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 
 	if s.http3Server == nil {
+		s.mu.RUnlock()
 		s.logger.Debug("HTTP/3 server not configured, skipping")
 		return nil
 	}
+
+	h3Server := s.http3Server
+
+	// Apply the TLS options to the HTTP/3 server so QUIC traffic enforces the
+	// same settings as the HTTPS server.
+	s.applyHTTP3TLSConfig(nil)
+	s.mu.RUnlock()
 
 	s.logger.Info("Starting HTTP/3 server",
 		log.F("cert_file", certFile),
 		log.F("key_file", keyFile))
 
-	// Apply the TLS options to the HTTP/3 server so QUIC traffic enforces the
-	// same settings as the HTTPS server.
-	s.applyHTTP3TLSConfig(nil)
-
-	return s.http3Server.ListenAndServeTLS(certFile, keyFile)
+	// The lock must not be held across the blocking serve call, or Close
+	// cannot take the write lock to stop the server.
+	return h3Server.ListenAndServeTLS(certFile, keyFile)
 }
 
 // StartHTTP3 starts only the HTTP/3 server with the specified certificate files.
