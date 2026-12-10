@@ -99,7 +99,7 @@ hub.Broadcast(ctx, sse.Event{Name: "update", Data: []byte("hello")})
 hub.BroadcastTo(ctx, "orders", sse.Event{Name: "update", Data: []byte("new order")})
 ```
 
-The `Broadcaster` interface allows custom implementations, for example a Redis-backed hub for multi-instance deployments. `Hub` also exposes `OnBroadcast` and `OnBroadcastTo` hooks.
+The `Broadcaster` interface allows custom implementations, for example a Redis-backed hub for multi-instance deployments. Broadcasts are written to connections concurrently in bounded workers, with each write bounded by `Hub.WriteTimeout`, so one slow client does not delay the rest. `Hub` also exposes `OnBroadcast` and `OnBroadcastTo` hooks.
 
 ## Event replay
 

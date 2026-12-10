@@ -282,6 +282,100 @@ func TestHub_BroadcastSlowClientDoesNotBlock(t *testing.T) {
 	stream.WaitDone()
 }
 
+func TestHub_BroadcastOneSlowClientDoesNotDelayOthers(t *testing.T) {
+	hub := NewHub()
+	hub.WriteTimeout = 500 * time.Millisecond
+	r := httptest.NewRequest(http.MethodGet, "/sse", nil)
+	slow, err := New(newDeadlineWriter(true), r)
+	zhtest.AssertNoError(t, err)
+	hub.Register(context.Background(), slow)
+
+	fast := &signalRecorder{wrote: make(chan struct{})}
+	fastStream, err := New(fast, r)
+	zhtest.AssertNoError(t, err)
+	defer func() { _ = fastStream.Close() }()
+	hub.Register(context.Background(), fastStream)
+
+	done := make(chan struct{})
+	go func() {
+		hub.Broadcast(context.Background(), Event{Data: []byte("hello")})
+		close(done)
+	}()
+
+	select {
+	case <-fast.wrote:
+	case <-done:
+		t.Fatal("Broadcast finished before the fast client received the event")
+	case <-time.After(300 * time.Millisecond):
+		t.Fatal("fast client was delayed behind a slow client")
+	}
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Broadcast did not finish after WriteTimeout")
+	}
+
+	zhtest.AssertEqual(t, 1, hub.ConnectionCount())
+	slow.WaitDone()
+}
+
+func TestHub_BroadcastToOneSlowClientDoesNotDelayOthers(t *testing.T) {
+	hub := NewHub()
+	hub.WriteTimeout = 500 * time.Millisecond
+
+	r := httptest.NewRequest(http.MethodGet, "/sse", nil)
+	slow, err := New(newDeadlineWriter(true), r)
+	zhtest.AssertNoError(t, err)
+	hub.Subscribe(context.Background(), slow, "topic")
+
+	fast := &signalRecorder{wrote: make(chan struct{})}
+	fastStream, err := New(fast, r)
+	zhtest.AssertNoError(t, err)
+	defer func() { _ = fastStream.Close() }()
+	hub.Subscribe(context.Background(), fastStream, "topic")
+
+	done := make(chan struct{})
+	go func() {
+		hub.BroadcastTo(context.Background(), "topic", Event{Data: []byte("hello")})
+		close(done)
+	}()
+
+	select {
+	case <-fast.wrote:
+	case <-done:
+		t.Fatal("BroadcastTo finished before the fast client received the event")
+	case <-time.After(300 * time.Millisecond):
+		t.Fatal("fast client was delayed behind a slow client")
+	}
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("BroadcastTo did not finish after WriteTimeout")
+	}
+
+	zhtest.AssertEqual(t, 1, hub.TopicCount("topic"))
+	slow.WaitDone()
+}
+
+// signalRecorder records writes and signals when the first one happens.
+type signalRecorder struct {
+	httptest.ResponseRecorder
+	once  sync.Once
+	wrote chan struct{}
+}
+
+func (w *signalRecorder) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.wrote) })
+	return w.ResponseRecorder.Write(p)
+}
+
+func (w *signalRecorder) WriteString(s string) (int, error) {
+	w.once.Do(func() { close(w.wrote) })
+	return w.ResponseRecorder.WriteString(s)
+}
+
 func TestHub_BroadcastClearsWriteDeadline(t *testing.T) {
 	hub := NewHub()
 	hub.WriteTimeout = time.Second
