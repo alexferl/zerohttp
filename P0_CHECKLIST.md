@@ -14,7 +14,7 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 ## Start here: first 10 PRs
 
 1. A1. Path filter bypass (done in #257)
-2. B1. Config default merge
+2. B1. Config default merge (done in #263)
 3. A2. HMAC canonicalization (done in #259)
 4. A3. JWT expiration and claims (done in #260)
 5. A4. CORS Vary and credentials (done in #261)
@@ -63,11 +63,12 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 
 ## Track B: Configuration and wiring
 
-- [ ] **B1. Config default merge**
+- [x] **B1. Config default merge**
   - Findings: `C-01`, `C-02`
   - Scope: preserve default-true booleans when an explicit config is passed. At minimum `TLS.RedirectHTTP` and `requestlogger.LogErrors`. Use pointer booleans or explicit defaults.
   - Depends on: none.
   - Done when: `New(Config{Addr: ":8080"})` keeps `TLS.RedirectHTTP == true`, and a partial request-logger config keeps `LogErrors` enabled.
+  - Completed in: [#263](https://github.com/alexferl/zerohttp/pull/263).
 
 - [ ] **B2. Validator wiring**
   - Findings: `C-14`, `V-02`

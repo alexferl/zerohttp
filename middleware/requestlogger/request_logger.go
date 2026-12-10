@@ -152,7 +152,7 @@ func Log(logger log.Logger, cfg Config, fieldMap map[LogField]bool, r *http.Requ
 
 	msg := "Request completed"
 
-	if cfg.LogErrors {
+	if zconfig.OrDefault(cfg.LogErrors, true) {
 		if statusCode >= http.StatusInternalServerError {
 			logger.Error(msg, logFields...)
 		} else if statusCode >= http.StatusBadRequest {

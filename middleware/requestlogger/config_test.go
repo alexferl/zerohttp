@@ -11,7 +11,7 @@ import (
 
 func TestRequestLoggerConfig_DefaultValues(t *testing.T) {
 	cfg := DefaultConfig
-	zhtest.AssertTrue(t, cfg.LogErrors)
+	zhtest.AssertTrue(t, *cfg.LogErrors)
 	zhtest.AssertEqual(t, 13, len(cfg.Fields))
 	zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))
 
@@ -52,20 +52,20 @@ func TestRequestLoggerConfig_FieldConstants(t *testing.T) {
 func TestRequestLoggerConfig_StructAssignment(t *testing.T) {
 	t.Run("log errors assignment", func(t *testing.T) {
 		cfg := Config{
-			LogErrors:     false,
+			LogErrors:     new(false),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: []string{},
 		}
-		zhtest.AssertFalse(t, cfg.LogErrors)
+		zhtest.AssertFalse(t, *cfg.LogErrors)
 		// Test setting back to true
-		cfg.LogErrors = true
-		zhtest.AssertTrue(t, cfg.LogErrors)
+		cfg.LogErrors = new(true)
+		zhtest.AssertTrue(t, *cfg.LogErrors)
 	})
 
 	t.Run("fields assignment", func(t *testing.T) {
 		fields := []LogField{FieldMethod, FieldPath, FieldStatus, FieldDurationHuman}
 		cfg := Config{
-			LogErrors:     true,
+			LogErrors:     new(true),
 			Fields:        fields,
 			ExcludedPaths: []string{},
 		}
@@ -76,7 +76,7 @@ func TestRequestLoggerConfig_StructAssignment(t *testing.T) {
 	t.Run("excluded paths assignment", func(t *testing.T) {
 		excludedPaths := []string{"/health", "/metrics", "/ping", "/status"}
 		cfg := Config{
-			LogErrors:     true,
+			LogErrors:     new(true),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: excludedPaths,
 		}
@@ -88,12 +88,12 @@ func TestRequestLoggerConfig_StructAssignment(t *testing.T) {
 		fields := []LogField{FieldMethod, FieldStatus, FieldDurationHuman}
 		excludedPaths := []string{"/health", "/metrics"}
 		cfg := Config{
-			LogErrors:     false,
+			LogErrors:     new(false),
 			Fields:        fields,
 			ExcludedPaths: excludedPaths,
 		}
 
-		zhtest.AssertFalse(t, cfg.LogErrors)
+		zhtest.AssertFalse(t, *cfg.LogErrors)
 		zhtest.AssertEqual(t, fields, cfg.Fields)
 		zhtest.AssertEqual(t, excludedPaths, cfg.ExcludedPaths)
 	})
@@ -103,7 +103,7 @@ func TestRequestLoggerConfig_FieldScenarios(t *testing.T) {
 	t.Run("minimal fields", func(t *testing.T) {
 		fields := []LogField{FieldMethod, FieldPath, FieldStatus}
 		cfg := Config{
-			LogErrors:     true,
+			LogErrors:     new(true),
 			Fields:        fields,
 			ExcludedPaths: []string{},
 		}
@@ -121,7 +121,7 @@ func TestRequestLoggerConfig_FieldScenarios(t *testing.T) {
 		for _, field := range allFields {
 			t.Run(string(field), func(t *testing.T) {
 				cfg := Config{
-					LogErrors:     true,
+					LogErrors:     new(true),
 					Fields:        []LogField{field},
 					ExcludedPaths: []string{},
 				}
@@ -134,7 +134,7 @@ func TestRequestLoggerConfig_FieldScenarios(t *testing.T) {
 	t.Run("duration fields", func(t *testing.T) {
 		durationFields := []LogField{FieldDurationNS, FieldDurationHuman}
 		cfg := Config{
-			LogErrors:     true,
+			LogErrors:     new(true),
 			Fields:        durationFields,
 			ExcludedPaths: []string{},
 		}
@@ -145,7 +145,7 @@ func TestRequestLoggerConfig_FieldScenarios(t *testing.T) {
 	t.Run("security fields", func(t *testing.T) {
 		securityFields := []LogField{FieldRemoteAddr, FieldClientIP, FieldUserAgent, FieldReferer}
 		cfg := Config{
-			LogErrors:     true,
+			LogErrors:     new(true),
 			Fields:        securityFields,
 			ExcludedPaths: []string{},
 		}
@@ -157,7 +157,7 @@ func TestRequestLoggerConfig_FieldScenarios(t *testing.T) {
 func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 	t.Run("empty fields", func(t *testing.T) {
 		cfg := Config{
-			LogErrors:     true,
+			LogErrors:     new(true),
 			Fields:        []LogField{},
 			ExcludedPaths: []string{},
 		}
@@ -167,7 +167,7 @@ func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 
 	t.Run("nil fields", func(t *testing.T) {
 		cfg := Config{
-			LogErrors:     true,
+			LogErrors:     new(true),
 			Fields:        nil,
 			ExcludedPaths: []string{},
 		}
@@ -176,7 +176,7 @@ func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 
 	t.Run("empty excluded paths", func(t *testing.T) {
 		cfg := Config{
-			LogErrors:     true,
+			LogErrors:     new(true),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: []string{},
 		}
@@ -186,7 +186,7 @@ func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 
 	t.Run("nil excluded paths", func(t *testing.T) {
 		cfg := Config{
-			LogErrors:     true,
+			LogErrors:     new(true),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: nil,
 		}
@@ -196,7 +196,7 @@ func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 	t.Run("empty string paths", func(t *testing.T) {
 		excludedPaths := []string{"", "/health", ""}
 		cfg := Config{
-			LogErrors:     true,
+			LogErrors:     new(true),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: excludedPaths,
 		}
@@ -206,7 +206,7 @@ func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 
 	t.Run("zero values", func(t *testing.T) {
 		cfg := Config{} // Zero values
-		zhtest.AssertFalse(t, cfg.LogErrors)
+		zhtest.AssertNil(t, cfg.LogErrors)
 		zhtest.AssertNil(t, cfg.Fields)
 		zhtest.AssertNil(t, cfg.ExcludedPaths)
 	})
@@ -219,7 +219,7 @@ func TestRequestLoggerConfig_PathPatterns(t *testing.T) {
 			"*.json", "/admin/debug/*", "/internal/status", "/ping",
 		}
 		cfg := Config{
-			LogErrors:     true,
+			LogErrors:     new(true),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: excludedPaths,
 		}
@@ -233,7 +233,7 @@ func TestRequestLoggerConfig_PathPatterns(t *testing.T) {
 			"/monitoring (internal)", "/path with spaces", "/path/with/unicode-ñ", "/endpoint@service.com",
 		}
 		cfg := Config{
-			LogErrors:     true,
+			LogErrors:     new(true),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: excludedPaths,
 		}
@@ -245,12 +245,12 @@ func TestRequestLoggerConfig_PathPatterns(t *testing.T) {
 func TestRequestLoggerConfig_StructCreation(t *testing.T) {
 	t.Run("basic struct creation", func(t *testing.T) {
 		cfg := Config{
-			LogErrors:     false,
+			LogErrors:     new(false),
 			Fields:        []LogField{FieldMethod, FieldStatus},
 			ExcludedPaths: []string{"/health", "/metrics"},
 		}
 
-		zhtest.AssertFalse(t, cfg.LogErrors)
+		zhtest.AssertFalse(t, *cfg.LogErrors)
 		zhtest.AssertEqual(t, []LogField{FieldMethod, FieldStatus}, cfg.Fields)
 		zhtest.AssertEqual(t, []string{"/health", "/metrics"}, cfg.ExcludedPaths)
 	})
@@ -258,7 +258,7 @@ func TestRequestLoggerConfig_StructCreation(t *testing.T) {
 	t.Run("default values copy", func(t *testing.T) {
 		cfg := DefaultConfig
 
-		zhtest.AssertEqual(t, DefaultConfig.LogErrors, cfg.LogErrors)
+		zhtest.AssertEqual(t, *DefaultConfig.LogErrors, *cfg.LogErrors)
 		zhtest.AssertEqual(t, DefaultConfig.Fields, cfg.Fields)
 		zhtest.AssertEqual(t, DefaultConfig.ExcludedPaths, cfg.ExcludedPaths)
 	})
@@ -279,12 +279,12 @@ func TestRequestLoggerConfig_StructCreation(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				cfg := Config{
-					LogErrors:     tt.logErrors,
+					LogErrors:     new(tt.logErrors),
 					Fields:        tt.fields,
 					ExcludedPaths: tt.excludedPaths,
 				}
 
-				zhtest.AssertEqual(t, tt.logErrors, cfg.LogErrors)
+				zhtest.AssertEqual(t, tt.logErrors, *cfg.LogErrors)
 				zhtest.AssertEqual(t, tt.fields, cfg.Fields)
 				zhtest.AssertEqual(t, tt.excludedPaths, cfg.ExcludedPaths)
 			})

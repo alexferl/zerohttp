@@ -630,7 +630,7 @@ func TestServer_RedirectHTTPConfig(t *testing.T) {
 	// Test that RedirectHTTP is stored correctly
 	server := New(Config{
 		TLS: TLSConfig{
-			RedirectHTTP: true,
+			RedirectHTTP: new(true),
 		},
 	})
 
@@ -644,11 +644,18 @@ func TestServer_RedirectHTTPByDefault(t *testing.T) {
 	zhtest.AssertTrue(t, server.redirectHTTP)
 }
 
+func TestServer_RedirectHTTPPartialConfig(t *testing.T) {
+	// A partial config must not reset the secure default.
+	server := New(Config{Addr: ":8080"})
+
+	zhtest.AssertTrue(t, server.redirectHTTP)
+}
+
 func TestServer_RedirectHTTPCanBeDisabled(t *testing.T) {
 	// Test that RedirectHTTP can be explicitly disabled
 	server := New(Config{
 		TLS: TLSConfig{
-			RedirectHTTP: false,
+			RedirectHTTP: new(false),
 		},
 	})
 

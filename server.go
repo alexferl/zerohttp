@@ -300,7 +300,7 @@ func New(cfg ...Config) *Server {
 		tlsListener:      c.TLS.Listener,
 		certFile:         c.TLS.CertFile,
 		keyFile:          c.TLS.KeyFile,
-		redirectHTTP:     c.TLS.RedirectHTTP,
+		redirectHTTP:     zconfig.OrDefault(c.TLS.RedirectHTTP, true),
 		autocertManager:  c.Extensions.AutocertManager,
 		autocertRSALegacyFallback: zconfig.OrDefault(
 			c.Extensions.AutocertRSALegacyFallback, false),

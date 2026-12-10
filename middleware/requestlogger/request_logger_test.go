@@ -108,7 +108,7 @@ func TestRequestLogger_LogLevels(t *testing.T) {
 	t.Run("logErrors disabled", func(t *testing.T) {
 		logger := &requestLoggerMockLogger{}
 		handler := &statusTestHandler{statusCode: http.StatusInternalServerError}
-		middleware := New(logger, Config{LogErrors: false})
+		middleware := New(logger, Config{LogErrors: new(false)})
 
 		req := zhtest.NewRequest(http.MethodGet, "/error").Build()
 		zhtest.TestMiddlewareWithHandler(middleware, handler, req)
@@ -116,6 +116,18 @@ func TestRequestLogger_LogLevels(t *testing.T) {
 		zhtest.AssertEqual(t, 1, len(logger.infoLogs))
 		zhtest.AssertEqual(t, 0, len(logger.errorLogs))
 	})
+}
+
+func TestRequestLogger_LogErrorsDefaultWithPartialConfig(t *testing.T) {
+	logger := &requestLoggerMockLogger{}
+	handler := &statusTestHandler{statusCode: http.StatusInternalServerError}
+	middleware := New(logger, Config{Fields: []LogField{FieldMethod}})
+
+	req := zhtest.NewRequest(http.MethodGet, "/error").Build()
+	zhtest.TestMiddlewareWithHandler(middleware, handler, req)
+
+	zhtest.AssertEqual(t, 0, len(logger.infoLogs))
+	zhtest.AssertEqual(t, 1, len(logger.errorLogs))
 }
 
 func TestRequestLogger_FieldsAndDurations(t *testing.T) {
@@ -272,7 +284,7 @@ func TestRequestLogger_MultipleOptions(t *testing.T) {
 
 func TestDefaultRequestLoggerConfig(t *testing.T) {
 	cfg := DefaultConfig
-	zhtest.AssertTrue(t, cfg.LogErrors)
+	zhtest.AssertTrue(t, *cfg.LogErrors)
 	zhtest.AssertEqual(t, 13, len(cfg.Fields))
 	zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))
 

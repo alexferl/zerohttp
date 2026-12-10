@@ -16,7 +16,7 @@ func main() {
 				CertFile: "cert.pem",
 				KeyFile:  "key.pem",
 				// RedirectHTTP defaults to true for security.
-				// Set to false to disable automatic HTTP to HTTPS redirect.
+				// Set RedirectHTTP: new(false) to disable automatic HTTP to HTTPS redirect.
 			},
 		},
 	)

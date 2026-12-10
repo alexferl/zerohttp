@@ -26,6 +26,8 @@ func TestDefaultConfigValues(t *testing.T) {
 	zhtest.AssertNil(t, cfg.Logger)
 	zhtest.AssertEqual(t, cfg.TLS.CertFile, "")
 	zhtest.AssertEqual(t, cfg.TLS.KeyFile, "")
+	zhtest.AssertNotNil(t, cfg.TLS.RedirectHTTP)
+	zhtest.AssertTrue(t, *cfg.TLS.RedirectHTTP)
 	zhtest.AssertNil(t, cfg.Extensions.AutocertManager)
 	zhtest.AssertNil(t, cfg.Server)
 	zhtest.AssertNil(t, cfg.TLS.Server)
@@ -51,6 +53,7 @@ func TestConfigZeroValues(t *testing.T) {
 	zhtest.AssertNil(t, cfg.TLS.Listener)
 	zhtest.AssertEqual(t, cfg.TLS.CertFile, "")
 	zhtest.AssertEqual(t, cfg.TLS.KeyFile, "")
+	zhtest.AssertNil(t, cfg.TLS.RedirectHTTP)
 	zhtest.AssertNil(t, cfg.Extensions.AutocertManager)
 }
 
