@@ -108,12 +108,13 @@ func (a *StorageAdapter) Close() error {
 	return a.store.Close()
 }
 
-// Lock acquires an exclusive lock for the given key.
-func (a *StorageAdapter) Lock(ctx context.Context, key string) (bool, error) {
+// Lock acquires an exclusive lease for the given key.
+func (a *StorageAdapter) Lock(ctx context.Context, key string) (storage.LockToken, bool, error) {
 	return a.locker.Lock(ctx, a.prefixKey(key), a.lockTTL)
 }
 
-// Unlock releases the lock for the given key.
-func (a *StorageAdapter) Unlock(ctx context.Context, key string) error {
-	return a.locker.Unlock(ctx, a.prefixKey(key))
+// Unlock releases the lease for the given key only if token matches the
+// current holder.
+func (a *StorageAdapter) Unlock(ctx context.Context, key string, token storage.LockToken) error {
+	return a.locker.Unlock(ctx, a.prefixKey(key), token)
 }

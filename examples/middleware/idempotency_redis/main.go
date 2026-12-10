@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,8 +14,18 @@ import (
 	zh "github.com/alexferl/zerohttp"
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/middleware/idempotency"
+	"github.com/alexferl/zerohttp/storage"
 	"github.com/redis/go-redis/v9"
 )
+
+// releaseLockScript deletes the lock key only when it still holds the caller's
+// token, so an expired lease cannot release a lock now held by someone else.
+var releaseLockScript = redis.NewScript(`
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+    return redis.call("DEL", KEYS[1])
+end
+return 0
+`)
 
 // RedisIdempotencyStore implements idempotency.Store using Redis as the backend.
 type RedisIdempotencyStore struct {
@@ -92,24 +104,50 @@ func (s *RedisIdempotencyStore) Set(ctx context.Context, key string, record idem
 	return s.client.Set(ctx, s.makeKey(key), data, ttl).Err()
 }
 
-// Lock attempts to acquire a distributed lock for the given key.
-// Returns true if lock was acquired, false if already locked.
-func (s *RedisIdempotencyStore) Lock(ctx context.Context, key string) (bool, error) {
+// newLockToken returns an opaque token that identifies a lock lease.
+func newLockToken() (storage.LockToken, error) {
+	var buf [16]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", fmt.Errorf("generate lock token: %w", err)
+	}
+	return storage.LockToken(hex.EncodeToString(buf[:])), nil
+}
+
+// Lock attempts to acquire a distributed lease for the given key.
+// Returns a non-empty token and true if the lease was acquired, or an empty
+// token and false if the key is already locked.
+func (s *RedisIdempotencyStore) Lock(ctx context.Context, key string) (storage.LockToken, bool, error) {
+	token, err := newLockToken()
+	if err != nil {
+		return "", false, err
+	}
+
 	lockKey := s.makeKey(key) + ":lock"
-	ok, err := s.client.SetArgs(ctx, lockKey, "1", redis.SetArgs{
+	ok, err := s.client.SetArgs(ctx, lockKey, string(token), redis.SetArgs{
 		Mode: "NX",
 		TTL:  s.lockTTL,
 	}).Result()
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
-	return ok != "", nil
+	if ok == "" {
+		return "", false, nil
+	}
+	return token, true, nil
 }
 
-// Unlock releases the distributed lock for the given key.
-func (s *RedisIdempotencyStore) Unlock(ctx context.Context, key string) error {
+// Unlock releases the distributed lease for the given key only if token
+// matches the current holder. A stale token leaves the new lease untouched.
+func (s *RedisIdempotencyStore) Unlock(ctx context.Context, key string, token storage.LockToken) error {
 	lockKey := s.makeKey(key) + ":lock"
-	return s.client.Del(ctx, lockKey).Err()
+	released, err := releaseLockScript.Run(ctx, s.client, []string{lockKey}, string(token)).Int64()
+	if err != nil {
+		return err
+	}
+	if released == 0 {
+		return storage.ErrLockNotHeld
+	}
+	return nil
 }
 
 // Close releases resources associated with the store.

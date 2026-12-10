@@ -10,6 +10,19 @@ import (
 // storage backend does not implement storage.Locker.
 var ErrLockNotSupported = errors.New("storage: locking not supported by backend")
 
+// ErrLockNotHeld is returned by Locker.Unlock when the lease token does not
+// match the current holder. This happens when the lease expired and another
+// caller acquired the lock, or when the caller passes a token it did not
+// receive from Lock. The lock is not released in that case.
+var ErrLockNotHeld = errors.New("storage: lock not held by token")
+
+// LockToken identifies a lock lease returned by Locker.Lock.
+//
+// Tokens are opaque: callers must pass the token they received back to
+// Locker.Unlock and must not parse or construct one. The zero value is
+// reserved for "lock not acquired".
+type LockToken string
+
 // Storage is the low-level key-value interface for storage backends.
 // Users implement this interface to provide their own storage (Redis, PostgreSQL, etc.)
 type Storage interface {
@@ -33,18 +46,29 @@ type Storage interface {
 
 // Locker is an optional interface for Storage implementations that support
 // distributed locking (required by idempotency middleware).
+//
+// A lock is a lease. Lock returns a token that identifies the acquisition, and
+// Unlock releases the lease only when called with that token. The TTL bounds
+// the lease, so a crashed or stalled holder cannot deadlock the key. Because
+// the lease can expire while the original holder is still running, Unlock must
+// use compare-and-delete: read the stored token, compare it with the presented
+// token, and delete the key only when they match. A plain DELETE is not safe,
+// since it would release a lock that another caller now holds.
 type Locker interface {
-	// Lock acquires an exclusive lock for the given key with the specified TTL.
-	// The TTL ensures the lock auto-expires if the caller crashes between Lock
-	// and Unlock, preventing permanent deadlocks.
-	// Returns true if the lock was acquired, false if already locked.
-	Lock(ctx context.Context, key string, ttl time.Duration) (bool, error)
+	// Lock acquires an exclusive lease for the given key with the specified
+	// TTL. The TTL ensures the lock auto-expires if the caller crashes between
+	// Lock and Unlock, preventing permanent deadlocks.
+	//
+	// It returns a non-empty token and true when the lock was acquired. It
+	// returns an empty token and false when the lock is already held. The
+	// returned token must be passed to Unlock to release the lease.
+	Lock(ctx context.Context, key string, ttl time.Duration) (LockToken, bool, error)
 
-	// Unlock releases the lock for the given key.
-	// Implementations SHOULD verify ownership before releasing (e.g., via a
-	// token stored at Lock time) to prevent accidental release of another
-	// holder's lock if the TTL expired. A plain DELETE is not safe.
-	Unlock(ctx context.Context, key string) error
+	// Unlock releases the lease for the given key only if token matches the
+	// current holder. Implementations must leave the lock untouched and return
+	// ErrLockNotHeld when the token is stale, for example after the TTL expired
+	// and another caller acquired the lock.
+	Unlock(ctx context.Context, key string, token LockToken) error
 }
 
 // Inspector is an optional interface for Storage implementations that support

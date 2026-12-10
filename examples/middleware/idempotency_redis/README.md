@@ -128,15 +128,19 @@ The `RedisIdempotencyStore` implements the `idempotency.Store` interface:
 type Store interface {
     Get(ctx context.Context, key string) (Record, bool, error)
     Set(ctx context.Context, key string, record Record, ttl time.Duration) error
-    Lock(ctx context.Context, key string) (bool, error)
-    Unlock(ctx context.Context, key string) error
+    Lock(ctx context.Context, key string) (storage.LockToken, bool, error)
+    Unlock(ctx context.Context, key string, token storage.LockToken) error
     Close() error
 }
 ```
 
 - **Get**: Retrieves cached responses from Redis
 - **Set**: Stores responses with TTL for automatic expiration
-- **Lock/Unlock**: Distributed locking using Redis SETNX to prevent concurrent processing
+- **Lock/Unlock**: Distributed leases using Redis `SET NX` to prevent concurrent
+  processing. `Lock` stores a random token as the lock value. `Unlock` runs a
+  compare-and-delete script that removes the key only when the token still
+  matches, so a holder whose TTL expired cannot release a lock that another
+  request acquired.
 - Records are JSON-serialized before storage
 
 **Key Format**: The idempotency key combines the header value, HTTP method, request path, and body hash:

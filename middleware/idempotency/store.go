@@ -2,8 +2,12 @@ package idempotency
 
 import (
 	"context"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/alexferl/zerohttp/storage"
 )
 
 // MemoryStore is an in-memory implementation of config.IdempotencyStore.
@@ -12,9 +16,11 @@ type MemoryStore struct {
 	mu      sync.RWMutex
 	entries map[string]*idempotencyEntry
 	maxKeys int
-	// locks tracks in-flight requests per key to prevent concurrent execution
-	locks   map[string]struct{}
-	locksMu sync.Mutex
+	// locks tracks in-flight requests per key to prevent concurrent execution.
+	// The value is the lease token that Unlock must present.
+	locks     map[string]storage.LockToken
+	locksMu   sync.Mutex
+	nextToken atomic.Uint64
 }
 
 // idempotencyEntry represents a cached idempotency response with expiry.
@@ -29,7 +35,7 @@ func NewMemoryStore(maxKeys int) *MemoryStore {
 	return &MemoryStore{
 		entries: make(map[string]*idempotencyEntry),
 		maxKeys: maxKeys,
-		locks:   make(map[string]struct{}),
+		locks:   make(map[string]storage.LockToken),
 	}
 }
 
@@ -98,24 +104,32 @@ func (s *MemoryStore) removeOldest() {
 	}
 }
 
-// Lock acquires an exclusive lock for the given key.
-// Returns true if the lock was acquired, false if the key is already locked.
-func (s *MemoryStore) Lock(_ context.Context, key string) (bool, error) {
+// Lock acquires an exclusive lease for the given key.
+// Returns a non-empty token and true if the lock was acquired, or an empty
+// token and false if the key is already locked.
+func (s *MemoryStore) Lock(_ context.Context, key string) (storage.LockToken, bool, error) {
 	s.locksMu.Lock()
 	defer s.locksMu.Unlock()
 
 	if _, exists := s.locks[key]; exists {
-		return false, nil
+		return "", false, nil
 	}
 
-	s.locks[key] = struct{}{}
-	return true, nil
+	token := storage.LockToken(strconv.FormatUint(s.nextToken.Add(1), 10))
+	s.locks[key] = token
+	return token, true, nil
 }
 
-// Unlock releases the lock for the given key.
-func (s *MemoryStore) Unlock(_ context.Context, key string) error {
+// Unlock releases the lock for the given key only if token matches the
+// current holder. It returns storage.ErrLockNotHeld for a stale token.
+func (s *MemoryStore) Unlock(_ context.Context, key string, token storage.LockToken) error {
 	s.locksMu.Lock()
 	defer s.locksMu.Unlock()
+
+	held, exists := s.locks[key]
+	if !exists || held != token {
+		return storage.ErrLockNotHeld
+	}
 
 	delete(s.locks, key)
 	return nil

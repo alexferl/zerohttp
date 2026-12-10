@@ -6,6 +6,7 @@ import (
 	"time"
 
 	zconfig "github.com/alexferl/zerohttp/internal/config"
+	"github.com/alexferl/zerohttp/storage"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -118,11 +119,11 @@ func (m *mockIdempotencyStore) Set(ctx context.Context, key string, record Recor
 	return nil
 }
 
-func (m *mockIdempotencyStore) Lock(ctx context.Context, key string) (bool, error) {
-	return true, nil
+func (m *mockIdempotencyStore) Lock(ctx context.Context, key string) (storage.LockToken, bool, error) {
+	return "mock-token", true, nil
 }
 
-func (m *mockIdempotencyStore) Unlock(ctx context.Context, key string) error {
+func (m *mockIdempotencyStore) Unlock(ctx context.Context, key string, token storage.LockToken) error {
 	return nil
 }
 

@@ -101,7 +101,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
-			locked, err := store.Lock(r.Context(), cacheKey)
+			lockToken, locked, err := store.Lock(r.Context(), cacheKey)
 			if err != nil {
 				log.GetGlobalLogger().Error("Idempotency store lock failed", log.E(err), log.F("key", cacheKey))
 				next.ServeHTTP(w, r)
@@ -149,7 +149,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			// Ensure unlock happens even if handler panics
 			defer func() {
-				if err := store.Unlock(r.Context(), cacheKey); err != nil {
+				if err := store.Unlock(r.Context(), cacheKey, lockToken); err != nil {
 					log.GetGlobalLogger().Error("Idempotency store unlock failed", log.E(err), log.F("key", cacheKey))
 				}
 			}()

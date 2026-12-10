@@ -3,6 +3,7 @@ package jwtauth
 import (
 	"context"
 	"errors"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -52,7 +53,8 @@ func (m *mockStorage) Close() error {
 type lockableMockStorage struct {
 	*mockStorage
 	mu           sync.Mutex
-	locks        map[string]bool
+	locks        map[string]storage.LockToken
+	nextLockID   uint64
 	lockCtxErr   error
 	unlockCtxErr error
 }
@@ -60,30 +62,35 @@ type lockableMockStorage struct {
 func newLockableMockStorage() *lockableMockStorage {
 	return &lockableMockStorage{
 		mockStorage: newMockStorage(),
-		locks:       make(map[string]bool),
+		locks:       make(map[string]storage.LockToken),
 	}
 }
 
-func (m *lockableMockStorage) Lock(ctx context.Context, key string, _ time.Duration) (bool, error) {
+func (m *lockableMockStorage) Lock(ctx context.Context, key string, _ time.Duration) (storage.LockToken, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.lockCtxErr = ctx.Err()
 	if m.lockCtxErr != nil {
-		return false, m.lockCtxErr
+		return "", false, m.lockCtxErr
 	}
-	if m.locks[key] {
-		return false, nil
+	if _, exists := m.locks[key]; exists {
+		return "", false, nil
 	}
-	m.locks[key] = true
-	return true, nil
+	m.nextLockID++
+	token := storage.LockToken(strconv.FormatUint(m.nextLockID, 10))
+	m.locks[key] = token
+	return token, true, nil
 }
 
-func (m *lockableMockStorage) Unlock(ctx context.Context, key string) error {
+func (m *lockableMockStorage) Unlock(ctx context.Context, key string, token storage.LockToken) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.unlockCtxErr = ctx.Err()
 	if m.unlockCtxErr != nil {
 		return m.unlockCtxErr
+	}
+	if m.locks[key] != token {
+		return storage.ErrLockNotHeld
 	}
 	delete(m.locks, key)
 	return nil
@@ -101,9 +108,9 @@ func newFailingMockStorage() *failingMockStorage {
 	return &failingMockStorage{lockableMockStorage: newLockableMockStorage()}
 }
 
-func (m *failingMockStorage) Lock(ctx context.Context, key string, ttl time.Duration) (bool, error) {
+func (m *failingMockStorage) Lock(ctx context.Context, key string, ttl time.Duration) (storage.LockToken, bool, error) {
 	if m.lockErr != nil {
-		return false, m.lockErr
+		return "", false, m.lockErr
 	}
 	return m.lockableMockStorage.Lock(ctx, key, ttl)
 }
@@ -255,7 +262,7 @@ func TestStorageAdapter_ConsumeLockInProgress(t *testing.T) {
 	consumer, err := NewConsumingStorageAdapter(store, StorageAdapterConfig{KeyPrefix: "test:"})
 	zhtest.AssertNoError(t, err)
 
-	store.locks["test:token-123:consume-lock"] = true
+	store.locks["test:token-123:consume-lock"] = storage.LockToken("held-by-another-caller")
 	consumed, err := consumer.Consume(context.Background(), "token-123", time.Minute)
 	zhtest.AssertFalse(t, consumed)
 	zhtest.AssertTrue(t, errors.Is(err, ErrConsumeInProgress))
@@ -335,6 +342,12 @@ func TestStorageAdapter_Consume(t *testing.T) {
 	consumed, err := consumer.Consume(context.Background(), "token-123", time.Minute)
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, consumed)
+
+	// Consume must release the lease with the token it acquired.
+	store.mu.Lock()
+	held := len(store.locks)
+	store.mu.Unlock()
+	zhtest.AssertEqual(t, 0, held)
 
 	consumed, err = consumer.Consume(context.Background(), "token-123", time.Minute)
 	zhtest.AssertNoError(t, err)

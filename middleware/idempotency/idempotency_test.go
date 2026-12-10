@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/alexferl/zerohttp/httpx"
+	"github.com/alexferl/zerohttp/storage"
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
@@ -518,27 +519,49 @@ func TestIdempotency_StoreLockUnlock(t *testing.T) {
 		store := NewMemoryStore(100)
 		ctx := context.Background()
 
-		// First lock should succeed
-		locked, err := store.Lock(ctx, "test-key")
+		// First lock should succeed and return a lease token
+		token1, locked, err := store.Lock(ctx, "test-key")
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertTrue(t, locked)
+		zhtest.AssertNotEqual(t, storage.LockToken(""), token1)
 
-		// Second lock should fail (already locked)
-		locked2, err := store.Lock(ctx, "test-key")
+		// Second lock should fail (already locked) and return no token
+		token2, locked2, err := store.Lock(ctx, "test-key")
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertFalse(t, locked2)
+		zhtest.AssertEqual(t, storage.LockToken(""), token2)
 
-		// Unlock should succeed
-		err = store.Unlock(ctx, "test-key")
+		// Unlock should succeed only with the token from Lock
+		err = store.Unlock(ctx, "test-key", token1)
 		zhtest.AssertNoError(t, err)
 
 		// Lock should succeed again after unlock
-		locked3, err := store.Lock(ctx, "test-key")
+		token3, locked3, err := store.Lock(ctx, "test-key")
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertTrue(t, locked3)
 
 		// Cleanup
-		_ = store.Unlock(ctx, "test-key")
+		_ = store.Unlock(ctx, "test-key", token3)
+	})
+
+	t.Run("stale token does not release the lock", func(t *testing.T) {
+		store := NewMemoryStore(100)
+		ctx := context.Background()
+
+		token, locked, err := store.Lock(ctx, "test-key")
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertTrue(t, locked)
+
+		err = store.Unlock(ctx, "test-key", "not-the-holder")
+		zhtest.AssertErrorIs(t, err, storage.ErrLockNotHeld)
+
+		// The original lease is still held.
+		_, locked2, err := store.Lock(ctx, "test-key")
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertFalse(t, locked2)
+
+		err = store.Unlock(ctx, "test-key", token)
+		zhtest.AssertNoError(t, err)
 	})
 
 	t.Run("different keys can be locked independently", func(t *testing.T) {
@@ -546,27 +569,28 @@ func TestIdempotency_StoreLockUnlock(t *testing.T) {
 		ctx := context.Background()
 
 		// Lock first key
-		locked1, err := store.Lock(ctx, "key-1")
+		token1, locked1, err := store.Lock(ctx, "key-1")
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertTrue(t, locked1)
 
 		// Lock second key should also succeed
-		locked2, err := store.Lock(ctx, "key-2")
+		token2, locked2, err := store.Lock(ctx, "key-2")
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertTrue(t, locked2)
 
 		// Cleanup
-		_ = store.Unlock(ctx, "key-1")
-		_ = store.Unlock(ctx, "key-2")
+		_ = store.Unlock(ctx, "key-1", token1)
+		_ = store.Unlock(ctx, "key-2", token2)
 	})
 
-	t.Run("unlock non-existent key is safe", func(t *testing.T) {
+	t.Run("unlock non-existent key returns ErrLockNotHeld", func(t *testing.T) {
 		store := NewMemoryStore(100)
 		ctx := context.Background()
 
-		// Unlocking a key that was never locked should not panic
-		err := store.Unlock(ctx, "never-locked")
-		zhtest.AssertNoError(t, err)
+		// Unlocking a key that was never locked must not panic and must not
+		// report success for a lease the caller does not hold.
+		err := store.Unlock(ctx, "never-locked", "some-token")
+		zhtest.AssertErrorIs(t, err, storage.ErrLockNotHeld)
 	})
 }
 
@@ -781,14 +805,14 @@ func (e *errorStore) Set(ctx context.Context, key string, record Record, ttl tim
 	return nil
 }
 
-func (e *errorStore) Lock(ctx context.Context, key string) (bool, error) {
+func (e *errorStore) Lock(ctx context.Context, key string) (storage.LockToken, bool, error) {
 	if e.failLock {
-		return false, errors.New("store lock error")
+		return "", false, errors.New("store lock error")
 	}
-	return true, nil
+	return "test-token", true, nil
 }
 
-func (e *errorStore) Unlock(ctx context.Context, key string) error {
+func (e *errorStore) Unlock(ctx context.Context, key string, token storage.LockToken) error {
 	if e.failUnlock {
 		return errors.New("store unlock error")
 	}
@@ -924,9 +948,10 @@ func TestIdempotency_PanicRecovery(t *testing.T) {
 
 		// Verify lock was released by trying to lock again
 		ctx := context.Background()
-		locked, err := store.Lock(ctx, "key-panic:POST:/api/payments:fef5c3c40c3c0f3887720d0d0bc7e26d61ebd42d82697109469727e790f35837")
+		token, locked, err := store.Lock(ctx, "key-panic:POST:/api/payments:fef5c3c40c3c0f3887720d0d0bc7e26d61ebd42d82697109469727e790f35837")
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertTrue(t, locked)
+		_ = store.Unlock(ctx, "key-panic:POST:/api/payments:fef5c3c40c3c0f3887720d0d0bc7e26d61ebd42d82697109469727e790f35837", token)
 	})
 }
 
