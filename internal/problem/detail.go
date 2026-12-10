@@ -1,13 +1,14 @@
 package problem
 
 import (
+	"bytes"
 	"encoding/json"
-	"maps"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/alexferl/zerohttp/httpx"
+	"github.com/alexferl/zerohttp/internal/status"
 )
 
 // Detail represents an RFC 9457 Problem Details response.
@@ -44,12 +45,35 @@ func NewDetail(statusCode int, detail string) *Detail {
 	}
 }
 
+// reservedMembers are the standard RFC 9457 member names. Extension fields
+// cannot use them.
+var reservedMembers = map[string]struct{}{
+	"type":     {},
+	"title":    {},
+	"status":   {},
+	"detail":   {},
+	"instance": {},
+}
+
+// isReservedMember reports whether key is a standard RFC 9457 member name.
+func isReservedMember(key string) bool {
+	_, ok := reservedMembers[key]
+	return ok
+}
+
 // MarshalJSON implements custom JSON marshaling to include extensions as top-level fields
 func (p *Detail) MarshalJSON() ([]byte, error) {
-	result := map[string]any{
-		"title":  p.Title,
-		"status": p.Status,
+	result := make(map[string]any, len(p.Extensions)+5)
+
+	// Extensions cannot override the standard RFC 9457 members.
+	for key, value := range p.Extensions {
+		if !isReservedMember(key) {
+			result[key] = value
+		}
 	}
+
+	result["title"] = p.Title
+	result["status"] = p.Status
 
 	if p.Type != "" {
 		result["type"] = p.Type
@@ -61,14 +85,16 @@ func (p *Detail) MarshalJSON() ([]byte, error) {
 		result["instance"] = p.Instance
 	}
 
-	maps.Copy(result, p.Extensions)
-
 	return json.Marshal(result)
 }
 
 // Set adds an extension field to the problem detail. Extension fields are
-// included as top-level JSON properties.
+// included as top-level JSON properties. Keys that collide with the standard
+// RFC 9457 members (type, title, status, detail, instance) are ignored.
 func (p *Detail) Set(key string, value any) {
+	if isReservedMember(key) {
+		return
+	}
 	if p.Extensions == nil {
 		p.Extensions = make(map[string]any)
 	}
@@ -105,30 +131,55 @@ func (p *Detail) ProblemDetail() *Detail {
 	return p
 }
 
-// Render writes the Detail as an HTTP response
+// Render writes the Detail as an HTTP response. The status code is validated
+// and the body is encoded before any headers are written, so errors are
+// returned without committing a response.
 func (p *Detail) Render(w http.ResponseWriter) error {
+	if err := status.Validate(p.Status); err != nil {
+		return err
+	}
+	if !status.BodyAllowed(p.Status) {
+		w.WriteHeader(p.Status)
+		return nil
+	}
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(p); err != nil {
+		return err
+	}
+
 	w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON)
 	w.WriteHeader(p.Status)
-	return json.NewEncoder(w).Encode(p)
+	_, err := w.Write(buf.Bytes())
+	return err
 }
 
 // RenderAuto writes the Detail as an HTTP response, automatically selecting the
 // content type based on the Accept header. Returns JSON if the client accepts
 // application/json or application/problem+json; otherwise returns plain text.
 func (p *Detail) RenderAuto(w http.ResponseWriter, r *http.Request) error {
-	if !AcceptsJSON(r) {
-		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlainCharset)
+	if AcceptsJSON(r) {
+		return p.Render(w)
+	}
+
+	if err := status.Validate(p.Status); err != nil {
+		return err
+	}
+	if !status.BodyAllowed(p.Status) {
 		w.WriteHeader(p.Status)
-		text := p.Detail
-		if text == "" {
-			text = p.Title
-		}
-		if text != "" {
-			_, _ = w.Write([]byte(text + "\n"))
-		}
 		return nil
 	}
-	return p.Render(w)
+
+	w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlainCharset)
+	w.WriteHeader(p.Status)
+	text := p.Detail
+	if text == "" {
+		text = p.Title
+	}
+	if text != "" {
+		_, _ = w.Write([]byte(text + "\n"))
+	}
+	return nil
 }
 
 // ValidationError represents a single validation error with optional field location information
