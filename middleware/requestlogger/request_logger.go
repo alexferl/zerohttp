@@ -53,8 +53,9 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 			bodyLoggingAllowed := isBodyLoggingAllowed(r, c.IncludedPaths)
 
 			var requestBody string
+			var requestBodyRec *requestBodyRecorder
 			if c.LogRequestBody && bodyLoggingAllowed {
-				requestBody = captureRequestBody(r, maxBodySize)
+				requestBodyRec = newRequestBodyRecorder(r, maxBodySize)
 			}
 
 			var wrapped *bodyCapturingResponseWriter
@@ -74,8 +75,8 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 			if c.LogResponseBody && bodyLoggingAllowed {
 				responseBody = maskSensitiveData(wrapped.bodyString(), c.SensitiveFields)
 			}
-			if c.LogRequestBody && bodyLoggingAllowed && requestBody != "" {
-				requestBody = maskSensitiveData(requestBody, c.SensitiveFields)
+			if requestBodyRec != nil {
+				requestBody = maskSensitiveData(requestBodyRec.bodyString(), c.SensitiveFields)
 			}
 
 			Log(logger, c, fieldMap, r, wrapped.StatusCode(), duration, requestBody, responseBody)
@@ -223,30 +224,65 @@ func (rw *bodyCapturingResponseWriter) Flush() {
 	}
 }
 
-// captureRequestBody reads and restores the request body.
-func captureRequestBody(r *http.Request, maxSize int) string {
-	if r.Body == nil || r.Body == http.NoBody {
-		return ""
+// requestBodyRecorder tees the request body into a bounded buffer as the
+// handler reads it. It never replaces or truncates the stream, so the handler
+// sees the same bytes and errors (including *http.MaxBytesError) it would see
+// without request body logging.
+type requestBodyRecorder struct {
+	io.ReadCloser
+	body      bytes.Buffer
+	maxSize   int
+	truncated bool
+}
+
+// newRequestBodyRecorder wraps r.Body when request body logging is enabled.
+// It returns nil when the body cannot be captured, including when maxSize is
+// not positive.
+func newRequestBodyRecorder(r *http.Request, maxSize int) *requestBodyRecorder {
+	if maxSize <= 0 || r.Body == nil || r.Body == http.NoBody {
+		return nil
 	}
 
-	// maxSize <= 0 means body logging is disabled
-	if maxSize <= 0 {
-		return ""
+	rec := &requestBodyRecorder{
+		ReadCloser: r.Body,
+		maxSize:    maxSize,
 	}
+	r.Body = rec
+	return rec
+}
 
-	body, err := io.ReadAll(io.LimitReader(r.Body, int64(maxSize)+1))
-
-	// Always restore the body, even on error, so downstream handlers are unaffected
-	r.Body = io.NopCloser(bytes.NewReader(body))
-
-	if err != nil {
-		return ""
+// Read records the bytes returned to the reader and passes them through
+// unchanged, including any error from the underlying body.
+func (r *requestBodyRecorder) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if n > 0 {
+		r.capture(p[:n])
 	}
+	return n, err
+}
 
-	if len(body) > maxSize {
-		return string(body[:maxSize]) + "..."
+func (r *requestBodyRecorder) capture(p []byte) {
+	remaining := r.maxSize - r.body.Len()
+	if remaining <= 0 {
+		r.truncated = true
+		return
 	}
-	return string(body)
+	if len(p) > remaining {
+		_, _ = r.body.Write(p[:remaining])
+		r.truncated = true
+		return
+	}
+	_, _ = r.body.Write(p)
+}
+
+// bodyString returns the captured body, marked with an ellipsis when the
+// handler read more than maxSize bytes.
+func (r *requestBodyRecorder) bodyString() string {
+	body := r.body.String()
+	if r.truncated {
+		return body + "..."
+	}
+	return body
 }
 
 // maskSensitiveData masks sensitive fields in JSON data.

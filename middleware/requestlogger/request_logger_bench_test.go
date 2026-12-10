@@ -374,7 +374,11 @@ func BenchmarkRequestLogger_CaptureRequestBody(b *testing.B) {
 
 			for b.Loop() {
 				req := httptest.NewRequest(http.MethodPost, "/test", bytes.NewReader(data))
-				captureRequestBody(req, 1024)
+				rec := newRequestBodyRecorder(req, 1024)
+				if rec == nil {
+					continue
+				}
+				_, _ = io.Copy(io.Discard, req.Body)
 			}
 		})
 	}
