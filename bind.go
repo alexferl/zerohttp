@@ -1,11 +1,11 @@
 package zerohttp
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -73,25 +73,44 @@ var _ Binder = (*defaultBinder)(nil)
 // defaultBinder implements the Binder interface with standard decoding
 type defaultBinder struct{}
 
+// errUnexpectedTrailingData is returned when a JSON body contains more than one
+// value. Trailing whitespace is allowed; any other byte is not.
+var errUnexpectedTrailingData = errors.New("unexpected data after JSON value")
+
 // JSON decodes JSON request body into the destination struct.
 // It configures the decoder to disallow unknown fields for stricter validation.
-// Returns an error if the JSON is malformed or contains unknown fields.
+// Returns an error if the JSON is malformed, contains unknown fields, or has
+// non-whitespace data after the first value.
 func (b *defaultBinder) JSON(r io.Reader, dst any) error {
-	// Record what the decoder read so trailing data already buffered after the
-	// first value can be rejected without a second Decode, which would block
-	// until the whole declared body arrives.
-	rr := &recordingReader{r: r}
-	decoder := json.NewDecoder(rr)
+	decoder := json.NewDecoder(r)
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(dst)
 	if err == nil {
-		offset := max(decoder.InputOffset(), 0)
-		if len(bytes.TrimSpace(rr.trailingAfter(offset))) > 0 {
-			return errors.New("unexpected data after JSON value")
+		// The decoder may have read past the value. Those bytes are already
+		// buffered, so inspect them without another Read that could block on a
+		// streaming body.
+		ok, err := onlyJSONWhitespace(decoder.Buffered())
+		if err != nil {
+			return err
 		}
-		// In-memory readers can report unread bytes without blocking.
-		if lr, ok := r.(interface{ Len() int }); ok && lr.Len() > 0 {
-			return errors.New("unexpected data after JSON value")
+		if !ok {
+			return errUnexpectedTrailingData
+		}
+
+		// In-memory readers can report how many bytes remain. Consume exactly
+		// that many so trailing data beyond the decoder's read-ahead window is
+		// rejected and trailing whitespace of any length is accepted. Reading a
+		// reader with a known remaining length cannot block waiting for EOF.
+		if lr, ok := r.(interface{ Len() int }); ok {
+			if n := lr.Len(); n > 0 {
+				ok, err := onlyJSONWhitespace(io.LimitReader(r, int64(n)))
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return errUnexpectedTrailingData
+				}
+			}
 		}
 		return nil
 	}
@@ -108,41 +127,26 @@ func (b *defaultBinder) JSON(r io.Reader, dst any) error {
 	return err
 }
 
-// maxJSONTrailingWindow bounds how many read-ahead bytes are retained for the
-// trailing-data check, so the binder does not duplicate the whole body.
-const maxJSONTrailingWindow = 4096
-
-// recordingReader keeps the most recent bytes read from the underlying reader
-// so trailing JSON data that the decoder has already buffered can be inspected
-// without a second Decode that would wait for the whole body.
-type recordingReader struct {
-	r     io.Reader
-	buf   []byte
-	total int64
-}
-
-func (rr *recordingReader) Read(p []byte) (int, error) {
-	n, err := rr.r.Read(p)
-	rr.total += int64(n)
-	if n > 0 {
-		rr.buf = append(rr.buf, p[:n]...)
-		if len(rr.buf) > maxJSONTrailingWindow {
-			rr.buf = rr.buf[len(rr.buf)-maxJSONTrailingWindow:]
+// onlyJSONWhitespace reports whether r contains only the whitespace characters
+// that JSON permits around a value: space, tab, carriage return, and newline.
+func onlyJSONWhitespace(r io.Reader) (bool, error) {
+	var buf [512]byte
+	for {
+		n, err := r.Read(buf[:])
+		for _, c := range buf[:n] {
+			switch c {
+			case ' ', '\t', '\r', '\n':
+			default:
+				return false, nil
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
 		}
 	}
-	return n, err
-}
-
-// trailingAfter returns the retained bytes that the decoder read past offset.
-func (rr *recordingReader) trailingAfter(offset int64) []byte {
-	if offset >= rr.total {
-		return nil
-	}
-	n := rr.total - offset
-	if n <= int64(len(rr.buf)) {
-		return rr.buf[int64(len(rr.buf))-n:]
-	}
-	return rr.buf
 }
 
 // Form binds form data from a url.Values to a destination struct.
@@ -307,22 +311,25 @@ func setFieldValue(field reflect.Value, values []string) error {
 		field.SetString(values[0])
 
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		val, err := strconv.ParseInt(values[0], 10, 64)
+		bitSize := field.Type().Bits()
+		val, err := strconv.ParseInt(values[0], 10, bitSize)
 		if err != nil {
 			return fmt.Errorf("invalid integer: %s", values[0])
 		}
 		field.SetInt(val)
 
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		val, err := strconv.ParseUint(values[0], 10, 64)
+		bitSize := field.Type().Bits()
+		val, err := strconv.ParseUint(values[0], 10, bitSize)
 		if err != nil {
 			return fmt.Errorf("invalid unsigned integer: %s", values[0])
 		}
 		field.SetUint(val)
 
 	case reflect.Float32, reflect.Float64:
-		val, err := strconv.ParseFloat(values[0], 64)
-		if err != nil {
+		bitSize := field.Type().Bits()
+		val, err := strconv.ParseFloat(values[0], bitSize)
+		if err != nil || math.IsInf(val, 0) || math.IsNaN(val) {
 			return fmt.Errorf("invalid float: %s", values[0])
 		}
 		field.SetFloat(val)

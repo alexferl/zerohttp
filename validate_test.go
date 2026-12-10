@@ -240,6 +240,51 @@ func TestBindAndValidate_HeadMethod(t *testing.T) {
 	zhtest.AssertEqual(t, "John", dst.Name)
 }
 
+func TestBindAndValidate_EmptyJSONBody(t *testing.T) {
+	type TestRequest struct {
+		Name string `json:"name"`
+	}
+
+	for _, method := range []string{http.MethodGet, http.MethodDelete, http.MethodPost} {
+		t.Run(method, func(t *testing.T) {
+			req := httptest.NewRequest(method, "/test", http.NoBody)
+			req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+
+			var dst TestRequest
+			err := BindAndValidate(req, &dst)
+			zhtest.AssertNoError(t, err)
+			zhtest.AssertEqual(t, "", dst.Name)
+		})
+	}
+}
+
+func TestBindAndValidate_EmptyJSONBodyStillValidates(t *testing.T) {
+	req := httptest.NewRequest(http.MethodDelete, "/test", http.NoBody)
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+
+	var dst struct {
+		Name string `json:"name" validate:"required"`
+	}
+	err := BindAndValidate(req, &dst)
+	zhtest.AssertError(t, err)
+	zhtest.AssertFalse(t, IsBindError(err))
+	zhtest.AssertTrue(t, IsValidationError(err))
+}
+
+func TestBindAndValidate_EmptyJSONBodyUnknownLength(t *testing.T) {
+	// A chunked request can have an unknown ContentLength and still send an
+	// empty body; the decoder reports io.EOF and that must not be a 400.
+	req := httptest.NewRequest(http.MethodDelete, "/test", strings.NewReader(""))
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+	req.ContentLength = -1
+
+	var dst struct {
+		Name string `json:"name"`
+	}
+	err := BindAndValidate(req, &dst)
+	zhtest.AssertNoError(t, err)
+}
+
 func TestBindAndValidate_DefaultToJSON(t *testing.T) {
 	// Unknown content-type on POST should default to JSON
 	req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(`{"name":"John"}`))

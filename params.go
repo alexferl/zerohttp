@@ -25,6 +25,7 @@ package zerohttp
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"strconv"
 )
 
@@ -83,90 +84,53 @@ func ParamAs[T ParamType](r *http.Request, name string) (T, error) {
 		return zero, fmt.Errorf("parameter %q not found", name)
 	}
 
-	switch any(zero).(type) {
-	case string:
-		return any(val).(T), nil
-	case int:
-		n, err := strconv.Atoi(val)
+	n, err := convertParamValue[T](val)
+	if err != nil {
+		return zero, fmt.Errorf("parameter %q: %w", name, err)
+	}
+	return n, nil
+}
+
+// convertParamValue converts a string parameter to T. It switches on the
+// underlying kind so named types satisfy the ParamType constraint, and parses
+// numbers at T's bit width so overflow is rejected.
+func convertParamValue[T ParamType](val string) (T, error) {
+	var zero T
+	t := reflect.TypeFor[T]()
+	v := reflect.New(t).Elem()
+
+	switch t.Kind() {
+	case reflect.String:
+		v.SetString(val)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		n, err := strconv.ParseInt(val, 10, t.Bits())
 		if err != nil {
-			return zero, fmt.Errorf("parameter %q: invalid int: %w", name, err)
+			return zero, fmt.Errorf("invalid %s: %w", t.Kind(), err)
 		}
-		return any(n).(T), nil
-	case int8:
-		n, err := strconv.ParseInt(val, 10, 8)
+		v.SetInt(n)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		n, err := strconv.ParseUint(val, 10, t.Bits())
 		if err != nil {
-			return zero, fmt.Errorf("parameter %q: invalid int8: %w", name, err)
+			return zero, fmt.Errorf("invalid %s: %w", t.Kind(), err)
 		}
-		return any(int8(n)).(T), nil
-	case int16:
-		n, err := strconv.ParseInt(val, 10, 16)
+		v.SetUint(n)
+	case reflect.Float32, reflect.Float64:
+		n, err := strconv.ParseFloat(val, t.Bits())
 		if err != nil {
-			return zero, fmt.Errorf("parameter %q: invalid int16: %w", name, err)
+			return zero, fmt.Errorf("invalid %s: %w", t.Kind(), err)
 		}
-		return any(int16(n)).(T), nil
-	case int32:
-		n, err := strconv.ParseInt(val, 10, 32)
-		if err != nil {
-			return zero, fmt.Errorf("parameter %q: invalid int32: %w", name, err)
-		}
-		return any(int32(n)).(T), nil
-	case int64:
-		n, err := strconv.ParseInt(val, 10, 64)
-		if err != nil {
-			return zero, fmt.Errorf("parameter %q: invalid int64: %w", name, err)
-		}
-		return any(n).(T), nil
-	case uint:
-		n, err := strconv.ParseUint(val, 10, 0)
-		if err != nil {
-			return zero, fmt.Errorf("parameter %q: invalid uint: %w", name, err)
-		}
-		return any(uint(n)).(T), nil
-	case uint8:
-		n, err := strconv.ParseUint(val, 10, 8)
-		if err != nil {
-			return zero, fmt.Errorf("parameter %q: invalid uint8: %w", name, err)
-		}
-		return any(uint8(n)).(T), nil
-	case uint16:
-		n, err := strconv.ParseUint(val, 10, 16)
-		if err != nil {
-			return zero, fmt.Errorf("parameter %q: invalid uint16: %w", name, err)
-		}
-		return any(uint16(n)).(T), nil
-	case uint32:
-		n, err := strconv.ParseUint(val, 10, 32)
-		if err != nil {
-			return zero, fmt.Errorf("parameter %q: invalid uint32: %w", name, err)
-		}
-		return any(uint32(n)).(T), nil
-	case uint64:
-		n, err := strconv.ParseUint(val, 10, 64)
-		if err != nil {
-			return zero, fmt.Errorf("parameter %q: invalid uint64: %w", name, err)
-		}
-		return any(n).(T), nil
-	case float32:
-		n, err := strconv.ParseFloat(val, 32)
-		if err != nil {
-			return zero, fmt.Errorf("parameter %q: invalid float32: %w", name, err)
-		}
-		return any(float32(n)).(T), nil
-	case float64:
-		n, err := strconv.ParseFloat(val, 64)
-		if err != nil {
-			return zero, fmt.Errorf("parameter %q: invalid float64: %w", name, err)
-		}
-		return any(n).(T), nil
-	case bool:
+		v.SetFloat(n)
+	case reflect.Bool:
 		n, err := strconv.ParseBool(val)
 		if err != nil {
-			return zero, fmt.Errorf("parameter %q: invalid bool: %w", name, err)
+			return zero, fmt.Errorf("invalid %s: %w", t.Kind(), err)
 		}
-		return any(n).(T), nil
+		v.SetBool(n)
 	default:
-		return zero, fmt.Errorf("parameter %q: unsupported type", name)
+		return zero, fmt.Errorf("unsupported type %s", t.Kind())
 	}
+
+	return v.Interface().(T), nil
 }
 
 // ParamAsOrDefault extracts and converts a path parameter to type T,
