@@ -17,7 +17,7 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 2. B1. Config default merge
 3. A2. HMAC canonicalization (done in #259)
 4. A3. JWT expiration and claims (done in #260)
-5. A4. CORS Vary and credentials
+5. A4. CORS Vary and credentials (done in #261)
 6. A5. pprof exposure
 7. F1. Core storage lock contract
 8. F2. Redis lock ownership
@@ -47,11 +47,12 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
   - Done when: no-exp tokens are rejected, `(nil, nil)` from a store is rejected, refresh retains roles/scopes/tenant/audience claims, and logout revocation works.
   - Completed in: [#260](https://github.com/alexferl/zerohttp/pull/260).
 
-- [ ] **A4. CORS Vary and credentials**
+- [x] **A4. CORS Vary and credentials**
   - Findings: `O-1`, `O-2`, `O-3`
   - Scope: always emit `Vary: Origin` when reflecting an origin, emit the method and header Vary tokens on preflight, reject wildcard origins with `AllowCredentials`, and support wildcard methods and headers.
   - Depends on: none.
   - Done when: shared-cache poisoning tests pass, wildcard plus credentials is rejected, and preflight responses carry the required Vary tokens.
+  - Completed in: [#261](https://github.com/alexferl/zerohttp/pull/261).
 
 - [ ] **A5. pprof exposure**
   - Findings: `P1`, `P3`, `P5` (include `P4` if touching comparison code)
