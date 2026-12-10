@@ -1,6 +1,7 @@
 package pprof
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -108,6 +109,7 @@ func TestNewWithPartialConfig(t *testing.T) {
 	// Other fields should use defaults
 	zhtest.AssertTrue(t, *pp.Config.EnableIndex)
 	zhtest.AssertTrue(t, *pp.Config.EnableHeap)
+	zhtest.AssertTrue(t, *pp.Config.EnableAllocs)
 	zhtest.AssertEqual(t, 2, len(pp.Config.AllowedIPs))
 }
 
@@ -119,6 +121,7 @@ func TestDefaultConfig(t *testing.T) {
 	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableSymbol, false))
 	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableTrace, false))
 	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableHeap, false))
+	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableAllocs, false))
 	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableGoroutine, false))
 	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableThreadCreate, false))
 	zhtest.AssertTrue(t, zconfig.OrDefault(DefaultConfig.EnableBlock, false))
@@ -462,10 +465,90 @@ func TestExtractClientIP_EmptyXForwardedFor(t *testing.T) {
 
 // Test generateRandomPassword generates non-empty password
 func TestGenerateRandomPassword(t *testing.T) {
-	pw1 := generateRandomPassword()
+	pw1, err := generateRandomPassword()
+	zhtest.AssertNoError(t, err)
 	zhtest.AssertNotEmpty(t, pw1)
 
 	// Should generate different passwords each time
-	pw2 := generateRandomPassword()
+	pw2, err := generateRandomPassword()
+	zhtest.AssertNoError(t, err)
 	zhtest.AssertNotEqual(t, pw1, pw2)
+}
+
+func TestGenerateRandomPasswordFailure(t *testing.T) {
+	old := randRead
+	randRead = func([]byte) (int, error) { return 0, errors.New("entropy unavailable") }
+	t.Cleanup(func() { randRead = old })
+
+	_, err := generateRandomPassword()
+	zhtest.AssertError(t, err)
+
+	zhtest.AssertPanicContains(t, func() {
+		New(zh.New())
+	}, "failed to generate authentication password")
+}
+
+func TestNewWithPartialAuthConfigPanics(t *testing.T) {
+	tests := []struct {
+		name string
+		auth AuthConfig
+	}{
+		{name: "username only", auth: AuthConfig{Username: "admin"}},
+		{name: "password only", auth: AuthConfig{Password: "secret"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			zhtest.AssertPanicContains(t, func() {
+				New(zh.New(), Config{Auth: &tt.auth})
+			}, "requires both Username and Password")
+		})
+	}
+}
+
+func TestDisabledProfilesUnreachableThroughIndex(t *testing.T) {
+	cfg := DefaultConfig
+	cfg.EnableHeap = new(false)
+	cfg.EnableAllocs = new(false)
+	cfg.EnableGoroutine = new(false)
+	cfg.EnableBlock = new(false)
+	cfg.EnableMutex = new(false)
+	cfg.EnableThreadCreate = new(false)
+	cfg.EnableCmdline = new(false)
+	cfg.EnableProfile = new(false)
+	cfg.EnableSymbol = new(false)
+	cfg.EnableTrace = new(false)
+	app, _ := setupPProf(t, &cfg)
+
+	for _, path := range []string{
+		"/debug/pprof/heap",
+		"/debug/pprof/allocs",
+		"/debug/pprof/goroutine",
+		"/debug/pprof/block",
+		"/debug/pprof/mutex",
+		"/debug/pprof/threadcreate",
+		"/debug/pprof/cmdline",
+		"/debug/pprof/profile",
+		"/debug/pprof/symbol",
+		"/debug/pprof/trace",
+	} {
+		rec := makeRequest(t, app, http.MethodGet, path, "", "")
+		zhtest.AssertEqual(t, http.StatusNotFound, rec.Code)
+	}
+
+	// The index itself remains available.
+	rec := makeRequest(t, app, http.MethodGet, "/debug/pprof/", "", "")
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+}
+
+func TestAllocsEndpoint(t *testing.T) {
+	app, _ := setupPProf(t, nil)
+	rec := makeRequest(t, app, http.MethodGet, "/debug/pprof/allocs", "", "")
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+
+	cfg := DefaultConfig
+	cfg.EnableAllocs = new(false)
+	app, _ = setupPProf(t, &cfg)
+	rec = makeRequest(t, app, http.MethodGet, "/debug/pprof/allocs", "", "")
+	zhtest.AssertEqual(t, http.StatusNotFound, rec.Code)
 }

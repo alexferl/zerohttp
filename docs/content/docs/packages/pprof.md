@@ -26,12 +26,13 @@ Profiles are available under `http://localhost:8080/debug/pprof/`. When `Auth` i
 | `GET /debug/pprof/symbol` | Symbol lookup |
 | `GET /debug/pprof/trace` | Execution trace |
 | `GET /debug/pprof/heap` | Heap profile |
+| `GET /debug/pprof/allocs` | Allocation profile |
 | `GET /debug/pprof/goroutine` | Goroutine profile |
 | `GET /debug/pprof/threadcreate` | Thread creation profile |
 | `GET /debug/pprof/block` | Block profile |
 | `GET /debug/pprof/mutex` | Mutex profile |
 
-Each handler can be disabled with the matching `Enable*` field (`EnableIndex`, `EnableCmdline`, `EnableProfile`, `EnableSymbol`, `EnableTrace`, `EnableHeap`, `EnableGoroutine`, `EnableThreadCreate`, `EnableBlock`, `EnableMutex`).
+Each handler can be disabled with the matching `Enable*` field (`EnableIndex`, `EnableCmdline`, `EnableProfile`, `EnableSymbol`, `EnableTrace`, `EnableHeap`, `EnableAllocs`, `EnableGoroutine`, `EnableThreadCreate`, `EnableBlock`, `EnableMutex`). Disabled profiles are unreachable through the index page as well as their direct paths.
 
 ## Configuration
 
@@ -42,7 +43,7 @@ Each handler can be disabled with the matching `Enable*` field (`EnableIndex`, `
 | `AllowedIPs` | `127.0.0.1/8`, `::1/128` | IP and CIDR allowlist |
 | `Enable*` | true | Toggle individual profiles |
 
-Set `Auth: &pprof.AuthConfig{}` with empty username and password to disable authentication. Set `AllowedIPs` to an empty slice to allow any IP, keeping auth in place.
+Set `Auth: &pprof.AuthConfig{}` with empty username and password to disable authentication. A partial `AuthConfig` with only one field set panics, so an account with an empty username or password cannot be created. If the random password cannot be generated, `pprof.New` panics instead of falling back to a known password. Set `AllowedIPs` to an empty slice to allow any IP, keeping auth in place.
 
 Custom credentials and prefix:
 
