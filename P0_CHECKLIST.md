@@ -5,6 +5,7 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 ## Rules
 
 - Work on the long-lived `v2` branch. Use one short-lived branch per checklist item.
+- Update the matching checkbox in this file in the same PR that completes the workstream.
 - Keep P0 PRs focused. Do not mix in P1 cleanup, path rewrites, or documentation work.
 - Every PR adds a regression test that uses the public API, not internals.
 - Run `go test ./... -race`, `go vet`, and `govulncheck` before merge.
@@ -12,7 +13,7 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 
 ## Start here: first 10 PRs
 
-1. A1. Path filter bypass
+1. A1. Path filter bypass (done in #257)
 2. B1. Config default merge
 3. A2. HMAC canonicalization
 4. A3. JWT expiration and claims
@@ -25,11 +26,12 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 
 ## Track A: Security middleware
 
-- [ ] **A1. Path filter bypass**
+- [x] **A1. Path filter bypass**
   - Findings: `CC-1`
-  - Scope: one shared filter helper using `r.URL.EscapedPath()` or the matched route pattern. Update every middleware that currently uses `OriginalPath` for an exclusion: API key, basic, JWT, HMAC, CSRF, mTLS, security headers, host, CORS, digest, tracer, and cache.
+  - Scope: one shared filter helper. Exclusions use the escaped request path; inclusions match either the escaped or decoded path so percent-encoded characters cannot hide a routed path. Update every middleware that currently uses `OriginalPath` for an exclusion: API key, basic, JWT, HMAC, CSRF, mTLS, security headers, host, CORS, digest, tracer, and cache.
   - Depends on: none.
-  - Done when: `/public%2Fsecret` cannot skip an excluded `/public/` prefix and reach a protected wildcard route. Every affected middleware has a regression test.
+  - Done when: `/public%2Fsecret` cannot skip an excluded `/public/` prefix and reach a protected wildcard route. Every affected middleware has a regression test. Encoded unreserved characters also cannot bypass an included prefix.
+  - Completed in: [#257](https://github.com/alexferl/zerohttp/pull/257).
 
 - [ ] **A2. HMAC canonicalization**
   - Findings: `CC-2`, `H-1`, `H-3`, `H-5`, `H-8`
