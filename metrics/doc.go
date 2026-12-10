@@ -57,6 +57,17 @@
 //	    },
 //	})
 //
+// # Sharing the Registry
+//
+// Server.Metrics returns the application registry after construction, so
+// background components can share it:
+//
+//	app := zh.New(zh.Config{Metrics: metrics.Config{Enabled: new(true)}})
+//	worker := NewWorker(app.Metrics())
+//
+// To supply a registry before constructing the server, set [Config.Registry].
+// The caller owns that registry.
+//
 // # Safe Registry
 //
 // Use [SafeRegistry] to handle cases where metrics might be disabled:

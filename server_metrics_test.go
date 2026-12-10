@@ -28,6 +28,28 @@ func TestServer_MetricsDisabledByDefault(t *testing.T) {
 	zhtest.AssertNil(t, srv.Metrics())
 }
 
+func TestServer_MetricsUsesProvidedRegistry(t *testing.T) {
+	reg := metrics.NewRegistry()
+	srv := New(Config{
+		Metrics: metrics.Config{
+			Enabled:  new(true),
+			Registry: reg,
+		},
+	})
+	if got := srv.Metrics(); got != reg {
+		t.Fatalf("Metrics() = %v, want the provided registry", got)
+	}
+}
+
+func TestServer_MetricsProvidedRegistryIgnoredWhenDisabled(t *testing.T) {
+	srv := New(Config{
+		Metrics: metrics.Config{
+			Registry: metrics.NewRegistry(),
+		},
+	})
+	zhtest.AssertNil(t, srv.Metrics())
+}
+
 // TestServer_MetricsServerAddrDefault verifies that ServerAddr defaults to localhost:9090
 // when metrics are explicitly enabled but ServerAddr is not explicitly set (nil).
 func TestServer_MetricsServerAddrDefault(t *testing.T) {

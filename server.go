@@ -1013,6 +1013,9 @@ func createMetricsRegistry(c Config) metrics.Registry {
 	if c.Metrics.Enabled == nil || !*c.Metrics.Enabled {
 		return nil
 	}
+	if c.Metrics.Registry != nil {
+		return c.Metrics.Registry
+	}
 	return metrics.NewRegistry()
 }
 

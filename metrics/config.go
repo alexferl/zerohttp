@@ -9,6 +9,13 @@ type Config struct {
 	// Default: nil (disabled)
 	Enabled *bool
 
+	// Registry, if set and metrics are enabled, is used instead of creating a
+	// new registry. The caller owns the registry. This allows components
+	// constructed outside the HTTP request path, such as background workers
+	// and SSE broadcasters, to share the application's registry.
+	// Default: nil (a new registry is created when enabled).
+	Registry Registry
+
 	// Endpoint is the path where metrics are exposed.
 	// Default: "/metrics"
 	Endpoint string
