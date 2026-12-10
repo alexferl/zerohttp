@@ -32,7 +32,12 @@
 //	})
 //
 // If Auth is nil, a secure password is auto-generated and available via pp.Auth.
+// If password generation fails, New panics instead of using a known fallback.
 // Set Auth to &AuthConfig{} with empty Username/Password to disable auth.
+// A partial AuthConfig with only one field set panics.
+//
+// Disabling a profile prevents it from being served directly or through the
+// index page. The allocs profile has its own EnableAllocs toggle.
 //
 // # Available Endpoints
 //

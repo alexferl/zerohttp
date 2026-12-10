@@ -2,7 +2,9 @@ package pprof
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
+	"fmt"
 	"net"
 	"net/http"
 	stdpprof "net/http/pprof"
@@ -59,6 +61,11 @@ type Config struct {
 	// Default: nil
 	EnableHeap *bool
 
+	// EnableAllocs enables the allocs profile endpoint
+	// nil = use default (true)
+	// Default: nil
+	EnableAllocs *bool
+
 	// EnableGoroutine enables the goroutine profile endpoint
 	// nil = use default (true)
 	// Default: nil
@@ -80,8 +87,9 @@ type Config struct {
 	EnableMutex *bool
 
 	// Auth is the basic auth configuration.
-	// If nil, a random password will be generated.
-	// Set to &AuthConfig{} with empty Username/Password to disable auth.
+	// If nil, a random password will be generated and New panics if generation
+	// fails. Set to &AuthConfig{} with empty Username/Password to disable auth.
+	// A partial AuthConfig with only Username or only Password panics.
 	// Default: nil (auto-generates secure password)
 	Auth *AuthConfig
 
@@ -92,7 +100,10 @@ type Config struct {
 	AllowedIPs []string
 }
 
-// AuthConfig holds basic authentication configuration
+// AuthConfig holds basic authentication configuration.
+// Username and Password must both be set, or both be empty to disable
+// authentication. A partial config panics so an account cannot be created
+// with an empty password.
 type AuthConfig struct {
 	// Username for basic auth
 	// Default: "pprof"
@@ -113,6 +124,7 @@ var DefaultConfig = Config{
 	EnableSymbol:       new(true),
 	EnableTrace:        new(true),
 	EnableHeap:         new(true),
+	EnableAllocs:       new(true),
 	EnableGoroutine:    new(true),
 	EnableThreadCreate: new(true),
 	EnableBlock:        new(true),
@@ -133,11 +145,15 @@ func New(app *zh.Server, cfg ...Config) *PProf {
 	}
 
 	prefix := c.Prefix
-	auth := c.Auth
 	logger := app.Logger()
 
+	auth := c.Auth
 	if auth == nil {
-		password := generateRandomPassword()
+		password, err := generateRandomPassword()
+		if err != nil {
+			// Never expose profiling endpoints with a known fallback password.
+			panic("pprof: failed to generate authentication password: " + err.Error())
+		}
 		auth = &AuthConfig{
 			Username: "pprof",
 			Password: password,
@@ -147,6 +163,8 @@ func New(app *zh.Server, cfg ...Config) *PProf {
 		logger.Warn("pprof endpoints enabled without authentication",
 			log.F("endpoint", prefix),
 		)
+	} else if auth.Username == "" || auth.Password == "" {
+		panic("pprof: AuthConfig requires both Username and Password, or both empty to disable authentication")
 	}
 
 	// Parse allowed IPs (nil means use default localhost-only)
@@ -195,8 +213,17 @@ func New(app *zh.Server, cfg ...Config) *PProf {
 		return handler
 	}
 
+	enabledProfiles := map[string]bool{
+		"allocs":       zconfig.OrDefault(c.EnableAllocs, true),
+		"block":        zconfig.OrDefault(c.EnableBlock, true),
+		"goroutine":    zconfig.OrDefault(c.EnableGoroutine, true),
+		"heap":         zconfig.OrDefault(c.EnableHeap, true),
+		"mutex":        zconfig.OrDefault(c.EnableMutex, true),
+		"threadcreate": zconfig.OrDefault(c.EnableThreadCreate, true),
+	}
+
 	if zconfig.OrDefault(c.EnableIndex, true) {
-		app.GET(prefix+"/", wrapFunc(stdpprof.Index))
+		app.GET(prefix+"/", wrapFunc(indexHandler(prefix, enabledProfiles)))
 	}
 	if zconfig.OrDefault(c.EnableCmdline, true) {
 		app.GET(prefix+"/cmdline", wrapFunc(stdpprof.Cmdline))
@@ -214,6 +241,9 @@ func New(app *zh.Server, cfg ...Config) *PProf {
 	if zconfig.OrDefault(c.EnableHeap, true) {
 		app.GET(prefix+"/heap", wrapHandler(stdpprof.Handler("heap")))
 	}
+	if zconfig.OrDefault(c.EnableAllocs, true) {
+		app.GET(prefix+"/allocs", wrapHandler(stdpprof.Handler("allocs")))
+	}
 	if zconfig.OrDefault(c.EnableGoroutine, true) {
 		app.GET(prefix+"/goroutine", wrapHandler(stdpprof.Handler("goroutine")))
 	}
@@ -230,14 +260,44 @@ func New(app *zh.Server, cfg ...Config) *PProf {
 	return pp
 }
 
-// generateRandomPassword generates a secure random password
-func generateRandomPassword() string {
-	b := make([]byte, 24)
-	if _, err := rand.Read(b); err != nil {
-		// Fallback to a default if crypto/rand fails (extremely unlikely)
-		return "pprof-fallback-password-change-me"
+// indexHandler wraps standard pprof index routing so profiles disabled in the
+// configuration cannot be reached through the index subtree.
+func indexHandler(prefix string, enabled map[string]bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name, ok := indexProfileName(r.URL.Path, prefix)
+		if !ok || (name != "" && !enabled[name]) {
+			http.NotFound(w, r)
+			return
+		}
+		if name == "" {
+			stdpprof.Index(w, r)
+			return
+		}
+		stdpprof.Handler(name).ServeHTTP(w, r)
 	}
-	return base64.URLEncoding.EncodeToString(b)
+}
+
+func indexProfileName(path, prefix string) (string, bool) {
+	if path == prefix || path == prefix+"/" {
+		return "", true
+	}
+	name, ok := strings.CutPrefix(path, prefix+"/")
+	if !ok {
+		return "", false
+	}
+	return name, true
+}
+
+// randRead is a test seam for simulating entropy failures.
+var randRead = rand.Read
+
+// generateRandomPassword generates a secure random password.
+func generateRandomPassword() (string, error) {
+	b := make([]byte, 24)
+	if _, err := randRead(b); err != nil {
+		return "", fmt.Errorf("generate password: %w", err)
+	}
+	return base64.URLEncoding.EncodeToString(b), nil
 }
 
 // adaptHandler adapts a standard http.Handler to zerohttp's HandlerFunc
@@ -258,23 +318,13 @@ func adaptHandlerFunc(fn http.HandlerFunc) zh.HandlerFunc {
 
 // authHandler wraps a handler with basic authentication
 func authHandler(auth *AuthConfig, h http.Handler) zh.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		user, pass, ok := r.BasicAuth()
-		if !ok || user != auth.Username || pass != auth.Password {
-			w.Header().Set(httpx.HeaderWWWAuthenticate, `Basic realm="pprof"`)
-			w.WriteHeader(http.StatusUnauthorized)
-			return nil
-		}
-		h.ServeHTTP(w, r)
-		return nil
-	}
+	return authHandlerFunc(auth, h.ServeHTTP)
 }
 
 // authHandlerFunc wraps a handler function with basic authentication
 func authHandlerFunc(auth *AuthConfig, fn http.HandlerFunc) zh.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		user, pass, ok := r.BasicAuth()
-		if !ok || user != auth.Username || pass != auth.Password {
+		if !basicAuthMatches(auth, r) {
 			w.Header().Set(httpx.HeaderWWWAuthenticate, `Basic realm="pprof"`)
 			w.WriteHeader(http.StatusUnauthorized)
 			return nil
@@ -282,6 +332,18 @@ func authHandlerFunc(auth *AuthConfig, fn http.HandlerFunc) zh.HandlerFunc {
 		fn(w, r)
 		return nil
 	}
+}
+
+// basicAuthMatches compares both credentials in constant time. Both comparisons
+// always run so the timing does not reveal which field was wrong.
+func basicAuthMatches(auth *AuthConfig, r *http.Request) bool {
+	user, pass, ok := r.BasicAuth()
+	if !ok {
+		return false
+	}
+	userMatches := subtle.ConstantTimeCompare([]byte(user), []byte(auth.Username)) == 1
+	passMatches := subtle.ConstantTimeCompare([]byte(pass), []byte(auth.Password)) == 1
+	return userMatches && passMatches
 }
 
 // ipCheckHandler wraps a handler with IP allowlist checking

@@ -30,6 +30,7 @@ All pprof endpoints are available at `/debug/pprof/`:
 | `GET /debug/pprof/symbol`       | Symbol lookup                   |
 | `GET /debug/pprof/trace`        | Execution trace                 |
 | `GET /debug/pprof/heap`         | Heap memory profile             |
+| `GET /debug/pprof/allocs`       | Allocation profile              |
 | `GET /debug/pprof/goroutine`    | Goroutine stack dump            |
 | `GET /debug/pprof/threadcreate` | OS thread creation profile      |
 | `GET /debug/pprof/block`        | Blocking operations profile     |
@@ -94,6 +95,7 @@ pp := pprof.New(app, pprof.Config{
 ## Security Notes
 
 - pprof endpoints are **localhost-only** by default
-- A random secure password is auto-generated when no auth config is provided
+- A random secure password is auto-generated when no auth config is provided; generation failure stops startup
+- Partial auth configs in which only a username or only a password is set panic
 - Always use authentication in production environments
 - Consider disabling pprof entirely in production if not needed
