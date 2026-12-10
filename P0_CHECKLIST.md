@@ -16,7 +16,7 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 1. A1. Path filter bypass (done in #257)
 2. B1. Config default merge
 3. A2. HMAC canonicalization (done in #259)
-4. A3. JWT expiration and claims
+4. A3. JWT expiration and claims (done in #260)
 5. A4. CORS Vary and credentials
 6. A5. pprof exposure
 7. F1. Core storage lock contract
@@ -40,11 +40,12 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
   - Done when: changing a required header, rewriting the timestamp, changing path spelling, or presigning with `Content-Type` cannot produce a valid signature, and mismatches return 401.
   - Completed in: [#259](https://github.com/alexferl/zerohttp/pull/259).
 
-- [ ] **A3. JWT expiration and claims**
+- [x] **A3. JWT expiration and claims**
   - Findings: `J-1`, `J-2`, `J-3`, `J-6`
   - Scope: require `exp` by default, reject nil claims with a nil error, deep-copy claims, preserve custom claims on refresh through a hook, and split validation from generation/revocation.
   - Depends on: none.
   - Done when: no-exp tokens are rejected, `(nil, nil)` from a store is rejected, refresh retains roles/scopes/tenant/audience claims, and logout revocation works.
+  - Completed in: [#260](https://github.com/alexferl/zerohttp/pull/260).
 
 - [ ] **A4. CORS Vary and credentials**
   - Findings: `O-1`, `O-2`, `O-3`
