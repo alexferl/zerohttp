@@ -149,20 +149,12 @@ func TestCORSCredentials(t *testing.T) {
 }
 
 func TestCORSCredentialsWithWildcard(t *testing.T) {
-	mw := New(Config{
-		AllowedOrigins:   []string{"*"},
-		AllowCredentials: true,
-	})
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	req.Header.Set(httpx.HeaderOrigin, "https://example.com")
-	rr := httptest.NewRecorder()
-	mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})).ServeHTTP(rr, req)
-
-	zhtest.AssertWith(t, rr).
-		Header(httpx.HeaderAccessControlAllowOrigin, "https://example.com").
-		Header(httpx.HeaderAccessControlAllowCredentials, "true")
+	zhtest.AssertPanicContains(t, func() {
+		_ = New(Config{
+			AllowedOrigins:   []string{"*"},
+			AllowCredentials: true,
+		})
+	}, "AllowCredentials cannot be used with wildcard AllowedOrigins")
 }
 
 func TestCORSExposedHeaders(t *testing.T) {
@@ -567,8 +559,8 @@ func TestCORS_VaryOrigin(t *testing.T) {
 			expectWildcard: true,
 		},
 		{
-			name:           "wildcard with credentials echoes origin and sets Vary",
-			cfg:            Config{AllowedOrigins: []string{"*"}, AllowCredentials: true},
+			name:           "specific origin with credentials echoes origin and sets Vary",
+			cfg:            Config{AllowedOrigins: []string{"https://app.example.com"}, AllowCredentials: true},
 			expectVary:     true,
 			expectWildcard: false,
 		},
@@ -629,4 +621,125 @@ func TestCORS_VaryOriginDoesNotDuplicate(t *testing.T) {
 		}
 	}
 	zhtest.AssertEqual(t, 1, count)
+}
+
+func corsVaryTokens(header http.Header) map[string]bool {
+	tokens := make(map[string]bool)
+	for _, value := range header.Values(httpx.HeaderVary) {
+		for token := range strings.SplitSeq(value, ",") {
+			tokens[strings.ToLower(strings.TrimSpace(token))] = true
+		}
+	}
+	return tokens
+}
+
+func TestCORS_VaryPreventsSharedCachePoisoning(t *testing.T) {
+	mw := New(Config{
+		AllowedOrigins: []string{"https://a.example", "https://b.example"},
+	})
+
+	for _, origin := range []string{"https://a.example", "https://b.example"} {
+		req := httptest.NewRequest(http.MethodGet, "/test", nil)
+		req.Header.Set(httpx.HeaderOrigin, origin)
+		rr := httptest.NewRecorder()
+		mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})).ServeHTTP(rr, req)
+
+		zhtest.AssertEqual(t, origin, rr.Header().Get(httpx.HeaderAccessControlAllowOrigin))
+		zhtest.AssertTrue(t, corsVaryTokens(rr.Header())[strings.ToLower(httpx.HeaderOrigin)])
+	}
+}
+
+func TestCORS_AllowOriginFuncWithDefaultWildcardVariesByOrigin(t *testing.T) {
+	mw := New(Config{
+		AllowOriginFunc: func(origin string) bool {
+			return strings.HasSuffix(origin, ".example.com")
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header.Set(httpx.HeaderOrigin, "https://app.example.com")
+	rr := httptest.NewRecorder()
+	mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})).ServeHTTP(rr, req)
+
+	zhtest.AssertTrue(t, corsVaryTokens(rr.Header())[strings.ToLower(httpx.HeaderOrigin)])
+	zhtest.AssertEqual(t, "*", rr.Header().Get(httpx.HeaderAccessControlAllowOrigin))
+}
+
+func TestCORS_PreflightVaryTokens(t *testing.T) {
+	mw := New()
+	req := httptest.NewRequest(http.MethodOptions, "/test", nil)
+	req.Header.Set(httpx.HeaderOrigin, "https://example.com")
+	req.Header.Set(httpx.HeaderAccessControlRequestMethod, http.MethodPost)
+	req.Header.Set(httpx.HeaderAccessControlRequestHeaders, httpx.HeaderContentType)
+	rr := httptest.NewRecorder()
+	mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})).ServeHTTP(rr, req)
+
+	tokens := corsVaryTokens(rr.Header())
+	for _, token := range []string{
+		httpx.HeaderOrigin,
+		httpx.HeaderAccessControlRequestMethod,
+		httpx.HeaderAccessControlRequestHeaders,
+	} {
+		zhtest.AssertTrue(t, tokens[strings.ToLower(token)])
+	}
+}
+
+func TestCORS_WildcardMethods(t *testing.T) {
+	mw := New(Config{
+		AllowedOrigins: []string{"https://app.example.com"},
+		AllowedMethods: []string{"*"},
+	})
+	req := httptest.NewRequest(http.MethodOptions, "/test", nil)
+	req.Header.Set(httpx.HeaderOrigin, "https://app.example.com")
+	req.Header.Set(httpx.HeaderAccessControlRequestMethod, http.MethodTrace)
+	rr := httptest.NewRecorder()
+	mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})).ServeHTTP(rr, req)
+
+	zhtest.AssertWith(t, rr).
+		Status(http.StatusNoContent).
+		Header(httpx.HeaderAccessControlAllowMethods, http.MethodTrace)
+	zhtest.AssertTrue(t, corsVaryTokens(rr.Header())[strings.ToLower(httpx.HeaderAccessControlRequestMethod)])
+}
+
+func TestCORS_WildcardHeaders(t *testing.T) {
+	mw := New(Config{
+		AllowedOrigins: []string{"https://app.example.com"},
+		AllowedHeaders: []string{"*"},
+	})
+	req := httptest.NewRequest(http.MethodOptions, "/test", nil)
+	req.Header.Set(httpx.HeaderOrigin, "https://app.example.com")
+	req.Header.Set(httpx.HeaderAccessControlRequestMethod, http.MethodPost)
+	req.Header.Set(httpx.HeaderAccessControlRequestHeaders, "X-Custom-Header, X-Other-Header")
+	rr := httptest.NewRecorder()
+	mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})).ServeHTTP(rr, req)
+
+	zhtest.AssertWith(t, rr).
+		Status(http.StatusNoContent).
+		Header(httpx.HeaderAccessControlAllowHeaders, "X-Custom-Header, X-Other-Header")
+	zhtest.AssertTrue(t, corsVaryTokens(rr.Header())[strings.ToLower(httpx.HeaderAccessControlRequestHeaders)])
+}
+
+func TestCORS_WildcardMethodsAndHeadersAllowPreflight(t *testing.T) {
+	mw := New(Config{
+		AllowedOrigins:   []string{"https://app.example.com"},
+		AllowedMethods:   []string{"*"},
+		AllowedHeaders:   []string{"*"},
+		AllowCredentials: true,
+	})
+	req := httptest.NewRequest(http.MethodOptions, "/test", nil)
+	req.Header.Set(httpx.HeaderOrigin, "https://app.example.com")
+	req.Header.Set(httpx.HeaderAccessControlRequestMethod, http.MethodDelete)
+	req.Header.Set(httpx.HeaderAccessControlRequestHeaders, "X-Anything")
+	rr := httptest.NewRecorder()
+	mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})).ServeHTTP(rr, req)
+
+	zhtest.AssertWith(t, rr).
+		Status(http.StatusNoContent).
+		Header(httpx.HeaderAccessControlAllowOrigin, "https://app.example.com").
+		Header(httpx.HeaderAccessControlAllowMethods, http.MethodDelete).
+		Header(httpx.HeaderAccessControlAllowHeaders, "X-Anything")
 }

@@ -31,20 +31,51 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		allowedOriginMap[strings.ToLower(origin)] = true
 	}
 
+	// A wildcard origin with credentials reflects every origin and makes the
+	// response usable by any site. Require an explicit origin list instead.
+	// AllowOriginFunc takes precedence over AllowedOrigins, so a validator
+	// remains usable with the default wildcard list.
+	if c.AllowCredentials && allowAllOrigins && c.AllowOriginFunc == nil {
+		panic("CORS: AllowCredentials cannot be used with wildcard AllowedOrigins; set explicit origins or AllowOriginFunc")
+	}
+
 	allowedMethodMap := make(map[string]bool)
+	allowAllMethods := false
 	for _, method := range c.AllowedMethods {
-		allowedMethodMap[strings.ToUpper(method)] = true
+		method = strings.ToUpper(strings.TrimSpace(method))
+		if method == "*" {
+			allowAllMethods = true
+			continue
+		}
+		allowedMethodMap[method] = true
 	}
 
 	allowedHeaderMap := make(map[string]bool)
+	allowAllHeaders := false
 	for _, header := range c.AllowedHeaders {
-		allowedHeaderMap[strings.ToLower(header)] = true
+		header = strings.ToLower(strings.TrimSpace(header))
+		if header == "*" {
+			allowAllHeaders = true
+			continue
+		}
+		allowedHeaderMap[header] = true
 	}
 
 	allowedMethodsHeader := strings.Join(c.AllowedMethods, ", ")
+	if allowAllMethods {
+		allowedMethodsHeader = "*"
+	}
 	allowedHeadersHeader := strings.Join(c.AllowedHeaders, ", ")
+	if allowAllHeaders {
+		allowedHeadersHeader = "*"
+	}
 	exposedHeadersHeader := strings.Join(c.ExposedHeaders, ", ")
 	maxAgeHeader := strconv.Itoa(zconfig.OrDefault(c.MaxAge, 86400))
+
+	// The response differs per Origin whenever origins are matched explicitly
+	// or through a validator. A bare "*" response without credentials is
+	// identical for every origin and needs no Origin Vary token.
+	varyByOrigin := c.AllowOriginFunc != nil || !allowAllOrigins
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -71,13 +102,18 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
-			// The response body may differ per Origin whenever we echo a
-			// specific origin or use dynamic validation. Without Vary, shared
-			// caches can serve one origin's CORS headers to another origin.
-			// A bare "*" response is identical for every origin, so it does
-			// not need Vary.
-			if !allowAllOrigins || c.AllowCredentials {
-				addVaryOrigin(w)
+			// A preflight response depends on the requested method and headers,
+			// so shared caches must key on them as well as the origin. Always
+			// include all three tokens for preflight responses.
+			if r.Method == http.MethodOptions {
+				addVary(
+					w,
+					httpx.HeaderOrigin,
+					httpx.HeaderAccessControlRequestMethod,
+					httpx.HeaderAccessControlRequestHeaders,
+				)
+			} else if varyByOrigin {
+				addVary(w, httpx.HeaderOrigin)
 			}
 
 			// Determine if origin is allowed
@@ -132,7 +168,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 				// Check if requested method is allowed
 				requestMethod := r.Header.Get(httpx.HeaderAccessControlRequestMethod)
-				if requestMethod != "" && !allowedMethodMap[strings.ToUpper(requestMethod)] {
+				if requestMethod != "" && !allowAllMethods && !allowedMethodMap[strings.ToUpper(requestMethod)] {
 					detail := problem.NewDetail(http.StatusMethodNotAllowed, "Method not allowed")
 					w.Header().Set(httpx.HeaderAllow, allowedMethodsHeader)
 					_ = detail.RenderAuto(w, r)
@@ -141,7 +177,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 				// Check if requested headers are allowed
 				requestHeaders := r.Header.Get(httpx.HeaderAccessControlRequestHeaders)
-				if requestHeaders != "" {
+				if requestHeaders != "" && !allowAllHeaders {
 					headers := strings.SplitSeq(requestHeaders, ",")
 					for header := range headers {
 						header = strings.ToLower(strings.TrimSpace(header))
@@ -153,9 +189,20 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 					}
 				}
 
-				// Set preflight response headers
-				w.Header().Set(httpx.HeaderAccessControlAllowMethods, allowedMethodsHeader)
-				w.Header().Set(httpx.HeaderAccessControlAllowHeaders, allowedHeadersHeader)
+				// Set preflight response headers. Wildcard methods and headers
+				// echo the request values so the response stays valid when
+				// credentials are in use, where "*" is not treated as a
+				// wildcard.
+				allowMethods := allowedMethodsHeader
+				if allowAllMethods && requestMethod != "" {
+					allowMethods = requestMethod
+				}
+				allowHeaders := allowedHeadersHeader
+				if allowAllHeaders && requestHeaders != "" {
+					allowHeaders = requestHeaders
+				}
+				w.Header().Set(httpx.HeaderAccessControlAllowMethods, allowMethods)
+				w.Header().Set(httpx.HeaderAccessControlAllowHeaders, allowHeaders)
 				w.Header().Set(httpx.HeaderAccessControlMaxAge, maxAgeHeader)
 
 				if c.OptionsPassthrough {
@@ -181,14 +228,21 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	}
 }
 
-// addVaryOrigin appends Origin to the Vary header if it is not already present.
-func addVaryOrigin(w http.ResponseWriter) {
+// addVary appends each token to the Vary header unless it is already present.
+func addVary(w http.ResponseWriter, tokens ...string) {
+	present := make(map[string]bool)
 	for _, value := range w.Header().Values(httpx.HeaderVary) {
 		for token := range strings.SplitSeq(value, ",") {
-			if strings.EqualFold(strings.TrimSpace(token), httpx.HeaderOrigin) {
-				return
-			}
+			present[strings.ToLower(strings.TrimSpace(token))] = true
 		}
 	}
-	w.Header().Add(httpx.HeaderVary, httpx.HeaderOrigin)
+
+	for _, token := range tokens {
+		key := strings.ToLower(token)
+		if token == "" || present[key] {
+			continue
+		}
+		w.Header().Add(httpx.HeaderVary, token)
+		present[key] = true
+	}
 }
