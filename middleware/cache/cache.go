@@ -100,6 +100,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			cacheSetCookie:     cacheSetCookie,
 			group:              &singleflight.Group{},
 			backgroundGroup:    &singleflight.Group{},
+			generations:        make(map[string]uint64),
 		}
 		return http.HandlerFunc(m.serveHTTP)
 	}
@@ -125,6 +126,15 @@ type cacheMiddleware struct {
 	group              *singleflight.Group
 	backgroundGroup    *singleflight.Group
 	refreshing         sync.Map
+
+	// genMu guards generations, which detects stores that started before an
+	// invalidation so they cannot repopulate the cache with stale data.
+	genMu       sync.Mutex
+	generations map[string]uint64
+
+	// metaMu serializes read-modify-write updates to the variant list stored in
+	// the metadata record.
+	metaMu sync.Mutex
 }
 
 func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
@@ -211,6 +221,7 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	base := baseCacheKey(r)
+	r = m.withGeneration(r, base)
 	meta, metaFound, err := m.store.Get(r.Context(), metaCacheKey(base))
 	if err != nil {
 		// Log error and continue to handler on cache fetch failure
@@ -348,9 +359,14 @@ func invalidates(method string) bool {
 // metadata record is the entry point for every variant, so removing it forces
 // the next GET to fetch a new representation.
 func (m *cacheMiddleware) invalidate(r *http.Request) {
-	key := metaCacheKey(getBaseCacheKey(r))
+	base := getBaseCacheKey(r)
+
+	// Bump first so stores that started before this invalidation are discarded
+	// when they try to write their result.
+	m.bumpGeneration(base)
+
 	ctx := context.WithoutCancel(r.Context())
-	if err := m.store.Delete(ctx, key); err != nil {
+	if err := deleteVariants(ctx, m.store, base); err != nil {
 		log.GetGlobalLogger().Error("Cache invalidate failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
 		return
 	}
@@ -435,6 +451,12 @@ func (m *cacheMiddleware) setCacheStatus(w http.ResponseWriter, status CacheStat
 func (m *cacheMiddleware) writeRecord(w http.ResponseWriter, r *http.Request, record Record, status CacheStatus, age time.Duration) {
 	m.setCacheStatus(w, status)
 	w.Header().Set(httpx.HeaderAge, strconv.FormatInt(int64(max(age.Seconds(), 0)), 10))
+
+	if !preconditionsSatisfied(r, record) {
+		w.Header().Del(httpx.HeaderContentLength)
+		w.WriteHeader(http.StatusPreconditionFailed)
+		return
+	}
 
 	notModified := clientNotModified(r, record)
 
@@ -973,6 +995,36 @@ func mergeVaryHeaders(dst http.Header, values []string) {
 			}
 		}
 	}
+}
+
+// generationKey carries the invalidation generation captured at request start.
+type generationKey struct{}
+
+// generation returns the current invalidation generation for base.
+func (m *cacheMiddleware) generation(base string) uint64 {
+	m.genMu.Lock()
+	defer m.genMu.Unlock()
+	return m.generations[base]
+}
+
+// bumpGeneration invalidates stores that started before the call.
+func (m *cacheMiddleware) bumpGeneration(base string) {
+	m.genMu.Lock()
+	defer m.genMu.Unlock()
+	m.generations[base]++
+}
+
+// withGeneration captures the current invalidation generation in the request
+// context so later writes can tell whether an invalidation happened meanwhile.
+func (m *cacheMiddleware) withGeneration(r *http.Request, base string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), generationKey{}, m.generation(base)))
+}
+
+// requestGeneration returns the invalidation generation captured when the
+// request began.
+func requestGeneration(r *http.Request) uint64 {
+	gen, _ := r.Context().Value(generationKey{}).(uint64)
+	return gen
 }
 
 // addVaryHeaders adds any missing Vary header values without duplicating them.

@@ -76,6 +76,47 @@ func clientNotModified(r *http.Request, record Record) bool {
 	return !lastModified.IsZero() && !lastModified.After(parsed)
 }
 
+// preconditionsSatisfied evaluates If-Match and If-Unmodified-Since for a
+// cache hit. If-Match takes precedence and uses the strong comparison required
+// by RFC 9110; If-Unmodified-Since is ignored when If-Match is present.
+func preconditionsSatisfied(r *http.Request, record Record) bool {
+	if ifMatch := r.Header.Get(httpx.HeaderIfMatch); ifMatch != "" {
+		return ifMatchSatisfied(ifMatch, recordETag(record))
+	}
+
+	ifUnmodifiedSince := r.Header.Get(httpx.HeaderIfUnmodifiedSince)
+	if ifUnmodifiedSince == "" {
+		return true
+	}
+	parsed, err := http.ParseTime(ifUnmodifiedSince)
+	if err != nil {
+		return true
+	}
+	lastModified := recordLastModified(record)
+	return lastModified.IsZero() || !lastModified.After(parsed)
+}
+
+// ifMatchSatisfied reports whether an If-Match condition matches the stored
+// strong ETag. Weak validators never satisfy If-Match.
+func ifMatchSatisfied(ifMatch, etag string) bool {
+	if ifMatch == "*" {
+		return true
+	}
+	if etag == "" || strings.HasPrefix(etag, "W/") {
+		return false
+	}
+	for candidate := range strings.SplitSeq(ifMatch, ",") {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "" || strings.HasPrefix(candidate, "W/") {
+			continue
+		}
+		if candidate == etag {
+			return true
+		}
+	}
+	return false
+}
+
 func hasContentEncoding(headers http.Header) bool {
 	value := strings.TrimSpace(headers.Get(httpx.HeaderContentEncoding))
 	return value != "" && !strings.EqualFold(value, "identity")
@@ -370,13 +411,14 @@ func (m *cacheMiddleware) mergeRevalidated(r *http.Request, base, key string, re
 	freshness := m.freshnessLifetime(record, d)
 	remaining := max(freshness-CurrentAge(record, now), 0)
 	ttl := d.StorableTTL(remaining, hasValidators(record), m.cfg.DefaultTTL)
-	storable := m.directivesStorable(d, merged) && !varyStar
+	gen := requestGeneration(r)
+	storable := m.directivesStorable(d, merged) && !varyStar && m.generation(base) == gen
 
 	stored := false
 	if storable && ttl > 0 {
 		newKey := m.variantKey(base, vary, r)
 		ctx := context.WithoutCancel(r.Context())
-		metaErr := m.store.Set(ctx, metaCacheKey(base), newMetaRecord(vary), max(ttl, time.Hour))
+		metaErr := m.storeMeta(ctx, base, vary, newKey, max(ttl, time.Hour))
 		varErr := m.store.Set(ctx, newKey, record, ttl)
 		if metaErr != nil {
 			log.GetGlobalLogger().Error("Cache meta store set failed", log.E(metaErr), log.F("method", r.Method), log.F("path", r.URL.Path))
@@ -385,6 +427,16 @@ func (m *cacheMiddleware) mergeRevalidated(r *http.Request, base, key string, re
 			log.GetGlobalLogger().Error("Cache store set failed", log.E(varErr), log.F("method", r.Method), log.F("path", r.URL.Path))
 		}
 		stored = metaErr == nil && varErr == nil
+
+		// An invalidation may have raced with this write. Remove the entry so
+		// the stale refresh cannot be served.
+		if stored && m.generation(base) != gen {
+			if delErr := m.store.Delete(ctx, newKey); delErr != nil {
+				log.GetGlobalLogger().Error("Cache store delete failed", log.E(delErr), log.F("method", r.Method), log.F("path", r.URL.Path))
+			}
+			stored = false
+		}
+
 		if stored && newKey != key {
 			m.deleteVariant(r, key)
 		}

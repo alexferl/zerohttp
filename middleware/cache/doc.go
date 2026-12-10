@@ -66,7 +66,12 @@
 // fresh, the cache revalidates it with a conditional request. A 304 response
 // updates the stored headers without replacing the body. If the origin fails
 // with a 5xx and the stored directives allow stale-if-error, the stale response
-// is served instead of the error.
+// is served instead of the error. As required by RFC 9111, s-maxage implies
+// proxy-revalidate, so a response with s-maxage is never served stale.
+//
+// Cache hits honor the client's preconditions: If-Match and
+// If-Unmodified-Since return 412 when they fail, while If-None-Match and
+// If-Modified-Since return 304.
 //
 // When the origin does not send Cache-Control or Expires, the configured
 // CacheControl header is used as a fallback. DefaultTTL applies when no explicit
@@ -76,12 +81,13 @@
 // # Invalidation and Bypass
 //
 // A successful POST, PUT, PATCH, or DELETE request invalidates every cached
-// variant for its URL, as required by RFC 9111 §4.4. Range and protocol upgrade
-// requests bypass the cache.
+// variant for its URL, as required by RFC 9111 §4.4, and discards stores that
+// were already in flight. Range and protocol upgrade requests bypass the cache.
 //
 // To invalidate a URL programmatically, call [Invalidate] with the configured
 // store. The URL must be absolute, and its host, path, and query must match the
-// incoming request. Variant records expire according to their own TTL:
+// incoming request. Invalidation deletes every stored Vary variant, not only
+// the metadata record:
 //
 //	u, _ := url.Parse("https://example.com/assets/app.js")
 //	if err := cache.Invalidate(ctx, store, u); err != nil {
