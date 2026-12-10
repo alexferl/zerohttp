@@ -87,9 +87,16 @@ func (v *defaultValidator) validateStruct(val reflect.Value, prefix string, erro
 	info := Registry.GetTypeInfo(val.Type())
 
 	// Check if the struct itself implements Validate() error
-	// This allows custom validation methods on the struct type
-	if info.hasCustomValidate && val.CanAddr() {
-		if err := val.Addr().Interface().(interface{ Validate() error }).Validate(); err != nil {
+	// This allows custom validation methods on the struct type.
+	// Values passed by value or reached through maps are not addressable, so
+	// make an addressable copy to run pointer-receiver methods.
+	if info.hasCustomValidate && val.CanInterface() {
+		target := val
+		if !target.CanAddr() {
+			target = reflect.New(val.Type()).Elem()
+			target.Set(val)
+		}
+		if err := target.Addr().Interface().(interface{ Validate() error }).Validate(); err != nil {
 			// Use the prefix if available, otherwise use the struct type name
 			key := prefix
 			if key == "" {
@@ -105,8 +112,16 @@ func (v *defaultValidator) validateStruct(val reflect.Value, prefix string, erro
 		// Get the field value using the cached index
 		field := val.Field(fi.index)
 
-		// Handle embedded structs - validate them recursively
+		// Handle embedded structs, including pointer embeds, by validating
+		// their fields in the parent's namespace. A nil pointer embed
+		// contributes no fields.
 		if fi.isEmbedded {
+			if fi.isPtr {
+				if field.IsNil() {
+					continue
+				}
+				field = field.Elem()
+			}
 			v.validateStruct(field, prefix, errors)
 			continue
 		}
