@@ -36,8 +36,10 @@ type Config struct {
 	Enabled *bool
 
 	// LogErrors determines if errors should be logged.
+	// Use a pointer to distinguish between "not set" and explicitly false so a
+	// partial config does not disable the default.
 	// Default: true
-	LogErrors bool
+	LogErrors *bool
 
 	// Fields to include in logs.
 	// Default: all fields
@@ -116,7 +118,7 @@ var DefaultSensitiveFields = []string{
 // DefaultConfig contains the default values for request logging configuration.
 var DefaultConfig = Config{
 	Enabled:   new(true),
-	LogErrors: true,
+	LogErrors: new(true),
 	Fields: []LogField{
 		FieldMethod,
 		FieldURI,

@@ -35,7 +35,9 @@ app := zh.New(zh.Config{
 ```
 
 `RedirectHTTP` redirects plain HTTP to HTTPS and is enabled by default when both
-servers run. `MinVersion` defaults to TLS 1.3.
+servers run. It is a pointer field so a partial config keeps the secure default:
+set `RedirectHTTP: new(false)` to disable it explicitly. `MinVersion` defaults
+to TLS 1.3.
 
 ## Default middleware
 

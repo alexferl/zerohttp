@@ -60,7 +60,7 @@ Values of common sensitive fields (`password`, `token`, `secret`,
 | Field | Default | Description |
 |---|---|---|
 | `Enabled` | `true` | Turn logging off entirely |
-| `LogErrors` | `true` | Log handler errors |
+| `LogErrors` | `true` | Log handler errors. Pointer field; set `new(false)` to disable. |
 | `Fields` | all | Fields to include |
 | `ExcludedPaths` | none | Paths that skip logging |
 | `IncludedPaths` | none | If set, body logging only for these paths |

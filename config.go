@@ -199,8 +199,10 @@ type TLSConfig struct {
 	// RedirectHTTP enables automatic HTTP to HTTPS redirects when both HTTP and
 	// HTTPS servers are running. When enabled, all HTTP traffic is redirected
 	// to HTTPS with a 301 Moved Permanently status.
+	// Use a pointer to distinguish between "not set" and explicitly false so a
+	// partial Config does not disable the secure default.
 	// Default: true (for security, redirects to HTTPS by default)
-	RedirectHTTP bool
+	RedirectHTTP *bool
 
 	// MinVersion is the minimum TLS version accepted, e.g. tls.VersionTLS13.
 	// Applied to the TLS server's tls.Config. Ignored when Server is set and
@@ -378,7 +380,7 @@ var DefaultConfig = Config{
 	TLS: TLSConfig{
 		Addr:         "localhost:8443",
 		Server:       nil,
-		RedirectHTTP: true,
+		RedirectHTTP: new(true),
 	},
 	DisableDefaultMiddlewares: false,
 	DefaultMiddlewares:        nil, // means use DefaultMiddlewares
