@@ -481,7 +481,7 @@ func (rp *reverseProxy) checkBackendHealth(ctx context.Context, b *backend) bool
 	if err != nil {
 		return false
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, rp.cfg.HealthCheckTimeout)
+	reqCtx, cancel := healthCheckContext(ctx, rp.cfg.HealthCheckTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, healthURL, nil)
@@ -496,6 +496,17 @@ func (rp *reverseProxy) checkBackendHealth(ctx context.Context, b *backend) bool
 	defer func() { _ = resp.Body.Close() }()
 
 	return resp.StatusCode < 500
+}
+
+// healthCheckContext bounds a health check request by timeout when timeout is
+// positive. A zero or negative timeout means no deadline: the check is bounded
+// only by the parent context. Applying context.WithTimeout with a zero timeout
+// would create an already-expired context and mark every backend unhealthy.
+func healthCheckContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if timeout > 0 {
+		return context.WithTimeout(ctx, timeout)
+	}
+	return ctx, func() {}
 }
 
 // handleError handles proxy errors

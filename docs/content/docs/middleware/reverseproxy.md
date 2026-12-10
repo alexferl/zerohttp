@@ -22,7 +22,7 @@ app.Use(reverseproxy.New(reverseproxy.Config{
 | `Targets` | [] | Targets is a list of backends for load balancing (use this OR Target, not both). |
 | `LoadBalancer` | RoundRobin | LoadBalancer specifies the algorithm for multiple targets. |
 | `HealthCheckInterval` | 0 (disabled) | HealthCheckInterval is how often to check backend health (0 = disabled). |
-| `HealthCheckTimeout` | 0 (uses http.DefaultTransport timeout) | HealthCheckTimeout is the timeout for health check requests. |
+| `HealthCheckTimeout` | 0 (no timeout) | HealthCheckTimeout is the timeout for health check requests. A zero or negative value means no timeout; the check is bounded only by the proxy lifecycle context. |
 | `HealthCheckPath` | "/" | HealthCheckPath is the path to use for health checks. |
 | `StripPrefix` | "" (no stripping) | StripPrefix removes this prefix from the request path before proxying. Example: "/api/v1" -> request to "/api/v1/users" becomes "/users". |
 | `AddPrefix` | "" (no prefix added) | AddPrefix adds this prefix to the request path after stripping. Example: "/v2" -> request to "/users" becomes "/v2/users". |

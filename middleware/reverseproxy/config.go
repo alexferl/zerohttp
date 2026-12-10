@@ -65,7 +65,9 @@ type Config struct {
 	HealthCheckInterval time.Duration
 
 	// HealthCheckTimeout is the timeout for health check requests.
-	// Default: 0 (uses http.DefaultTransport timeout)
+	// A zero or negative value means no timeout; the check is bounded only by
+	// the proxy lifecycle context.
+	// Default: 0 (no timeout)
 	HealthCheckTimeout time.Duration
 
 	// HealthCheckPath is the path to use for health checks.
