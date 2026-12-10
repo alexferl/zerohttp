@@ -27,9 +27,19 @@ type circuit struct {
 	failureCount     int
 	successCount     int
 	halfOpenInFlight int // Number of requests currently in flight in half-open state
+	stateGeneration  uint64
 	lastFailureTime  time.Time
 	mu               sync.RWMutex
 	config           Config
+}
+
+// admission describes the state that admitted a request. Results are only
+// applied if the circuit is still in that state and generation, so a result
+// from an earlier state or probe period cannot affect a later one.
+type admission struct {
+	allowed    bool
+	state      CircuitState
+	generation uint64
 }
 
 // circuitBreakerMiddleware manages multiple circuit breakers
@@ -65,7 +75,8 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			reg.Gauge("circuit_breaker_state", "key").WithLabelValues(key).Set(float64(circ.getState()))
 
-			if circ.isOpen() {
+			adm := circ.admit()
+			if !adm.allowed {
 				reg.Counter("circuit_breaker_requests_total", "key", "result").WithLabelValues(key, "rejected").Inc()
 				detail := problem.NewDetail(c.OpenStatusCode, c.OpenMessage)
 				_ = detail.RenderAuto(w, r) // Best effort - client may have disconnected
@@ -83,11 +94,13 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 					return
 				}
 				p := recover()
-				// http.ErrAbortHandler signals a client abort, not a backend
-				// failure. ReverseProxy panics with it when the client goes
-				// away; counting it would open the circuit for healthy routes.
-				if p != http.ErrAbortHandler {
-					circ.recordResult(r, http.StatusInternalServerError, reg, key)
+				if p == http.ErrAbortHandler {
+					// A client abort carries no verdict about the backend, so
+					// it is not a failure. It still releases the half-open
+					// probe slot it was admitted into.
+					circ.releaseProbe(adm)
+				} else {
+					circ.recordResult(r, http.StatusInternalServerError, reg, key, adm)
 				}
 				if p != nil {
 					panic(p)
@@ -96,7 +109,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			next.ServeHTTP(wrapped, r)
 			completed = true
-			circ.recordResult(r, wrapped.StatusCode(), reg, key)
+			circ.recordResult(r, wrapped.StatusCode(), reg, key, adm)
 		})
 	}
 }
@@ -163,52 +176,88 @@ func (c *circuit) getState() CircuitState {
 	return c.state
 }
 
-// isOpen checks if the circuit is open or should transition to half-open.
-// Returns true if the request should be blocked.
-// For half-open state, it checks if max concurrent requests limit is reached.
-func (c *circuit) isOpen() bool {
+// admit decides whether a request may proceed and records the state that
+// admitted it. For half-open state, admission consumes a probe slot.
+func (c *circuit) admit() admission {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	switch c.state {
 	case StateClosed:
-		return false
+		return admission{
+			allowed:    true,
+			state:      StateClosed,
+			generation: c.stateGeneration,
+		}
 	case StateOpen:
 		// Check if we should transition to half-open. The transition request
 		// itself is a probe, so count it as in flight.
 		if time.Since(c.lastFailureTime) >= c.config.RecoveryTimeout {
 			c.state = StateHalfOpen
+			c.stateGeneration++
 			c.successCount = 0
 			c.halfOpenInFlight = 1
-			return false
+			return admission{
+				allowed:    true,
+				state:      StateHalfOpen,
+				generation: c.stateGeneration,
+			}
 		}
-		return true
+		return admission{}
 	case StateHalfOpen:
 		// Check if we've reached the max concurrent requests limit
 		if c.halfOpenInFlight >= c.config.MaxHalfOpenRequests {
-			return true // Treat as open (reject request)
+			return admission{} // Treat as open (reject request)
 		}
 		c.halfOpenInFlight++
-		return false
+		return admission{
+			allowed:    true,
+			state:      StateHalfOpen,
+			generation: c.stateGeneration,
+		}
 	}
 
-	return false
+	return admission{}
 }
 
-// recordResult records the result of a request and updates circuit state
-func (c *circuit) recordResult(r *http.Request, statusCode int, reg metrics.Registry, key string) {
+// releaseProbe releases the half-open slot held by a probe that produced no
+// result, such as an aborted request. The slot belongs to the admission
+// generation so a late abort cannot release a slot from a later probe period.
+func (c *circuit) releaseProbe(adm admission) {
+	if adm.state != StateHalfOpen {
+		return
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if c.state == StateHalfOpen && c.stateGeneration == adm.generation && c.halfOpenInFlight > 0 {
+		c.halfOpenInFlight--
+	}
+}
+
+// recordResult records the result of a request and updates circuit state.
+// Results are attributed to the state that admitted the request, never to the
+// current state, so late results cannot trip or close the circuit early.
+func (c *circuit) recordResult(r *http.Request, statusCode int, reg metrics.Registry, key string, adm admission) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	// Ignore results from a state or generation that has already ended.
+	if c.state != adm.state || c.stateGeneration != adm.generation {
+		return
+	}
+
 	isFailure := c.config.IsFailure(r, statusCode)
 
-	switch c.state {
+	switch adm.state {
 	case StateClosed:
 		if isFailure {
 			c.failureCount++
 			reg.Counter("circuit_breaker_failures_total", "key").WithLabelValues(key).Inc()
 			if c.failureCount >= c.config.FailureThreshold {
 				c.state = StateOpen
+				c.stateGeneration++
 				c.lastFailureTime = time.Now()
 				reg.Counter("circuit_breaker_trips_total", "key").WithLabelValues(key).Inc()
 			}
@@ -216,9 +265,6 @@ func (c *circuit) recordResult(r *http.Request, statusCode int, reg metrics.Regi
 			c.failureCount = 0
 		}
 		reg.Counter("circuit_breaker_requests_total", "key", "result").WithLabelValues(key, "allowed").Inc()
-
-	case StateOpen:
-		// In open state, requests are blocked
 
 	case StateHalfOpen:
 		// Decrement in-flight counter when request completes.
@@ -228,6 +274,7 @@ func (c *circuit) recordResult(r *http.Request, statusCode int, reg metrics.Regi
 
 		if isFailure {
 			c.state = StateOpen
+			c.stateGeneration++
 			c.lastFailureTime = time.Now()
 			c.failureCount++
 			c.successCount = 0
@@ -239,6 +286,7 @@ func (c *circuit) recordResult(r *http.Request, statusCode int, reg metrics.Regi
 			c.successCount++
 			if c.successCount >= c.config.SuccessThreshold {
 				c.state = StateClosed
+				c.stateGeneration++
 				c.failureCount = 0
 				c.successCount = 0
 				c.halfOpenInFlight = 0
@@ -272,6 +320,7 @@ func (cbm *circuitBreakerMiddleware) Reset(key string) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.state = StateClosed
+		c.stateGeneration++
 		c.failureCount = 0
 		c.successCount = 0
 		c.halfOpenInFlight = 0
