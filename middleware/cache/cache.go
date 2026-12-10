@@ -146,7 +146,7 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !mwutil.ShouldProcessMiddleware(mwutil.OriginalPath(r), m.cfg.IncludedPaths, m.cfg.ExcludedPaths) {
+	if !mwutil.ShouldProcessRequest(r, m.cfg.IncludedPaths, m.cfg.ExcludedPaths) {
 		m.next.ServeHTTP(w, r)
 		return
 	}

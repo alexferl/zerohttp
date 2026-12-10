@@ -3,6 +3,7 @@ package mwutil
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 )
 
@@ -63,6 +64,31 @@ func ShouldProcessMiddleware(path string, includedPaths, excludedPaths []string)
 	}
 
 	return true
+}
+
+// ShouldProcessRequest reports whether middleware should process r based on
+// IncludedPaths and ExcludedPaths.
+//
+// Inclusion is deliberately conservative: a path is included when either its
+// escaped form or its decoded form matches an included pattern. This prevents
+// percent-encoded characters from hiding a path that ServeMux would route to an
+// included prefix.
+//
+// Exclusion matches only the escaped path. This prevents an encoded slash such
+// as %2F from making a protected path look like an excluded prefix.
+func ShouldProcessRequest(r *http.Request, includedPaths, excludedPaths []string) bool {
+	if len(includedPaths) > 0 {
+		escapedPath := EscapedPath(r)
+		decodedPath := OriginalPath(r)
+		for _, allowedPath := range includedPaths {
+			if PathMatches(escapedPath, allowedPath) || PathMatches(decodedPath, allowedPath) {
+				return true
+			}
+		}
+		return false
+	}
+
+	return ShouldProcessMiddleware(EscapedPath(r), nil, excludedPaths)
 }
 
 // ValidatePathConfig checks that ExcludedPaths and IncludedPaths are not both set,

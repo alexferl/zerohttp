@@ -54,3 +54,30 @@ func TestOriginalPathUnparseableRequestURI(t *testing.T) {
 
 	zhtest.AssertEqual(t, "/rewritten", OriginalPath(req))
 }
+
+func TestEscapedPath(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/public%2Fsecret", nil)
+	zhtest.AssertEqual(t, "/public%2Fsecret", EscapedPath(req))
+
+	req = httptest.NewRequest(http.MethodGet, "/users", nil)
+	zhtest.AssertEqual(t, "/users", EscapedPath(req))
+}
+
+func TestEscapedPathContextWinsOverURLRewrite(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/public%2Fsecret", nil)
+	req = req.WithContext(WithEscapedPath(req.Context(), req.URL.EscapedPath()))
+	req.URL.Path = "/rewritten"
+	req.URL.RawPath = ""
+
+	zhtest.AssertEqual(t, "/public%2Fsecret", EscapedPath(req))
+}
+
+func TestEscapedPathNilURL(t *testing.T) {
+	req := &http.Request{}
+	zhtest.AssertEqual(t, "/", EscapedPath(req))
+}
+
+func TestEscapedPathRequestURIFallback(t *testing.T) {
+	req := &http.Request{RequestURI: "/public%2Fsecret"}
+	zhtest.AssertEqual(t, "/public%2Fsecret", EscapedPath(req))
+}

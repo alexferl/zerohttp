@@ -1,6 +1,8 @@
 package mwutil
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/alexferl/zerohttp/zhtest"
@@ -83,6 +85,28 @@ func TestShouldProcessMiddleware(t *testing.T) {
 		excluded := []string{"/api/internal"}
 		// Should process /api/internal because it's in included paths
 		zhtest.AssertTrue(t, ShouldProcessMiddleware("/api/internal", included, excluded))
+	})
+}
+
+func TestShouldProcessRequest(t *testing.T) {
+	t.Run("excluded prefix does not swallow encoded slash", func(t *testing.T) {
+		excluded := []string{"/public/"}
+
+		req := httptest.NewRequest(http.MethodGet, "/public%2Fsecret", nil)
+		zhtest.AssertTrue(t, ShouldProcessRequest(req, nil, excluded))
+
+		req = httptest.NewRequest(http.MethodGet, "/public/users", nil)
+		zhtest.AssertFalse(t, ShouldProcessRequest(req, nil, excluded))
+	})
+
+	t.Run("included prefix matches encoded unreserved characters", func(t *testing.T) {
+		included := []string{"/api/"}
+
+		req := httptest.NewRequest(http.MethodGet, "/%61pi/users", nil)
+		zhtest.AssertTrue(t, ShouldProcessRequest(req, included, nil))
+
+		req = httptest.NewRequest(http.MethodGet, "/other/users", nil)
+		zhtest.AssertFalse(t, ShouldProcessRequest(req, included, nil))
 	})
 }
 
