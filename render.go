@@ -3,6 +3,7 @@ package zerohttp
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 
 	"github.com/alexferl/zerohttp/httpx"
+	"github.com/alexferl/zerohttp/internal/status"
 )
 
 // M is a convenience type for map[string]any, useful for quick JSON responses.
@@ -90,6 +92,13 @@ type defaultRenderer struct{}
 // The value is encoded before any headers are written, so an encoding error
 // can still be returned to the router for a clean error response.
 func (r *defaultRenderer) JSON(w http.ResponseWriter, statusCode int, data any) error {
+	if err := status.Validate(statusCode); err != nil {
+		return err
+	}
+	if !status.BodyAllowed(statusCode) {
+		w.WriteHeader(statusCode)
+		return nil
+	}
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(data); err != nil {
 		return err
@@ -102,6 +111,13 @@ func (r *defaultRenderer) JSON(w http.ResponseWriter, statusCode int, data any) 
 
 // Text writes a plain text response with the given status code and data
 func (r *defaultRenderer) Text(w http.ResponseWriter, statusCode int, data string) error {
+	if err := status.Validate(statusCode); err != nil {
+		return err
+	}
+	if !status.BodyAllowed(statusCode) {
+		w.WriteHeader(statusCode)
+		return nil
+	}
 	w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlainCharset)
 	w.WriteHeader(statusCode)
 	_, err := w.Write([]byte(data))
@@ -110,6 +126,13 @@ func (r *defaultRenderer) Text(w http.ResponseWriter, statusCode int, data strin
 
 // HTML writes an HTML response with the given status code and data
 func (r *defaultRenderer) HTML(w http.ResponseWriter, statusCode int, data string) error {
+	if err := status.Validate(statusCode); err != nil {
+		return err
+	}
+	if !status.BodyAllowed(statusCode) {
+		w.WriteHeader(statusCode)
+		return nil
+	}
 	w.Header().Set(httpx.HeaderContentType, httpx.MIMETextHTMLCharset)
 	w.WriteHeader(statusCode)
 	_, err := w.Write([]byte(data))
@@ -118,6 +141,13 @@ func (r *defaultRenderer) HTML(w http.ResponseWriter, statusCode int, data strin
 
 // Template writes an HTML response with the given status code, rendered from the specified template and data
 func (r *defaultRenderer) Template(w http.ResponseWriter, code int, tmpl *template.Template, name string, data any) error {
+	if err := status.Validate(code); err != nil {
+		return err
+	}
+	if !status.BodyAllowed(code) {
+		w.WriteHeader(code)
+		return nil
+	}
 	w.Header().Set(httpx.HeaderContentType, httpx.MIMETextHTMLCharset)
 	w.WriteHeader(code)
 	return tmpl.ExecuteTemplate(w, name, data)
@@ -125,6 +155,13 @@ func (r *defaultRenderer) Template(w http.ResponseWriter, code int, tmpl *templa
 
 // Blob writes a blob response with the given status code, content type, and data
 func (r *defaultRenderer) Blob(w http.ResponseWriter, statusCode int, contentType string, data []byte) error {
+	if err := status.Validate(statusCode); err != nil {
+		return err
+	}
+	if !status.BodyAllowed(statusCode) {
+		w.WriteHeader(statusCode)
+		return nil
+	}
 	w.Header().Set(httpx.HeaderContentType, contentType)
 	w.WriteHeader(statusCode)
 	_, err := w.Write(data)
@@ -134,6 +171,13 @@ func (r *defaultRenderer) Blob(w http.ResponseWriter, statusCode int, contentTyp
 // Stream writes a streaming response with the given status code and content type,
 // copying data from the provided reader to the response writer
 func (r *defaultRenderer) Stream(w http.ResponseWriter, statusCode int, contentType string, reader io.Reader) error {
+	if err := status.Validate(statusCode); err != nil {
+		return err
+	}
+	if !status.BodyAllowed(statusCode) {
+		w.WriteHeader(statusCode)
+		return nil
+	}
 	w.Header().Set(httpx.HeaderContentType, contentType)
 	w.WriteHeader(statusCode)
 	_, err := io.Copy(w, reader)
@@ -204,13 +248,17 @@ func (r *defaultRenderer) NotModified(w http.ResponseWriter) error {
 
 // Redirect performs an HTTP redirect with the specified status code and location
 func (r *defaultRenderer) Redirect(w http.ResponseWriter, req *http.Request, url string, code int) error {
+	if code < http.StatusMultipleChoices || code > 399 {
+		return fmt.Errorf("invalid HTTP redirect status code %d", code)
+	}
 	http.Redirect(w, req, url, code)
 	return nil
 }
 
 // ProblemDetail writes an RFC 9457 Problem Details response
 func (r *defaultRenderer) ProblemDetail(w http.ResponseWriter, problem *ProblemDetail) error {
-	w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON)
-	w.WriteHeader(problem.Status)
-	return json.NewEncoder(w).Encode(problem)
+	if problem == nil {
+		return errors.New("problem detail is nil")
+	}
+	return problem.Render(w)
 }

@@ -344,3 +344,101 @@ func equalValues(a, b any) bool {
 	}
 	return a == b
 }
+
+func TestDetail_Set_ReservedMembers(t *testing.T) {
+	detail := NewDetail(http.StatusBadRequest, "bad request")
+
+	for _, key := range []string{"type", "title", "status", "detail", "instance"} {
+		detail.Set(key, "override")
+	}
+
+	zhtest.AssertLen(t, detail.Extensions, 0)
+	zhtest.AssertEqual(t, "Bad Request", detail.Title)
+	zhtest.AssertEqual(t, http.StatusBadRequest, detail.Status)
+	zhtest.AssertEqual(t, "bad request", detail.Detail)
+	zhtest.AssertEmpty(t, detail.Type)
+	zhtest.AssertEmpty(t, detail.Instance)
+}
+
+func TestDetail_MarshalJSON_ReservedMembers(t *testing.T) {
+	detail := &Detail{
+		Type:     "https://example.com/error",
+		Title:    "Error",
+		Status:   http.StatusBadRequest,
+		Detail:   "bad request",
+		Instance: "/users/1",
+		Extensions: map[string]any{
+			"type":     "override",
+			"title":    "override",
+			"status":   http.StatusTeapot,
+			"detail":   "override",
+			"instance": "override",
+			"code":     "ERR001",
+		},
+	}
+
+	data, err := detail.MarshalJSON()
+	zhtest.AssertNoError(t, err)
+
+	var result map[string]any
+	zhtest.AssertNoError(t, json.Unmarshal(data, &result))
+
+	zhtest.AssertEqual(t, "https://example.com/error", result["type"])
+	zhtest.AssertEqual(t, "Error", result["title"])
+	zhtest.AssertEqual(t, float64(http.StatusBadRequest), result["status"])
+	zhtest.AssertEqual(t, "bad request", result["detail"])
+	zhtest.AssertEqual(t, "/users/1", result["instance"])
+	zhtest.AssertEqual(t, "ERR001", result["code"])
+}
+
+func TestDetail_Render_InvalidStatus(t *testing.T) {
+	for _, code := range []int{0, 99, 600, 1000} {
+		w := httptest.NewRecorder()
+		detail := &Detail{Title: "Invalid", Status: code}
+
+		zhtest.AssertError(t, detail.Render(w))
+
+		zhtest.AssertEqual(t, http.StatusOK, w.Code)
+		zhtest.AssertEmpty(t, w.Body.String())
+		zhtest.AssertEmpty(t, w.Header().Get(httpx.HeaderContentType))
+	}
+}
+
+func TestDetail_Render_StatusWithoutBody(t *testing.T) {
+	for _, code := range []int{http.StatusNoContent, http.StatusResetContent, http.StatusNotModified} {
+		w := httptest.NewRecorder()
+		detail := NewDetail(code, "detail")
+
+		zhtest.AssertNoError(t, detail.Render(w))
+
+		zhtest.AssertEqual(t, code, w.Code)
+		zhtest.AssertEmpty(t, w.Body.String())
+		zhtest.AssertEmpty(t, w.Header().Get(httpx.HeaderContentType))
+	}
+}
+
+func TestDetail_RenderAuto_InvalidStatus(t *testing.T) {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set(httpx.HeaderAccept, httpx.MIMETextHTML)
+
+	detail := &Detail{Title: "Invalid", Status: 0}
+	zhtest.AssertError(t, detail.RenderAuto(w, r))
+
+	zhtest.AssertEqual(t, http.StatusOK, w.Code)
+	zhtest.AssertEmpty(t, w.Body.String())
+	zhtest.AssertEmpty(t, w.Header().Get(httpx.HeaderContentType))
+}
+
+func TestDetail_RenderAuto_StatusWithoutBody(t *testing.T) {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set(httpx.HeaderAccept, httpx.MIMETextHTML)
+
+	detail := NewDetail(http.StatusNoContent, "detail")
+	zhtest.AssertNoError(t, detail.RenderAuto(w, r))
+
+	zhtest.AssertEqual(t, http.StatusNoContent, w.Code)
+	zhtest.AssertEmpty(t, w.Body.String())
+	zhtest.AssertEmpty(t, w.Header().Get(httpx.HeaderContentType))
+}

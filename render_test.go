@@ -325,3 +325,95 @@ func TestRenderer_ProblemDetail(t *testing.T) {
 		}
 	})
 }
+
+// responseRenderers returns the renderers that accept a status code and a body.
+func responseRenderers() []struct {
+	name   string
+	render func(w http.ResponseWriter, status int) error
+} {
+	tmpl := template.Must(template.New("test").Parse("template"))
+
+	return []struct {
+		name   string
+		render func(w http.ResponseWriter, status int) error
+	}{
+		{"JSON", func(w http.ResponseWriter, status int) error {
+			return R.JSON(w, status, M{"ok": true})
+		}},
+		{"Text", func(w http.ResponseWriter, status int) error {
+			return R.Text(w, status, "text")
+		}},
+		{"HTML", func(w http.ResponseWriter, status int) error {
+			return R.HTML(w, status, "<p>html</p>")
+		}},
+		{"Template", func(w http.ResponseWriter, status int) error {
+			return R.Template(w, status, tmpl, "test", nil)
+		}},
+		{"Blob", func(w http.ResponseWriter, status int) error {
+			return R.Blob(w, status, "application/octet-stream", []byte("blob"))
+		}},
+		{"Stream", func(w http.ResponseWriter, status int) error {
+			return R.Stream(w, status, "text/plain", strings.NewReader("stream"))
+		}},
+		{"ProblemDetail", func(w http.ResponseWriter, status int) error {
+			return R.ProblemDetail(w, NewProblemDetail(status, "detail"))
+		}},
+	}
+}
+
+func TestRenderer_InvalidStatus(t *testing.T) {
+	renderers := responseRenderers()
+	renderers = append(renderers, struct {
+		name   string
+		render func(w http.ResponseWriter, status int) error
+	}{"Redirect", func(w http.ResponseWriter, status int) error {
+		return R.Redirect(w, httptest.NewRequest(http.MethodGet, "/", nil), "/next", status)
+	}})
+
+	for _, tt := range renderers {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, code := range []int{0, 99, 600, 1000} {
+				w := httptest.NewRecorder()
+				zhtest.AssertError(t, tt.render(w, code))
+
+				// The error is returned before anything is written.
+				zhtest.AssertEqual(t, http.StatusOK, w.Code)
+				zhtest.AssertEmpty(t, w.Body.String())
+				zhtest.AssertEmpty(t, w.Header().Get(httpx.HeaderContentType))
+			}
+		})
+	}
+}
+
+func TestRenderer_Redirect_NonRedirectStatus(t *testing.T) {
+	w := httptest.NewRecorder()
+	err := R.Redirect(w, httptest.NewRequest(http.MethodGet, "/", nil), "/next", http.StatusOK)
+
+	zhtest.AssertError(t, err)
+	zhtest.AssertEqual(t, http.StatusOK, w.Code)
+	zhtest.AssertEmpty(t, w.Body.String())
+}
+
+func TestRenderer_StatusWithoutBody(t *testing.T) {
+	for _, tt := range responseRenderers() {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, code := range []int{http.StatusNoContent, http.StatusResetContent, http.StatusNotModified} {
+				w := httptest.NewRecorder()
+				zhtest.AssertNoError(t, tt.render(w, code))
+
+				zhtest.AssertEqual(t, code, w.Code)
+				zhtest.AssertEmpty(t, w.Body.String())
+				zhtest.AssertEmpty(t, w.Header().Get(httpx.HeaderContentType))
+			}
+		})
+	}
+}
+
+func TestRenderer_ProblemDetail_Nil(t *testing.T) {
+	w := httptest.NewRecorder()
+	err := R.ProblemDetail(w, nil)
+
+	zhtest.AssertError(t, err)
+	zhtest.AssertEqual(t, http.StatusOK, w.Code)
+	zhtest.AssertEmpty(t, w.Body.String())
+}

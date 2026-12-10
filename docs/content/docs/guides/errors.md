@@ -49,6 +49,15 @@ You can also render it yourself if you are using a plain `http.Handler`:
 return zh.NewProblemDetail(http.StatusNotFound, "not found").Render(w)
 ```
 
+The standard RFC 9457 members (`type`, `title`, `status`, `detail`, and
+`instance`) cannot be overridden. Extension keys with those names are ignored,
+so `Set` and direct writes to `Extensions` cannot replace the real values.
+
+Renderers validate the status code before writing anything and return an error
+for codes outside 100-599 (redirects require a 3xx code). Statuses that do not
+allow a body (`1xx`, `204`, `205`, and `304`) are written without a body or
+`Content-Type` header.
+
 ## Custom error types
 
 Implement `ProblemDetailer` to keep domain errors independent of HTTP
