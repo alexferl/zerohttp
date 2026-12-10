@@ -15,7 +15,7 @@ import (
 
 var jwtSecret = []byte("your-secret-key-change-in-production")
 
-// GolangJWTTokenStore implements config.TokenStore using github.com/golang-jwt/jwt
+// GolangJWTTokenStore implements jwtauth.Store using github.com/golang-jwt/jwt
 type GolangJWTTokenStore struct {
 	secret   []byte
 	mu       sync.RWMutex

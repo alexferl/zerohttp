@@ -226,6 +226,21 @@ func (a *ConsumingStoreAdapter) Consume(ctx context.Context, claims map[string]a
 	return a.revocations.Consume(ctx, jti, ttl)
 }
 
+// Close closes the revocation store and, when it exposes Close, the embedded
+// Store. The two must not refer to the same underlying resource.
+func (a *ConsumingStoreAdapter) Close() error {
+	var errs []error
+	if closer, ok := a.Store.(interface{ Close() error }); ok {
+		if err := closer.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if err := a.revocations.Close(); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
 var (
 	_ RevocationStore          = (*StorageAdapter)(nil)
 	_ ConsumingRevocationStore = (*StorageAdapter)(nil)

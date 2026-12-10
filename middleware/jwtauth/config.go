@@ -41,28 +41,31 @@ const (
 	TokenTypeRefresh = "refresh"
 )
 
-// Store is the interface for JWT token operations.
-// Users implement this interface to integrate their preferred JWT library
-// and handle token persistence (generation, validation, revocation).
-//
-// Best Practice: Validate() should return map[string]any for maximum compatibility
-// with the middleware. If you return a custom type, claims normalization will
-// convert it using reflection, but map[string]any is fastest and most reliable.
-type Store interface {
+// Validator validates and parses JWT tokens.
+type Validator interface {
 	// Validate parses and validates a JWT token, returning the claims.
 	// Returns (claims, nil) on valid token, (nil, error) on invalid.
+	// A nil claims value with a nil error is treated as invalid.
 	//
 	// RECOMMENDED: Return map[string]any for best performance and compatibility.
-	// The middleware will normalize any returned type to map[string]any anyway.
+	// The middleware normalizes any returned string-keyed map to map[string]any.
 	Validate(ctx context.Context, token string) (JWTClaims, error)
+}
 
+// Generator creates signed JWT tokens.
+type Generator interface {
 	// Generate creates a new signed JWT token for the given claims.
 	// Used for access tokens and refresh tokens.
 	//
-	// Note: The TTL is provided so you can set the exp claim correctly for your
-	// JWT library. Some libraries expect time.Time, others expect Unix timestamp.
+	// The implementation must add the exp claim from ttl, or preserve an exp
+	// claim already present in claims, and return an error when it cannot.
+	// The TTL is provided so implementations can choose the representation
+	// their JWT library expects.
 	Generate(ctx context.Context, claims JWTClaims, tokenType TokenType, ttl time.Duration) (string, error)
+}
 
+// Revoker records and checks token revocation.
+type Revoker interface {
 	// Revoke invalidates a token (called during logout and refresh for stores
 	// that do not implement ConsumingStore).
 	// Implement this to store revoked token identifiers (e.g., jti) in database/Redis.
@@ -81,35 +84,38 @@ type Store interface {
 	//
 	// Note: claims is always passed as map[string]any for consistency.
 	IsRevoked(ctx context.Context, claims map[string]any) (bool, error)
-
-	// Close releases resources associated with the store.
-	// Returns an error if the close operation fails.
-	Close() error
 }
 
-// ConsumingStore is an optional extension to Store for stores that can
+// Store combines validation, generation, and revocation. It is a convenience
+// for implementations that support all three. Implement only Validator,
+// Generator, or Revoker when an application needs a subset.
+//
+// The middleware does not close stores. Close the underlying resources
+// yourself when the application shuts down.
+type Store interface {
+	Validator
+	Generator
+	Revoker
+}
+
+// ConsumingStore is an optional extension to Revoker for stores that can
 // atomically revoke a refresh token.
 //
 // RefreshTokenHandler uses Consume instead of IsRevoked followed by Revoke
-// when Store implements this interface. Consume must check and revoke in one
-// atomic operation and return true only for the caller that performed the
-// revocation. This makes refresh token rotation single-use even when concurrent
-// requests present the same token.
+// when the configured Revoker implements this interface. Consume must check
+// and revoke in one atomic operation and return true only for the caller that
+// performed the revocation. This makes refresh token rotation single-use even
+// when concurrent requests present the same token.
 //
-// Stores that cannot provide an atomic operation may omit this interface. The
+// Revokers that cannot provide an atomic operation may omit this interface. The
 // handler then falls back to IsRevoked and Revoke, which is not safe when
 // concurrent refreshes or multiple instances share a refresh token.
 //
 // Wrappers and decorators around a ConsumingStore must forward Consume
-// explicitly. Embedding only Store hides the method and silently selects the
+// explicitly. Embedding only Revoker hides the method and silently selects the
 // fallback.
-//
-// TODO(v2): split Store into a core interface for validation and generation
-// plus a separate atomic interface required only by refresh-token handling.
-// Not every backend can provide atomic check-and-revoke, so folding Consume
-// into Store would force that capability on stores that do not need it.
 type ConsumingStore interface {
-	Store
+	Revoker
 
 	// Consume atomically revokes the token identified by claims and reports
 	// whether this caller performed the revocation. It returns false when the
@@ -153,10 +159,29 @@ type Config struct {
 	// Default: false
 	CookieOnly bool
 
-	// Store handles all token operations (validate, generate, revoke).
-	// This is the PLUGGABLE INTERFACE - users implement this with their JWT library.
-	// REQUIRED for authentication to work.
+	// Validator validates tokens for the middleware and token handlers.
+	// Required for authentication. When nil, Store is used if set.
+	Validator Validator
+
+	// Generator issues tokens for GenerateAccessToken, GenerateRefreshToken,
+	// and RefreshTokenHandler. When nil, Store is used if set.
+	Generator Generator
+
+	// Revoker records and checks revocation. Optional for middleware-only
+	// authentication. RefreshTokenHandler and LogoutTokenHandler require it.
+	// When nil, Store is used if set.
+	Revoker Revoker
+
+	// Store provides validation, generation, and revocation through one value.
+	// The narrower Validator, Generator, and Revoker fields take precedence
+	// when set.
 	Store Store
+
+	// AllowMissingExpiration allows tokens without an exp claim. Tokens with a
+	// present but malformed exp claim are still rejected.
+	// Default: false. Tokens must expire unless this is explicitly enabled.
+	// The built-in HS256 store always requires exp regardless of this setting.
+	AllowMissingExpiration bool
 
 	// RequiredClaims are claims that MUST be present in the token.
 	// Validation fails if any are missing.
@@ -188,6 +213,13 @@ type Config struct {
 	// OnSuccess is called after successful validation (optional).
 	// Use for audit logging, metrics, etc.
 	OnSuccess func(r *http.Request, claims JWTClaims)
+
+	// RefreshClaims builds the claims for the replacement token pair issued by
+	// RefreshTokenHandler. It receives a deep copy of the validated refresh
+	// token claims and may return a modified copy. When nil, all validated
+	// claims are preserved except type, exp, iat, and jti, which are replaced.
+	// Return an error to abort the refresh without consuming the refresh token.
+	RefreshClaims func(ctx context.Context, claims map[string]any) (map[string]any, error)
 
 	// AccessTokenTTL is the time-to-live for access tokens.
 	// Default: 15 minutes
@@ -271,6 +303,30 @@ var DefaultConfig = Config{
 	RequiredClaims:  []string{},
 	AccessTokenTTL:  15 * time.Minute,
 	RefreshTokenTTL: 7 * 24 * time.Hour,
+}
+
+// validator returns the configured narrow validator, falling back to Store.
+func (c Config) validator() Validator {
+	if c.Validator != nil {
+		return c.Validator
+	}
+	return c.Store
+}
+
+// generator returns the configured narrow generator, falling back to Store.
+func (c Config) generator() Generator {
+	if c.Generator != nil {
+		return c.Generator
+	}
+	return c.Store
+}
+
+// revoker returns the configured narrow revoker, falling back to Store.
+func (c Config) revoker() Revoker {
+	if c.Revoker != nil {
+		return c.Revoker
+	}
+	return c.Store
 }
 
 // JWTClaims represents validated JWT claims.
