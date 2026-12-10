@@ -79,8 +79,10 @@
 //
 // When the middleware runs on a zerohttp server, paths are labeled by their
 // registered route pattern (e.g. "/users/{id}" for "/users/42"), keeping label
-// cardinality low. Set [Config.RoutePattern] to override the resolver, or
-// [Config.PathLabelFunc] when no route matches.
+// cardinality low. Implicit HEAD requests use their GET route's pattern, and
+// requests that match no route (404s, auto-generated OPTIONS, and 405s) use
+// [UnmatchedPathLabel] instead of the raw path. Set [Config.RoutePattern] to
+// override the resolver.
 //
 // # Built-in HTTP Metrics
 //
