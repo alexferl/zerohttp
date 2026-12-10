@@ -3,6 +3,7 @@
 package zerohttp
 
 import (
+	"errors"
 	"net"
 
 	"github.com/alexferl/zerohttp/log"
@@ -22,43 +23,49 @@ func (s *Server) Metrics() metrics.Registry {
 	return s.metricsRegistry
 }
 
-// MetricsAddr returns the network address that the metrics server is listening on.
-// If a listener is configured, it returns the listener's actual address.
-// If no listener is configured but a metrics server is configured, it returns the server's configured address.
-// If no metrics server is configured, it returns an empty string.
+// MetricsAddr returns the actual network address the metrics listener is bound
+// to, or nil if no metrics listener has been created yet.
 //
 // This method is thread-safe and can be called concurrently.
-func (s *Server) MetricsAddr() string {
+func (s *Server) MetricsAddr() net.Addr {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	if s.metricsListener == nil {
+		return nil
+	}
+	return s.metricsListener.Addr()
+}
+
+// ensureMetricsListener returns the metrics listener, creating one from the
+// configured address when none was provided. created reports whether this call
+// bound a new listener.
+func (s *Server) ensureMetricsListener() (net.Listener, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	if s.metricsListener != nil {
-		return s.metricsListener.Addr().String()
+		return s.metricsListener, false, nil
+	}
+	if s.metricsServer == nil {
+		return nil, false, errors.New("metrics server not configured")
 	}
 
-	if s.metricsServer != nil {
-		return s.metricsServer.Addr
+	ln, err := net.Listen("tcp", s.metricsServer.Addr)
+	if err != nil {
+		return nil, false, err
 	}
-
-	return ""
+	s.metricsListener = ln
+	return ln, true, nil
 }
 
 // startMetricsServer starts the dedicated metrics server.
 // It creates a listener if one doesn't exist and serves metrics.
 func (s *Server) startMetricsServer() error {
-	s.mu.Lock()
-
-	var err error
-	if s.metricsListener == nil {
-		s.logger.Debug("Creating metrics listener", log.F("addr", s.metricsServer.Addr))
-		s.metricsListener, err = net.Listen("tcp", s.metricsServer.Addr)
-		if err != nil {
-			s.mu.Unlock()
-			return err
-		}
+	ln, _, err := s.ensureMetricsListener()
+	if err != nil {
+		return err
 	}
-
-	s.mu.Unlock()
-
-	return s.metricsServer.Serve(s.metricsListener)
+	s.logger.Info("Starting metrics server...", log.F("addr", fmtHTTPAddr(ln.Addr().String())))
+	return s.metricsServer.Serve(ln)
 }

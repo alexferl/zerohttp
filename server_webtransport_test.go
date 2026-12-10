@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"net"
 	"net/http"
 	"sync"
 	"testing"
@@ -19,10 +18,6 @@ func TestServer_Shutdown_WithWebTransportError(t *testing.T) {
 	server := New()
 	wtServer := &mockWebTransportServerWithCloseError{}
 	server.SetWebTransportServer(wtServer)
-
-	// Need a listener for proper shutdown
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -158,36 +153,36 @@ func TestServer_ListenAndServeTLS_WithWebTransport(t *testing.T) {
 }
 
 func TestServer_Start_WithWebTransport(t *testing.T) {
-	// Test WebTransport auto-start in Start() - use invalid address to make HTTPS fail quickly
-	server := New()
-	server.server = nil // Disable HTTP
+	certFile, keyFile := writeTestCertFiles(t)
+
+	server := New(Config{
+		Addr: "127.0.0.1:0",
+		TLS: TLSConfig{
+			Addr:     "127.0.0.1:0",
+			CertFile: certFile,
+			KeyFile:  keyFile,
+		},
+	})
 
 	mockWT := &mockWebTransportServer{}
 	server.SetWebTransportServer(mockWT)
 
-	certFile, keyFile := writeTestCertFiles(t)
-
-	server.certFile = certFile
-	server.keyFile = keyFile
-	// Use an invalid address to make ListenAndServeTLS fail immediately
-	server.tlsServer = &http.Server{Addr: "invalid:address:format"}
-
-	// Start server - will fail quickly due to invalid address
-	done := make(chan bool, 1)
+	done := make(chan struct{})
 	go func() {
 		_ = server.Start()
-		done <- true
+		close(done)
 	}()
 
-	// Give WebTransport time to start (it starts before HTTPS)
+	// Give WebTransport time to start.
 	time.Sleep(100 * time.Millisecond)
-
-	// Verify WebTransport was started
 	zhtest.AssertTrue(t, mockWT.wasListenAndServeTLSCalled())
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = server.Shutdown(ctx)
 
 	select {
 	case <-done:
-		// Expected - HTTPS failed
 	case <-time.After(2 * time.Second):
 		zhtest.AssertFail(t, "timeout waiting for Start to return")
 	}
@@ -245,10 +240,6 @@ func TestServer_Close_WithWebTransport(t *testing.T) {
 	mockWT := &mockWebTransportServer{}
 	server.SetWebTransportServer(mockWT)
 
-	// Create a dummy listener so Close doesn't panic
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
-
 	err := server.Close()
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, mockWT.closeCalled)
@@ -258,10 +249,6 @@ func TestServer_Shutdown_WithWebTransport(t *testing.T) {
 	server := New()
 	mockWT := &mockWebTransportServer{}
 	server.SetWebTransportServer(mockWT)
-
-	// Need an actual HTTP server running for proper shutdown test
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()

@@ -20,9 +20,9 @@ func TestServer_MetricsDisabledByDefault(t *testing.T) {
 		// Enabled is nil by default - metrics should be disabled
 	})
 
-	// Verify metrics addr is empty when disabled
+	// Verify metrics addr is nil when disabled
 	addr := srv.MetricsAddr()
-	zhtest.AssertEmpty(t, addr)
+	zhtest.AssertNil(t, addr)
 
 	// Verify metrics registry is nil
 	zhtest.AssertNil(t, srv.Metrics())
@@ -53,23 +53,16 @@ func TestServer_MetricsProvidedRegistryIgnoredWhenDisabled(t *testing.T) {
 // TestServer_MetricsServerAddrDefault verifies that ServerAddr defaults to localhost:9090
 // when metrics are explicitly enabled but ServerAddr is not explicitly set (nil).
 func TestServer_MetricsServerAddrDefault(t *testing.T) {
-	// Get available port for main server
-	mainListener, err := net.Listen("tcp", "localhost:0")
-	zhtest.AssertNoError(t, err)
-	mainAddr := mainListener.Addr().String()
-	zhtest.AssertNoError(t, mainListener.Close())
-
 	srv := New(Config{
-		Addr: mainAddr,
 		Metrics: metrics.Config{
 			Enabled: new(true), // Explicitly enable metrics
-			// ServerAddr not set (nil) - should default to localhost:9090
+			// ServerAddr not set (nil) - defaults to localhost:9090
 		},
 	})
 
-	// Verify metrics addr is the default
+	// Nothing is bound until the server starts, so the address is nil.
 	addr := srv.MetricsAddr()
-	zhtest.AssertEqual(t, "localhost:9090", addr)
+	zhtest.AssertNil(t, addr)
 }
 
 // TestServer_MetricsExplicitEmptyServerAddr verifies that explicitly setting ServerAddr to empty
@@ -145,6 +138,11 @@ func TestServer_MetricsDedicatedServer(t *testing.T) {
 	// Wait for server to start
 	time.Sleep(50 * time.Millisecond)
 
+	// The metrics listener reports its actual bound address.
+	metricsNetAddr := srv.MetricsAddr()
+	zhtest.AssertNotNil(t, metricsNetAddr)
+	zhtest.AssertEqual(t, metricsAddr, metricsNetAddr.String())
+
 	// Make a request to the main server
 	resp, err := http.Get("http://" + mainAddr + "/test")
 	zhtest.AssertNoError(t, err)
@@ -177,7 +175,7 @@ func TestServer_MetricsAddr_NoServer(t *testing.T) {
 	})
 
 	addr := srv.MetricsAddr()
-	zhtest.AssertEmpty(t, addr)
+	zhtest.AssertNil(t, addr)
 }
 
 // TestServer_MetricsDedicatedServerNotExposedOnMainServer verifies that when using
@@ -238,7 +236,11 @@ func TestServer_RequestContextCancellation(t *testing.T) {
 	ctxCancelled := make(chan bool, 1)
 	requestStarted := make(chan bool, 1)
 
-	server := New()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	zhtest.AssertNoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+
+	server := New(Config{Listener: listener})
 
 	// Add a handler that waits for context cancellation
 	server.GET("/wait", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
@@ -255,14 +257,6 @@ func TestServer_RequestContextCancellation(t *testing.T) {
 			return nil
 		}
 	}))
-
-	// Start server
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	zhtest.AssertNoError(t, err)
-	defer func() { _ = listener.Close() }()
-
-	server.listener = listener
-	server.server.Addr = listener.Addr().String()
 
 	// Start server in goroutine using ListenAndServe (not Start)
 	go func() {

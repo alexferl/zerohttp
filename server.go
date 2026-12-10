@@ -338,6 +338,28 @@ func New(cfg ...Config) *Server {
 	return s
 }
 
+// ensureHTTPListener returns the HTTP listener, creating one from the
+// configured address when none was provided. created reports whether this call
+// bound a new listener.
+func (s *Server) ensureHTTPListener() (net.Listener, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.listener != nil {
+		return s.listener, false, nil
+	}
+	if s.server == nil {
+		return nil, false, errors.New("HTTP server not configured")
+	}
+
+	ln, err := net.Listen("tcp", s.server.Addr)
+	if err != nil {
+		return nil, false, err
+	}
+	s.listener = ln
+	return ln, true, nil
+}
+
 // ListenAndServe starts the HTTP server and begins accepting connections.
 // It creates a listener if one is not already configured and serves HTTP
 // traffic on the configured address. If the server is not configured,
@@ -346,29 +368,24 @@ func New(cfg ...Config) *Server {
 // This method blocks until the server encounters an error or is shut down.
 // Returns any error encountered while starting or running the server.
 func (s *Server) ListenAndServe() error {
-	s.mu.Lock()
+	s.mu.RLock()
+	server := s.server
+	s.mu.RUnlock()
 
-	if s.server == nil {
-		s.mu.Unlock()
+	if server == nil {
 		s.logger.Debug("HTTP server not configured, skipping")
 		return nil
 	}
 
-	var err error
-	if s.listener == nil {
-		s.logger.Debug("Creating HTTP listener", log.F("addr", s.server.Addr))
-		s.listener, err = net.Listen("tcp", s.server.Addr)
-		if err != nil {
-			s.mu.Unlock()
-			return err
-		}
+	ln, _, err := s.ensureHTTPListener()
+	if err != nil {
+		s.logger.Error("Failed to create HTTP listener", log.E(err))
+		return err
 	}
 
-	s.mu.Unlock()
+	s.logger.Info("Starting HTTP server", log.F("addr", fmtHTTPAddr(ln.Addr().String())))
 
-	s.logger.Info("Starting HTTP server", log.F("addr", fmtHTTPAddr(s.listener.Addr().String())))
-
-	return s.server.Serve(s.listener)
+	return server.Serve(ln)
 }
 
 // Start begins serving HTTP, HTTPS, and metrics traffic concurrently.
@@ -425,6 +442,68 @@ func (s *Server) Start() error {
 		}
 	}
 
+	// Bind listeners before starting any goroutines. Configured listeners are
+	// adopted; otherwise a listener is created for the configured address. This
+	// makes bind failures fail fast and lets address accessors report the actual
+	// bound addresses, including ephemeral ports.
+	var httpListener, tlsListener net.Listener
+	var createdHTTP, createdTLS, createdMetrics bool
+	var createdListeners []net.Listener
+	closeCreatedListeners := func() {
+		for _, ln := range createdListeners {
+			_ = ln.Close()
+		}
+		// Do not leave closed listeners behind as if they could be served.
+		s.mu.Lock()
+		if createdHTTP {
+			s.listener = nil
+		}
+		if createdTLS {
+			s.tlsListener = nil
+		}
+		if createdMetrics {
+			s.metricsListener = nil
+		}
+		s.mu.Unlock()
+	}
+
+	if s.server != nil {
+		ln, created, err := s.ensureHTTPListener()
+		if err != nil {
+			return fmt.Errorf("failed to create HTTP listener: %w", err)
+		}
+		httpListener = ln
+		if created {
+			createdHTTP = true
+			createdListeners = append(createdListeners, ln)
+		}
+	}
+
+	if shouldStartTLS {
+		ln, created, err := s.ensureTLSListener()
+		if err != nil {
+			closeCreatedListeners()
+			return fmt.Errorf("failed to create HTTPS listener: %w", err)
+		}
+		tlsListener = ln
+		if created {
+			createdTLS = true
+			createdListeners = append(createdListeners, ln)
+		}
+	}
+
+	if s.metricsServer != nil {
+		ln, created, err := s.ensureMetricsListener()
+		if err != nil {
+			closeCreatedListeners()
+			return fmt.Errorf("failed to create metrics listener: %w", err)
+		}
+		if created {
+			createdMetrics = true
+			createdListeners = append(createdListeners, ln)
+		}
+	}
+
 	var wg sync.WaitGroup
 
 	// Calculate actual number of servers that will start for error channel capacity
@@ -450,7 +529,6 @@ func (s *Server) Start() error {
 	// Start metrics server if configured
 	if s.metricsServer != nil {
 		wg.Go(func() {
-			s.logger.Info("Starting metrics server...", log.F("addr", fmtHTTPAddr(s.metricsServer.Addr)))
 			if err := s.startMetricsServer(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("metrics server error: %w", err)
 			}
@@ -460,15 +538,20 @@ func (s *Server) Start() error {
 	// Start HTTP server
 	if s.server != nil {
 		// Use redirect handler if configured and TLS is enabled
-		if s.redirectHTTP && shouldStartTLS {
-			s.server.Handler = s.createHTTPSRedirectHandler()
-			s.logger.Info("HTTP to HTTPS redirect enabled", log.F("https_addr", s.tlsServer.Addr))
-		} else {
-			s.server.Handler = handler
+		httpHandler := handler
+		redirect := s.redirectHTTP && shouldStartTLS
+		if redirect {
+			httpHandler = s.createHTTPSRedirectHandler()
+		}
+		s.mu.Lock()
+		s.server.Handler = httpHandler
+		s.mu.Unlock()
+		if redirect {
+			s.logger.Info("HTTP to HTTPS redirect enabled", log.F("https_addr", fmtHTTPSAddr(tlsListener.Addr().String())))
 		}
 		wg.Go(func() {
-			s.logger.Info("Starting HTTP server...", log.F("addr", fmtHTTPAddr(s.server.Addr)))
-			if err := s.server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			s.logger.Info("Starting HTTP server...", log.F("addr", fmtHTTPAddr(httpListener.Addr().String())))
+			if err := s.server.Serve(httpListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("HTTP server error: %w", err)
 			}
 		})
@@ -478,11 +561,11 @@ func (s *Server) Start() error {
 	if shouldStartTLS {
 		wg.Go(func() {
 			s.logger.Info("Starting HTTPS server...",
-				log.F("addr", fmtHTTPSAddr(s.tlsServer.Addr)),
+				log.F("addr", fmtHTTPSAddr(tlsListener.Addr().String())),
 				log.F("cert_file", s.certFile),
 				log.F("key_file", s.keyFile))
-			// Pass empty strings - certs are already loaded in TLSConfig.Certificates
-			if err := s.tlsServer.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			// The listener is already a TLS listener.
+			if err := s.tlsServer.Serve(tlsListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("HTTPS server error: %w", err)
 			}
 		})
@@ -583,26 +666,20 @@ func (s *Server) Start() error {
 	return hookErr
 }
 
-// ListenerAddr returns the network address that the HTTP server is listening on.
-// If a listener is configured, it returns the listener's actual address.
-// If no listener is configured but a server is configured, it returns the server's configured address.
-// If neither is configured, it returns an empty string.
+// ListenerAddr returns the actual network address the HTTP listener is bound
+// to, or nil if no listener has been created yet. The returned address includes
+// both host and port (e.g., "127.0.0.1:8080"), and reflects the real port when
+// an ephemeral port was configured.
 //
 // This method is thread-safe and can be called concurrently.
-// The returned address includes both host and port (e.g., "127.0.0.1:8080").
-func (s *Server) ListenerAddr() string {
+func (s *Server) ListenerAddr() net.Addr {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if s.listener != nil {
-		return s.listener.Addr().String()
+	if s.listener == nil {
+		return nil
 	}
-
-	if s.server != nil {
-		return s.server.Addr
-	}
-
-	return ""
+	return s.listener.Addr()
 }
 
 // Logger returns the structured logger instance used by the server.

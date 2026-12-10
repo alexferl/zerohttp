@@ -17,21 +17,23 @@ import (
 
 func TestServer_ListenerTLSAddr(t *testing.T) {
 	server := New()
+	zhtest.AssertNil(t, server.ListenerTLSAddr())
 
-	// Set TLS server address
-	server.tlsServer = &http.Server{Addr: ":8443"}
-	addr := server.ListenerTLSAddr()
-	zhtest.AssertEqual(t, ":8443", addr)
-
-	// Set actual TLS listener (takes precedence)
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.tlsListener = listener
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	zhtest.AssertNoError(t, err)
 	defer func() {
 		zhtest.AssertNoError(t, listener.Close())
 	}()
 
-	addr = server.ListenerTLSAddr()
-	zhtest.AssertNotEmpty(t, addr)
+	server = New(Config{
+		TLS: TLSConfig{
+			Listener: listener,
+			Server:   &http.Server{Addr: listener.Addr().String()},
+		},
+	})
+	addr := server.ListenerTLSAddr()
+	zhtest.AssertNotNil(t, addr)
+	zhtest.AssertEqual(t, listener.Addr().String(), addr.String())
 }
 
 func TestServer_CreateHTTPSRedirectHandler(t *testing.T) {
@@ -180,7 +182,7 @@ func TestStartAutoTLS_HTTPReadyGatesWarmUp(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	// Trigger cert by connecting to HTTPS
-	conn, err := tls.Dial("tcp", server.ListenerTLSAddr(), &tls.Config{
+	conn, err := tls.Dial("tcp", waitForTLSAddr(t, server), &tls.Config{
 		InsecureSkipVerify: true,
 	})
 	if err == nil {
@@ -378,7 +380,7 @@ func TestStartAutoTLS_NoHTTPServer(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 
 	// HTTP/3 should still start via TLS handshake path
-	conn, err := tls.Dial("tcp", server.ListenerTLSAddr(), &tls.Config{
+	conn, err := tls.Dial("tcp", waitForTLSAddr(t, server), &tls.Config{
 		InsecureSkipVerify: true,
 	})
 	if err == nil {
@@ -450,23 +452,26 @@ func TestServer_ListenAndServeTLS_NoTLSConfig(t *testing.T) {
 
 func TestServer_ListenerTLSAddr_Empty(t *testing.T) {
 	server := New()
-	server.tlsServer = nil
-	server.tlsListener = nil
 
 	addr := server.ListenerTLSAddr()
-	zhtest.AssertEmpty(t, addr)
+	zhtest.AssertNil(t, addr)
 }
 
 func TestServer_Shutdown_WithTLSServer(t *testing.T) {
-	server := New()
-
-	// Set up both HTTP and TLS listeners
 	httpListener, _ := net.Listen("tcp", "127.0.0.1:0")
 	tlsListener, _ := net.Listen("tcp", "127.0.0.1:0")
+	t.Cleanup(func() {
+		_ = httpListener.Close()
+		_ = tlsListener.Close()
+	})
 
-	server.listener = httpListener
-	server.tlsListener = tlsListener
-	server.tlsServer = &http.Server{Addr: tlsListener.Addr().String()}
+	server := New(Config{
+		Listener: httpListener,
+		TLS: TLSConfig{
+			Listener: tlsListener,
+			Server:   &http.Server{Addr: tlsListener.Addr().String()},
+		},
+	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -855,4 +860,47 @@ func TestECDSARSAFallback(t *testing.T) {
 		zhtest.AssertTrue(t, got != hello)
 		zhtest.AssertTrue(t, hasECDSACipherSuite(got.CipherSuites))
 	})
+}
+
+// waitForTLSAddr waits until the TLS listener is bound and returns its address.
+func waitForTLSAddr(t *testing.T, server *Server) string {
+	t.Helper()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if addr := server.ListenerTLSAddr(); addr != nil {
+			return addr.String()
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	zhtest.AssertFail(t, "timeout waiting for TLS listener")
+	return ""
+}
+
+func TestServer_Start_AdoptsTLSListener(t *testing.T) {
+	certFile, keyFile := writeTestCertFiles(t)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	zhtest.AssertNoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	app := New(Config{
+		Addr: "127.0.0.1:0",
+		TLS: TLSConfig{
+			Listener: tls.NewListener(ln, &tls.Config{}),
+			CertFile: certFile,
+			KeyFile:  keyFile,
+		},
+	})
+
+	go func() { _ = app.Start() }()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = app.Shutdown(ctx)
+	})
+
+	addr := app.ListenerTLSAddr()
+	zhtest.AssertNotNil(t, addr)
+	zhtest.AssertEqual(t, ln.Addr().String(), addr.String())
 }

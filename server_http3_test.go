@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -168,10 +167,6 @@ func TestServer_Shutdown_WithHTTP3Error(t *testing.T) {
 	server := New()
 	h3Server := &mockHTTP3ServerWithShutdownError{}
 	server.SetHTTP3Server(h3Server)
-
-	// Need a listener for proper shutdown
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -403,36 +398,37 @@ func TestServer_ListenAndServeTLS_HTTP3Error(t *testing.T) {
 }
 
 func TestServer_Start_WithHTTP3(t *testing.T) {
-	// Test HTTP/3 auto-start in Start() - use invalid address to make HTTPS fail quickly
-	server := New()
-	server.server = nil // Disable HTTP
+	certFile, keyFile := writeTestCertFiles(t)
+
+	server := New(Config{
+		Addr: "127.0.0.1:0",
+		TLS: TLSConfig{
+			Addr:     "127.0.0.1:0",
+			CertFile: certFile,
+			KeyFile:  keyFile,
+		},
+	})
 
 	mockH3 := &mockHTTP3Server{}
 	server.SetHTTP3Server(mockH3)
 
-	certFile, keyFile := writeTestCertFiles(t)
-
-	server.certFile = certFile
-	server.keyFile = keyFile
-	// Use an invalid address to make ListenAndServeTLS fail immediately
-	server.tlsServer = &http.Server{Addr: "invalid:address:format"}
-
-	// Start server - will fail quickly due to invalid address
-	done := make(chan bool, 1)
+	done := make(chan struct{})
 	go func() {
 		_ = server.Start()
-		done <- true
+		close(done)
 	}()
 
-	// Give HTTP/3 time to start (it starts before HTTPS)
+	// Give HTTP/3 time to start.
 	time.Sleep(100 * time.Millisecond)
-
-	// Verify HTTP/3 was started
 	zhtest.AssertTrue(t, mockH3.wasListenAndServeTLSCalled())
+	zhtest.AssertNotNil(t, server.ListenerTLSAddr())
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = server.Shutdown(ctx)
 
 	select {
 	case <-done:
-		// Expected - HTTPS failed
 	case <-time.After(2 * time.Second):
 		zhtest.AssertFail(t, "timeout waiting for Start to return")
 	}
