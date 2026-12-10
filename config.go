@@ -167,7 +167,9 @@ type Config struct {
 
 	// Validator is an optional struct validator for validating request data.
 	// Users can inject their own implementation (e.g., github.com/go-playground/validator/v10).
-	// The validator must implement the Validator interface.
+	// The validator must implement the Validator interface. It is used by
+	// BindAndValidate and the OpenAPI typed handler for requests served by this
+	// server.
 	// If nil, the default built-in validator will be used.
 	// Default: nil
 	Validator Validator

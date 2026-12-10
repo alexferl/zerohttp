@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
 	zh "github.com/alexferl/zerohttp"
+	"github.com/alexferl/zerohttp/validator"
 )
 
 type testUserReq struct {
@@ -286,6 +288,42 @@ func TestHandler_BindQueryError(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/users/1?verbose=notabool", nil))
 
 	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+type recordingValidator struct {
+	called bool
+	err    error
+}
+
+func (v *recordingValidator) Struct(any) error {
+	v.called = true
+	return v.err
+}
+
+func (v *recordingValidator) Register(string, func(reflect.Value, string) error) {}
+
+func TestHandler_UsesConfiguredValidator(t *testing.T) {
+	v := &recordingValidator{err: validator.ValidationErrors{"": {"always fails"}}}
+	app := zh.New(zh.Config{Validator: v})
+
+	app.POST("/users/{id}", Handler[testUserReq, testUserResp](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *testUserReq) (*testUserResp, error) {
+			return &testUserResp{ID: req.ID, Name: req.Name}, nil
+		},
+	))
+
+	req := httptest.NewRequest(http.MethodPost, "/users/42", strings.NewReader(`{"name":"alex"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	app.ServeHTTP(rec, req)
+
+	if !v.called {
+		t.Fatal("configured validator was not called")
+	}
+	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 }

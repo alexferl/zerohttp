@@ -35,6 +35,26 @@ var Validate = validator.New()
 //	}
 var V = Validate
 
+// Ensure the built-in validator satisfies the public Validator interface.
+var _ Validator = validator.Validator(nil)
+
+// validatorContextKey is the request context key used by a server to expose
+// its configured validator to package-level binding helpers.
+type validatorContextKey struct{}
+
+// ValidatorForRequest returns the struct validator configured on the server
+// handling r. When no custom validator is configured, or the request did not
+// pass through a zerohttp server, it returns the package-level [Validate].
+// BindAndValidate and the OpenAPI typed handler use this validator.
+func ValidatorForRequest(r *http.Request) Validator {
+	if r != nil {
+		if v, ok := r.Context().Value(validatorContextKey{}).(Validator); ok && v != nil {
+			return v
+		}
+	}
+	return Validate
+}
+
 // DefaultMultipartMaxMemory is the default max memory for multipart form parsing in BindAndValidate.
 // This can be changed globally. Default is 32MB.
 var DefaultMultipartMaxMemory int64 = 32 << 20
@@ -104,7 +124,7 @@ func BindAndValidate(r *http.Request, dst any) error {
 		return &validator.BindError{Err: bindErr}
 	}
 
-	if valErr := V.Struct(dst); valErr != nil {
+	if valErr := ValidatorForRequest(r).Struct(dst); valErr != nil {
 		return valErr // Already ValidationErrors (422)
 	}
 
