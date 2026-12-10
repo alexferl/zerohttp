@@ -70,7 +70,8 @@ type Logger interface {
 }
 ```
 
-The `zerohttp-contrib` repository has ready-made zap and zerolog adapters.
+The `zerohttp-contrib` repository has a ready-made
+[zerolog adapter](https://alexferl.github.io/zerohttp-contrib/docs/adapters/zerolog/).
 
 ## Global logger
 

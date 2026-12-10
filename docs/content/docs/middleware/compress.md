@@ -22,3 +22,6 @@ app.Use(compress.New())
 | `ExcludedPaths` | [] | ExcludedPaths contains paths to skip compression. Supports exact matches, prefixes (ending with /), and wildcards (ending with *). Cannot be used with IncludedPaths - setting both will panic. |
 | `IncludedPaths` | [] | IncludedPaths contains paths where compression is explicitly applied. If set, compression will only occur for paths matching these patterns. Supports exact matches, prefixes (ending with /), and wildcards (ending with *). If empty, compression applies to all paths (subject to ExcludedPaths). Cannot be used with ExcludedPaths - setting both will panic. |
 | `Providers` | nil (use only built-in gzip/deflate) | Providers are optional custom compression providers. If set, the providers' encoders will be used in addition to built-in gzip/deflate. This allows users to add Brotli, zstd, or other algorithms without core dependencies. |
+
+Brotli and Zstd providers are available in
+[`zerohttp-contrib`](https://alexferl.github.io/zerohttp-contrib/docs/middleware/compress/).

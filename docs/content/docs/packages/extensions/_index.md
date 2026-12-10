@@ -14,6 +14,9 @@ weight: 20
 | [`websocket`](websocket) | `Upgrader`, `Connection` | `github.com/gorilla/websocket` |
 | [`webtransport`](webtransport) | `Server`, `ServerWithAutocert`, `ServerWithTLSConfig` | `github.com/quic-go/webtransport-go.Server` |
 
+Ready-made adapters for these interfaces are available in
+[`zerohttp-contrib`](https://alexferl.github.io/zerohttp-contrib/docs/extensions/).
+
 ## Configuration
 
 Extensions are wired through `zh.ExtensionsConfig`:
