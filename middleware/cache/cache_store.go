@@ -46,8 +46,12 @@ func (m *cacheMiddleware) storeBuffered(r *http.Request, base string, recorder *
 			mergeVaryHeaders(recorder.Header(), []string{httpx.HeaderAcceptEncoding})
 		}
 	}
-	mergeVaryHeaders(headers, vary)
-	mergeVaryHeaders(recorder.Header(), vary)
+	headerVary := vary
+	if m.cacheAuthenticated {
+		headerVary = UnionFields(headerVary, identityVaryFields)
+	}
+	mergeVaryHeaders(headers, headerVary)
+	mergeVaryHeaders(recorder.Header(), headerVary)
 
 	if m.respectOrigin &&
 		headers.Get(httpx.HeaderCacheControl) == "" && headers.Get(httpx.HeaderExpires) == "" {
@@ -91,7 +95,7 @@ func (m *cacheMiddleware) storeBuffered(r *http.Request, base string, recorder *
 		ttl = d.StorableTTL(fresh, hasValidators(record), m.cfg.DefaultTTL)
 	}
 
-	variantKey := variantCacheKey(base, vary, r)
+	variantKey := m.variantKey(base, vary, r)
 	stored := false
 	if ttl > 0 {
 		ctx := context.WithoutCancel(r.Context())

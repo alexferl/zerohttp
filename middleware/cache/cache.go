@@ -99,6 +99,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			cachePrivate:       cachePrivate,
 			cacheSetCookie:     cacheSetCookie,
 			group:              &singleflight.Group{},
+			backgroundGroup:    &singleflight.Group{},
 		}
 		return http.HandlerFunc(m.serveHTTP)
 	}
@@ -122,6 +123,7 @@ type cacheMiddleware struct {
 	cachePrivate       bool
 	cacheSetCookie     bool
 	group              *singleflight.Group
+	backgroundGroup    *singleflight.Group
 	refreshing         sync.Map
 }
 
@@ -180,7 +182,11 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Advertise the headers that make up the cache key so downstream caches
 	// honor the same dimensions.
-	addVaryHeaders(w.Header(), m.cfg.Vary)
+	varyHeaders := m.cfg.Vary
+	if m.cacheAuthenticated {
+		varyHeaders = UnionFields(varyHeaders, identityVaryFields)
+	}
+	addVaryHeaders(w.Header(), varyHeaders)
 
 	reqCC := ParseCacheControl(r.Header.Values(httpx.HeaderCacheControl))
 	forceRefresh := false
@@ -226,7 +232,7 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	var found bool
 	var key string
 	if metaFound {
-		key = variantCacheKey(base, vary, r)
+		key = m.variantKey(base, vary, r)
 		record, found, err = m.store.Get(r.Context(), key)
 		if err != nil {
 			log.GetGlobalLogger().Error("Cache store get failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
@@ -482,6 +488,22 @@ type fetchResult struct {
 	fwdStatus int
 }
 
+// singleflightKind tags the value returned by a coalesced call so a waiter
+// never assumes the wrong result type.
+type singleflightKind int
+
+const (
+	singleflightFetch singleflightKind = iota
+	singleflightRevalidate
+)
+
+// singleflightResult is the tagged value returned through singleflight.
+type singleflightResult struct {
+	kind       singleflightKind
+	fetch      fetchResult
+	revalidate revalidateResult
+}
+
 // serveMiss fetches the response from the origin, coalescing concurrent
 // misses for the same key when singleflight is enabled. fallback is set when a
 // stale response may replace a failed origin response.
@@ -502,7 +524,10 @@ func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, base
 	}
 
 	v, err, leader := m.group.Do(sfKey, func() (any, error) {
-		return m.fetchAndWrite(w, r, base, fallback), nil
+		return singleflightResult{
+			kind:  singleflightFetch,
+			fetch: m.fetchAndWrite(w, r, base, fallback),
+		}, nil
 	})
 	if err != nil {
 		// The leader panicked. Serve this request independently.
@@ -514,7 +539,13 @@ func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, base
 		return
 	}
 
-	result := v.(fetchResult)
+	tagged, ok := v.(singleflightResult)
+	if !ok || tagged.kind != singleflightFetch {
+		// The awaited call was a different operation. Serve independently.
+		m.fetchAndWrite(w, r, base, fallback)
+		return
+	}
+	result := tagged.fetch
 	if result.stale != nil {
 		m.serveStaleOnError(w, r, *result.stale, result.fwdStatus, "stale")
 		return
@@ -522,7 +553,7 @@ func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, base
 	if result.cacheable {
 		// When the group key was the base key, the leader may have stored a
 		// variant for different Vary values. Only replay a matching response.
-		if variantCacheKey(result.base, result.vary, r) == result.key {
+		if m.variantKey(result.base, result.vary, r) == result.key {
 			m.writeRecord(w, r, result.record, CacheStatus{
 				Fwd:       "miss",
 				FwdStatus: result.record.StatusCode,
@@ -671,14 +702,26 @@ func (m *cacheMiddleware) refresh(r *http.Request, base, key string, record Reco
 	go func() {
 		defer cancel()
 		defer m.refreshing.Delete(sfKey)
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.GetGlobalLogger().Error("Cache background refresh panicked",
+					log.F("panic", rec),
+					log.F("method", req.Method),
+					log.F("path", req.URL.Path))
+			}
+		}()
+
+		// Background refreshes use a separate singleflight namespace so a
+		// foreground request can never join a refresh and observe its nil
+		// result.
 		if m.respectOrigin && hasValidators(record) {
-			_, _, _ = m.group.Do(sfKey, func() (any, error) {
+			_, _, _ = m.backgroundGroup.Do(sfKey, func() (any, error) {
 				m.doRevalidate(&discardWriter{}, req, base, key, record, "stale", false, true)
 				return nil, nil
 			})
 			return
 		}
-		_, _, _ = m.group.Do(sfKey, func() (any, error) {
+		_, _, _ = m.backgroundGroup.Do(sfKey, func() (any, error) {
 			m.fetchAndWrite(&discardWriter{}, req, base, nil)
 			return nil, nil
 		})

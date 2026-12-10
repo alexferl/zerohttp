@@ -184,7 +184,10 @@ func (m *cacheMiddleware) revalidate(w http.ResponseWriter, r *http.Request, bas
 	}
 
 	v, err, leader := m.group.Do(sfKey, func() (any, error) {
-		return m.doRevalidate(w, r, base, key, record, reason, allowSIE, false), nil
+		return singleflightResult{
+			kind:       singleflightRevalidate,
+			revalidate: m.doRevalidate(w, r, base, key, record, reason, allowSIE, false),
+		}, nil
 	})
 	if err != nil {
 		// The leader panicked. Try independently.
@@ -195,7 +198,13 @@ func (m *cacheMiddleware) revalidate(w http.ResponseWriter, r *http.Request, bas
 		return
 	}
 
-	result := v.(revalidateResult)
+	tagged, ok := v.(singleflightResult)
+	if !ok || tagged.kind != singleflightRevalidate {
+		// The awaited call was a different operation. Try independently.
+		m.doRevalidate(w, r, base, key, record, reason, allowSIE, false)
+		return
+	}
+	result := tagged.revalidate
 	if !result.replayable {
 		m.doRevalidate(w, r, base, key, record, reason, allowSIE, false)
 		return
@@ -354,6 +363,9 @@ func (m *cacheMiddleware) mergeRevalidated(r *http.Request, base, key string, re
 			vary = UnionFields(vary, []string{httpx.HeaderAcceptEncoding})
 		}
 	}
+	if m.cacheAuthenticated {
+		mergeVaryHeaders(merged, identityVaryFields)
+	}
 
 	freshness := m.freshnessLifetime(record, d)
 	remaining := max(freshness-CurrentAge(record, now), 0)
@@ -362,7 +374,7 @@ func (m *cacheMiddleware) mergeRevalidated(r *http.Request, base, key string, re
 
 	stored := false
 	if storable && ttl > 0 {
-		newKey := variantCacheKey(base, vary, r)
+		newKey := m.variantKey(base, vary, r)
 		ctx := context.WithoutCancel(r.Context())
 		metaErr := m.store.Set(ctx, metaCacheKey(base), newMetaRecord(vary), max(ttl, time.Hour))
 		varErr := m.store.Set(ctx, newKey, record, ttl)

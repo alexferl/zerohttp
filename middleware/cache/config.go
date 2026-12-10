@@ -123,8 +123,10 @@ type Config struct {
 	// CacheAuthenticated allows caching responses to requests that carry an
 	// Authorization or Cookie header. The cache is shared between clients, so
 	// this is disabled by default to prevent one user's authenticated response
-	// from being served to another. Use a pointer to distinguish between
-	// "not set" and explicitly true.
+	// from being served to another. When enabled, the credential values are
+	// hashed into the cache key and responses advertise Vary: Authorization,
+	// Cookie, so each identity gets its own cached entries. Use a pointer to
+	// distinguish between "not set" and explicitly true.
 	// Default: false
 	CacheAuthenticated *bool
 
