@@ -45,7 +45,7 @@ app.Use(loadshed.New(loadshed.Config{
 | `WarmupFactor` | 2 | WarmupFactor multiplies the limit during warm-up. |
 | `Jitter` | 0 | Jitter randomizes increases by this fraction to avoid synchronized adjustments across instances. It must be between 0 and 1. |
 | `KeyExtractor` | nil | KeyExtractor returns the limiter key for a request. Each key gets an independent limit. When nil, a single global limiter is used. |
-| `MaxKeys` | 1000 | MaxKeys bounds the number of per-key limiters retained in memory. The least recently used limiter is evicted when the limit is exceeded. |
+| `MaxKeys` | 1000 | MaxKeys bounds the number of per-key limiters retained in memory. The least recently used limiter without in-flight requests is evicted when the limit is exceeded. Busy limiters are never evicted, so the registry may temporarily grow beyond this bound. |
 | `PriorityFunc` | nil (all requests are high priority) | PriorityFunc reports whether a request is high priority. High-priority requests may use the full limit while low-priority requests are capped at limit - ReservedSlots. |
 | `ReservedSlots` | 0 | ReservedSlots is the number of concurrency slots reserved for high-priority requests. |
 | `StatusCode` | 503 (Service Unavailable) | StatusCode is returned when a request is shed. |

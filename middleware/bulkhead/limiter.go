@@ -129,3 +129,11 @@ func (l *limiter) Waiting() int {
 	defer l.mu.Unlock()
 	return len(l.waiters)
 }
+
+// idle reports whether the limiter has no in-flight or waiting requests and
+// can therefore be evicted without bypassing its concurrency limit.
+func (l *limiter) idle() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.inFlight == 0 && len(l.waiters) == 0
+}

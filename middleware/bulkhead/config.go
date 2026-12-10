@@ -28,7 +28,9 @@ type Config struct {
 	KeyExtractor func(*http.Request) string
 
 	// MaxKeys bounds the number of per-key limiters retained in memory.
-	// The least recently used limiter is evicted when the limit is exceeded.
+	// The least recently used limiter without in-flight or waiting requests
+	// is evicted when the limit is exceeded. Busy limiters are never evicted,
+	// so the registry may temporarily grow beyond this bound.
 	// Default: 1000
 	MaxKeys int
 

@@ -11,6 +11,7 @@ type registryEntry struct {
 	key     string
 	limiter *limiter
 	elem    *list.Element
+	refs    int // callers holding the entry while acquiring a slot
 }
 
 // registry manages per-key limiters with LRU eviction.
@@ -35,31 +36,58 @@ func newRegistry(cfg Config, now func() time.Time, randFloat func() float64) *re
 	}
 }
 
-// get returns the limiter for key, creating it when absent and evicting the
-// least recently used limiter when the registry is full.
-func (r *registry) get(key string) *limiter {
+// get returns the limiter entry for key, creating it when absent. The entry
+// is pinned until unpin is called, so a limiter cannot be evicted between
+// lookup and slot acquisition.
+func (r *registry) get(key string) *registryEntry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	if e, ok := r.entries[key]; ok {
 		r.lru.MoveToFront(e.elem)
-		return e.limiter
+		e.refs++
+		r.evictIdleLocked()
+		return e
 	}
 
 	l := newLimiter(r.cfg, r.now, r.randFloat)
-	e := &registryEntry{key: key, limiter: l}
+	e := &registryEntry{key: key, limiter: l, refs: 1}
 	e.elem = r.lru.PushFront(e)
 	r.entries[key] = e
+	r.evictIdleLocked()
 
-	if len(r.entries) > r.maxKeys {
-		if back := r.lru.Back(); back != nil {
-			old := back.Value.(*registryEntry)
-			delete(r.entries, old.key)
-			r.lru.Remove(back)
+	return e
+}
+
+// unpin releases the pin taken by get.
+func (r *registry) unpin(e *registryEntry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e.refs--
+}
+
+// evictIdleLocked removes least recently used limiters that have no in-flight
+// requests until the registry fits within MaxKeys. A busy limiter is never
+// evicted: evicting it would let a new limiter for the same key admit requests
+// that bypass the concurrency limit. The registry may temporarily exceed
+// MaxKeys when every limiter is busy. The caller must hold r.mu.
+func (r *registry) evictIdleLocked() {
+	for len(r.entries) > r.maxKeys {
+		var victim *registryEntry
+		for elem := r.lru.Back(); elem != nil; elem = elem.Prev() {
+			e := elem.Value.(*registryEntry)
+			if e.refs > 0 || !e.limiter.idle() {
+				continue
+			}
+			victim = e
+			break
 		}
+		if victim == nil {
+			return
+		}
+		delete(r.entries, victim.key)
+		r.lru.Remove(victim.elem)
 	}
-
-	return l
 }
 
 // len returns the number of limiters currently tracked.

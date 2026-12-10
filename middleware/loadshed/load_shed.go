@@ -24,7 +24,9 @@ import (
 // recently saturated, so a slow downstream that is not caused by concurrency
 // does not shrink capacity.
 //
-// Each KeyExtractor value gets an independent limiter, bounded by MaxKeys.
+// Each KeyExtractor value gets an independent limiter. Retained limiters are
+// bounded by MaxKeys: least recently used limiters without in-flight requests
+// are evicted, so the registry can temporarily grow while limiters are busy.
 // High-priority requests may use the full limit while low-priority requests
 // are capped below ReservedSlots. Requests that arrive while the limit is
 // saturated are rejected with a Problem Details response; a small number of
@@ -60,14 +62,16 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			if c.KeyExtractor != nil {
 				key = c.KeyExtractor(r)
 			}
-			l := reg.get(key)
 
 			priority := true
 			if c.PriorityFunc != nil {
 				priority = c.PriorityFunc(r)
 			}
 
+			entry := reg.get(key)
+			l := entry.limiter
 			adm, ok := l.acquire(priority)
+			reg.unpin(entry)
 			if !ok {
 				mreg.Counter("loadshed_rejected_total").Inc()
 				if c.RetryAfter != nil && *c.RetryAfter > 0 {
