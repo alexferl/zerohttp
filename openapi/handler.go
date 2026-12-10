@@ -40,9 +40,10 @@ type HandlerFunc[Req, Resp any] func(w http.ResponseWriter, r *http.Request, req
 
 // Handler returns an http.Handler for a typed endpoint. The handler binds
 // path parameters (path tags), query parameters (query tags), and a JSON
-// request body (json tags) into Req, validates Req with zerohttp.Validate,
-// renders Resp as JSON using the endpoint's status code, and converts
-// returned errors into RFC 9457 Problem Details responses.
+// request body (json tags) into Req, validates Req with the server's
+// configured validator (falling back to zerohttp.Validate), renders Resp as
+// JSON using the endpoint's status code, and converts returned errors into
+// RFC 9457 Problem Details responses.
 //
 // The returned handler carries its operation metadata, which [Collect] uses
 // to build the OpenAPI document.
@@ -90,7 +91,7 @@ func (h *typedHandler[Req, Resp]) ServeHTTP(w http.ResponseWriter, r *http.Reque
 				}
 			}
 			if reqType.Kind() == reflect.Struct {
-				if err := zh.Validate.Struct(&req); err != nil {
+				if err := zh.ValidatorForRequest(r).Struct(&req); err != nil {
 					return err
 				}
 			}

@@ -1145,10 +1145,25 @@ func (s *Server) buildHandler() http.Handler {
 	serverMW := s.serverMiddleware
 	s.mu.RUnlock()
 
+	// Install the configured validator in each request context so
+	// BindAndValidate and OpenAPI typed handlers use it. The validator is read
+	// per request because SetValidator can replace it after the server is
+	// built.
+	router := s.Router
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.RLock()
+		v := s.validator
+		s.mu.RUnlock()
+		if v != nil {
+			r = r.WithContext(context.WithValue(r.Context(), validatorContextKey{}, v))
+		}
+		router.ServeHTTP(w, r)
+	})
+
 	all := make([]MiddlewareFunc, 0, len(defaults)+len(serverMW))
 	all = append(all, defaults...)
 	all = append(all, serverMW...)
-	return applyServerMiddleware(s.Router, all)
+	return applyServerMiddleware(handler, all)
 }
 
 // Handler returns the HTTP handler with the default middleware and

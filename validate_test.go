@@ -690,3 +690,48 @@ func TestRenderAndValidate_Returns500(t *testing.T) {
 	// Verify it's not returning 422 Unprocessable Entity
 	zhtest.AssertNotEqual(t, http.StatusUnprocessableEntity, resp.StatusCode)
 }
+
+func TestBindAndValidate_UsesConfiguredValidator(t *testing.T) {
+	newRequest := func() *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(`{"name":"x"}`))
+		req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+		return req
+	}
+
+	register := func(app *Server) {
+		app.POST("/test", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+			var dst struct {
+				Name string `json:"name"`
+			}
+			return BindAndValidate(r, &dst)
+		}))
+	}
+
+	t.Run("Config.Validator", func(t *testing.T) {
+		v := &mockValidator{structErr: validator.ValidationErrors{"": {"always fails"}}}
+		app := New(Config{Validator: v})
+		register(app)
+
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, newRequest())
+		zhtest.AssertTrue(t, v.structCalled)
+		zhtest.AssertEqual(t, http.StatusUnprocessableEntity, rec.Code)
+	})
+
+	t.Run("SetValidator", func(t *testing.T) {
+		v := &mockValidator{structErr: validator.ValidationErrors{"": {"always fails"}}}
+		app := New()
+		app.SetValidator(v)
+		register(app)
+
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, newRequest())
+		zhtest.AssertTrue(t, v.structCalled)
+		zhtest.AssertEqual(t, http.StatusUnprocessableEntity, rec.Code)
+	})
+
+	t.Run("falls back to package validator", func(t *testing.T) {
+		req := newRequest()
+		zhtest.AssertEqual(t, Validate, ValidatorForRequest(req))
+	})
+}

@@ -24,7 +24,10 @@ var (
 
 // ValidationFunc is a custom validation function.
 // It receives the field value and returns an error if validation fails.
-type ValidationFunc func(value reflect.Value, param string) error
+//
+// It is an alias, not a distinct type, so the built-in validator satisfies
+// interfaces that declare Register with the same function signature.
+type ValidationFunc = func(value reflect.Value, param string) error
 
 // Validator handles struct validation using reflection and struct tags.
 type Validator interface {
