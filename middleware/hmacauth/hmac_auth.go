@@ -12,8 +12,6 @@ import (
 	"hash"
 	"io"
 	"net/http"
-	"net/url"
-	"sort"
 	"strings"
 	"time"
 
@@ -136,10 +134,6 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	for i, h := range c.RequiredHeaders {
 		requiredHeaders[i] = strings.ToLower(strings.TrimSpace(h))
 	}
-	optionalHeaders := make([]string, len(c.OptionalHeaders))
-	for i, h := range c.OptionalHeaders {
-		optionalHeaders[i] = strings.ToLower(strings.TrimSpace(h))
-	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -195,41 +189,13 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
-			// For presigned URLs, skip required header checks since the timestamp
-			// comes from the URL credential, not headers. The signature validation
-			// will still ensure the URL hasn't been tampered with.
-			if !parsed.IsPresigned {
-				for _, header := range requiredHeaders {
-					if header == "host" {
-						if r.Host == "" {
-							if auditLogger != nil {
-								auditLogger(parsed.AccessKeyID, parsed.Timestamp, false, "missing_header")
-							}
-							reg.Counter("hmac_auth_requests_total", "result").WithLabelValues("invalid").Inc()
-							handleHMACError(w, r, &AuthError{
-								Type:   errMissingHeader.Type,
-								Title:  errMissingHeader.Title,
-								Status: errMissingHeader.Status,
-								Detail: "Missing required header: host",
-							}, errorHandler)
-							return
-						}
-						continue
-					}
-					if r.Header.Get(header) == "" {
-						if auditLogger != nil {
-							auditLogger(parsed.AccessKeyID, parsed.Timestamp, false, "missing_header")
-						}
-						reg.Counter("hmac_auth_requests_total", "result").WithLabelValues("invalid").Inc()
-						handleHMACError(w, r, &AuthError{
-							Type:   errMissingHeader.Type,
-							Title:  errMissingHeader.Title,
-							Status: errMissingHeader.Status,
-							Detail: "Missing required header: " + header,
-						}, errorHandler)
-						return
-					}
+			if hmacErr := validateRequiredHeaders(r, requiredHeaders, parsed.Headers, c.TimestampHeader, parsed.IsPresigned); hmacErr != nil {
+				if auditLogger != nil {
+					auditLogger(parsed.AccessKeyID, parsed.Timestamp, false, "missing_header")
 				}
+				reg.Counter("hmac_auth_requests_total", "result").WithLabelValues("invalid").Inc()
+				handleHMACError(w, r, hmacErr, errorHandler)
+				return
 			}
 
 			if parsed.IsPresigned {
@@ -297,7 +263,20 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				}
 			}
 
-			canonicalRequest := buildCanonicalRequest(r, parsed, requiredHeaders, optionalHeaders, bodyHash, c.TimestampHeader)
+			query := r.URL.Query()
+			if parsed.IsPresigned {
+				query.Del(httpx.QueryXHMACAlgorithm)
+				query.Del(httpx.QueryXHMACCredential)
+				query.Del(httpx.QueryXHMACSignedHeaders)
+				query.Del(httpx.QueryXHMACSignature)
+			}
+			var credentialTimestamp time.Time
+			if parsed.IsPresigned {
+				credentialTimestamp = parsed.Timestamp
+			}
+			headers := canonicalHeaders(r, parsed.Headers, c.TimestampHeader, credentialTimestamp)
+			credential := credentialString(parsed.AccessKeyID, parsed.Timestamp)
+			canonicalRequest := buildCanonicalRequest(r, query, credential, headers, bodyHash)
 
 			authenticated := false
 			for _, secretKey := range secretKeys {
@@ -535,98 +514,6 @@ func computeBodyHash(r *http.Request, algo HashAlgorithm, maxBodySize int64) (st
 	}
 
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// buildCanonicalRequest creates the canonical request string for signing
-func buildCanonicalRequest(
-	r *http.Request,
-	parsed *parsedAuth,
-	requiredHeaders []string,
-	optionalHeaders []string,
-	bodyHash string,
-	timestampHeader string,
-) string {
-	var b strings.Builder
-
-	// Pre-allocate capacity: method (~6) + path + query + headers + bodyHash + newlines
-	// For presigned URLs, exclude HMAC-related query params from canonical request
-	query := r.URL.Query()
-	if parsed.IsPresigned {
-		query.Del(httpx.QueryXHMACAlgorithm)
-		query.Del(httpx.QueryXHMACCredential)
-		query.Del(httpx.QueryXHMACSignedHeaders)
-		query.Del(httpx.QueryXHMACSignature)
-	}
-	queryString := buildCanonicalQueryString(query)
-	signedHeaders := buildSignedHeaders(r, parsed.Headers, timestampHeader, parsed.Timestamp)
-	path := mwutil.OriginalPath(r)
-	b.Grow(len(r.Method) + len(path) + len(queryString) + len(signedHeaders) + len(bodyHash) + 8)
-
-	b.WriteString(strings.ToUpper(r.Method))
-	b.WriteByte('\n')
-
-	b.WriteString(url.PathEscape(path))
-	b.WriteByte('\n')
-
-	b.WriteString(queryString)
-	b.WriteByte('\n')
-
-	b.WriteString(signedHeaders)
-	b.WriteString("\n\n") // Two newlines: end headers section + blank line
-
-	b.WriteString(bodyHash)
-
-	return b.String()
-}
-
-// buildCanonicalQueryString builds the canonical query string (sorted by key)
-func buildCanonicalQueryString(values url.Values) string {
-	if len(values) == 0 {
-		return ""
-	}
-
-	keys := make([]string, 0, len(values))
-	for k := range values {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	var parts []string
-	for _, k := range keys {
-		vals := values[k]
-		sort.Strings(vals)
-		for _, v := range vals {
-			parts = append(parts, url.QueryEscape(k)+"="+url.QueryEscape(v))
-		}
-	}
-
-	return strings.Join(parts, "&")
-}
-
-// buildSignedHeaders creates the canonical headers string
-// For presigned URLs, the timestamp from parsedAuth is used instead of the request header
-func buildSignedHeaders(r *http.Request, headers []string, timestampHeader string, presignedTimestamp time.Time) string {
-	var parts []string
-
-	for _, h := range headers {
-		h = strings.ToLower(strings.TrimSpace(h))
-		var value string
-
-		if h == "host" {
-			value = r.Host
-		} else if presignedTimestamp.IsZero() || h != strings.ToLower(timestampHeader) {
-			// Normal case: get header from request
-			value = r.Header.Get(h)
-		} else {
-			// Presigned URL case: use the timestamp from the credential
-			value = presignedTimestamp.Format(time.RFC3339)
-		}
-
-		value = strings.TrimSpace(value)
-		parts = append(parts, h+":"+value)
-	}
-
-	return strings.Join(parts, "\n")
 }
 
 // computeHMACSignature computes the HMAC signature

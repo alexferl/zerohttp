@@ -57,15 +57,15 @@ func BenchmarkHMAC_VerifySignature(b *testing.B) {
 			_ = signer.SignRequest(req)
 
 			authHeader := req.Header.Get(httpx.HeaderAuthorization)
-			timestamp := req.Header.Get("X-Timestamp")
+			parsed, _ := parseAuthorizationHeader(authHeader, "X-Timestamp")
+			headers := canonicalHeaders(req, parsed.Headers, "X-Timestamp", time.Time{})
+			credential := credentialString(parsed.AccessKeyID, parsed.Timestamp)
+			canonical := buildCanonicalRequest(req, req.URL.Query(), credential, headers, "UNSIGNED-PAYLOAD")
 
 			b.ReportAllocs()
 			b.ResetTimer()
 
 			for b.Loop() {
-				// Verify by computing signature
-				_ = authHeader
-				canonical := "GET\n/api/test\n\nhost:example.com\nx-timestamp:" + timestamp + "\n\nUNSIGNED-PAYLOAD"
 				_ = computeHMACSignature(secret, canonical, algo)
 			}
 		})
@@ -237,12 +237,14 @@ func BenchmarkHMAC_CanonicalRequest(b *testing.B) {
 		parsed := &parsedAuth{
 			Headers: []string{"host", "x-timestamp"},
 		}
+		headers := canonicalHeaders(req, parsed.Headers, "X-Timestamp", time.Time{})
+		credential := credentialString("test-key", time.Date(2026, 3, 7, 12, 0, 0, 0, time.UTC))
 
 		b.ReportAllocs()
 		b.ResetTimer()
 
 		for b.Loop() {
-			_ = buildCanonicalRequest(req, parsed, nil, nil, "UNSIGNED-PAYLOAD", "X-Timestamp")
+			_ = buildCanonicalRequest(req, req.URL.Query(), credential, headers, "UNSIGNED-PAYLOAD")
 		}
 	})
 
@@ -253,12 +255,14 @@ func BenchmarkHMAC_CanonicalRequest(b *testing.B) {
 		parsed := &parsedAuth{
 			Headers: []string{"host", "x-timestamp"},
 		}
+		headers := canonicalHeaders(req, parsed.Headers, "X-Timestamp", time.Time{})
+		credential := credentialString("test-key", time.Date(2026, 3, 7, 12, 0, 0, 0, time.UTC))
 
 		b.ReportAllocs()
 		b.ResetTimer()
 
 		for b.Loop() {
-			_ = buildCanonicalRequest(req, parsed, nil, nil, "UNSIGNED-PAYLOAD", "X-Timestamp")
+			_ = buildCanonicalRequest(req, req.URL.Query(), credential, headers, "UNSIGNED-PAYLOAD")
 		}
 	})
 
@@ -268,6 +272,7 @@ func BenchmarkHMAC_CanonicalRequest(b *testing.B) {
 		}
 
 		bodyHash := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		credential := credentialString("test-key", time.Date(2026, 3, 7, 12, 0, 0, 0, time.UTC))
 
 		b.ReportAllocs()
 		b.ResetTimer()
@@ -277,7 +282,8 @@ func BenchmarkHMAC_CanonicalRequest(b *testing.B) {
 			r := httptest.NewRequest(http.MethodPost, "/api/test", body)
 			r.Host = "example.com"
 			r.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
-			_ = buildCanonicalRequest(r, parsed, nil, nil, bodyHash, "X-Timestamp")
+			headers := canonicalHeaders(r, parsed.Headers, "X-Timestamp", time.Time{})
+			_ = buildCanonicalRequest(r, r.URL.Query(), credential, headers, bodyHash)
 		}
 	})
 }
