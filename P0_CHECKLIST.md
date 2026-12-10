@@ -18,7 +18,7 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 3. A2. HMAC canonicalization (done in #259)
 4. A3. JWT expiration and claims (done in #260)
 5. A4. CORS Vary and credentials (done in #261)
-6. A5. pprof exposure
+6. A5. pprof exposure (done in #262)
 7. F1. Core storage lock contract
 8. F2. Redis lock ownership
 9. C1. Binding correctness
@@ -54,11 +54,12 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
   - Done when: shared-cache poisoning tests pass, wildcard plus credentials is rejected, and preflight responses carry the required Vary tokens.
   - Completed in: [#261](https://github.com/alexferl/zerohttp/pull/261).
 
-- [ ] **A5. pprof exposure**
+- [x] **A5. pprof exposure**
   - Findings: `P1`, `P3`, `P5` (include `P4` if touching comparison code)
   - Scope: wrap the index handler so disabled profiles are unreachable, fail closed when crypto/rand fails, reject partial `AuthConfig`, and use constant-time password comparison.
   - Depends on: none.
   - Done when: disabled profiles return 404, no hardcoded fallback password exists, and an account with an empty password cannot be created.
+  - Completed in: [#262](https://github.com/alexferl/zerohttp/pull/262).
 
 ## Track B: Configuration and wiring
 
