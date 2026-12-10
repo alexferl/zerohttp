@@ -55,6 +55,13 @@
 // carry a header listed in BypassRequestHeaders always bypass the cache; this
 // is useful for custom authentication headers such as X-API-Key.
 //
+// # Authenticated requests
+//
+// Requests carrying Authorization or Cookie bypass the cache unless
+// CacheAuthenticated is enabled. When enabled, both headers are hashed into
+// the cache key and responses advertise Vary: Authorization, Cookie, so each
+// identity gets its own entries and downstream caches keep them apart.
+//
 // When a stored response has an ETag or Last-Modified value and cannot be served
 // fresh, the cache revalidates it with a conditional request. A 304 response
 // updates the stored headers without replacing the body. If the origin fails
