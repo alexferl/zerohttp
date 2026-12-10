@@ -28,6 +28,7 @@ func TestDefaultMetricsConfig(t *testing.T) {
 
 	zhtest.AssertNil(t, defaults.CustomLabels)
 	zhtest.AssertEqual(t, 0, len(defaults.IncludedPaths))
+	zhtest.AssertNil(t, defaults.Registry)
 }
 
 func TestMetricsConfig_CustomLabels(t *testing.T) {
