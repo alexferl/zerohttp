@@ -58,7 +58,7 @@ func BenchmarkCircuitBreaker_States(b *testing.B) {
 
 			for b.Loop() {
 				c := cbm.getCircuit("test-key")
-				c.isOpen()
+				c.admit()
 			}
 		})
 	}
@@ -152,12 +152,17 @@ func BenchmarkCircuitBreaker_RecordResult(b *testing.B) {
 
 			req := httptest.NewRequest(http.MethodGet, "/test", nil)
 			reg := metrics.NewRegistry()
+			adm := admission{
+				allowed:    true,
+				state:      s.state,
+				generation: c.stateGeneration,
+			}
 
 			b.ReportAllocs()
 			b.ResetTimer()
 
 			for b.Loop() {
-				c.recordResult(req, s.status, reg, "test-key")
+				c.recordResult(req, s.status, reg, "test-key", adm)
 			}
 		})
 	}
@@ -281,7 +286,7 @@ func BenchmarkCircuitBreaker_HalfOpenLimiting(b *testing.B) {
 			b.ResetTimer()
 
 			for b.Loop() {
-				c.isOpen()
+				c.admit()
 			}
 		})
 	}
@@ -331,6 +336,11 @@ func BenchmarkCircuitBreaker_StateTransition(b *testing.B) {
 
 			req := httptest.NewRequest(http.MethodGet, "/test", nil)
 			reg := metrics.NewRegistry()
+			adm := admission{
+				allowed:    true,
+				state:      t.initialState,
+				generation: c.stateGeneration,
+			}
 
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -340,15 +350,16 @@ func BenchmarkCircuitBreaker_StateTransition(b *testing.B) {
 				c.state = t.initialState
 				c.failureCount = 0
 				c.successCount = 0
+				c.halfOpenInFlight = 1
 
 				// Record failures
 				for i := 0; i < t.failures; i++ {
-					c.recordResult(req, http.StatusInternalServerError, reg, "test-key")
+					c.recordResult(req, http.StatusInternalServerError, reg, "test-key", adm)
 				}
 
 				// Record successes
 				for i := 0; i < t.successes; i++ {
-					c.recordResult(req, http.StatusOK, reg, "test-key")
+					c.recordResult(req, http.StatusOK, reg, "test-key", adm)
 				}
 			}
 		})
@@ -418,7 +429,7 @@ func BenchmarkCircuitBreaker_MultipleCircuits(b *testing.B) {
 			i := 0
 			for b.Loop() {
 				c := cbm.getCircuit(keys[i%count])
-				c.isOpen()
+				c.admit()
 				i++
 			}
 		})
