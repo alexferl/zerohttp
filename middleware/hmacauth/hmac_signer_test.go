@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -285,6 +286,25 @@ func TestHMACSigner_PresignURLWithTime(t *testing.T) {
 
 	// URL should contain the specific expiration time
 	zhtest.AssertTrue(t, strings.Contains(presignedURL, "2026-03-07T13%3A00%3A00Z"))
+}
+
+func TestHMACSigner_PresignURL_UsesHeadersToSign(t *testing.T) {
+	signer := NewSigner("test-key", "test-secret-key-that-is-32-bytes-long!")
+	signer.SetHeadersToSign([]string{"host", "x-timestamp", "x-request-id", "content-type"})
+
+	req := httptest.NewRequest(http.MethodPut, "https://api.example.com/data", nil)
+	req.Header.Set(httpx.HeaderXRequestId, "request-123")
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+
+	expiresAt := time.Date(2026, 3, 7, 13, 0, 0, 0, time.UTC)
+	presignedURL, err := signer.PresignURLWithTime(req, expiresAt)
+	zhtest.AssertNoError(t, err)
+
+	parsedURL, err := url.Parse(presignedURL)
+	zhtest.AssertNoError(t, err)
+
+	signedHeaders := parsedURL.Query().Get(httpx.QueryXHMACSignedHeaders)
+	zhtest.AssertEqual(t, "host;x-timestamp;x-request-id;content-type", signedHeaders)
 }
 
 func TestHMACSigner_computeBodyHash(t *testing.T) {

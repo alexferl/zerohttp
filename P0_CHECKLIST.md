@@ -15,7 +15,7 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 
 1. A1. Path filter bypass (done in #257)
 2. B1. Config default merge
-3. A2. HMAC canonicalization
+3. A2. HMAC canonicalization (done in #259)
 4. A3. JWT expiration and claims
 5. A4. CORS Vary and credentials
 6. A5. pprof exposure
@@ -33,11 +33,12 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
   - Done when: `/public%2Fsecret` cannot skip an excluded `/public/` prefix and reach a protected wildcard route. Every affected middleware has a regression test. Encoded unreserved characters also cannot bypass an included prefix.
   - Completed in: [#257](https://github.com/alexferl/zerohttp/pull/257).
 
-- [ ] **A2. HMAC canonicalization**
+- [x] **A2. HMAC canonicalization**
   - Findings: `CC-2`, `H-1`, `H-3`, `H-5`, `H-8`
   - Scope: the canonical string binds the method, escaped path, query, required headers, access key ID, and credential timestamp. Share one signer and verifier. Presigned URLs advertise the exact signed-header list, including `Content-Type`.
   - Depends on: A1 for path semantics.
   - Done when: changing a required header, rewriting the timestamp, changing path spelling, or presigning with `Content-Type` cannot produce a valid signature, and mismatches return 401.
+  - Completed in: [#259](https://github.com/alexferl/zerohttp/pull/259).
 
 - [ ] **A3. JWT expiration and claims**
   - Findings: `J-1`, `J-2`, `J-3`, `J-6`

@@ -12,48 +12,51 @@ import (
 // BenchmarkHMACSigner_BuildCanonicalRequest measures canonical request building
 func BenchmarkHMACSigner_BuildCanonicalRequest(b *testing.B) {
 	b.Run("Simple", func(b *testing.B) {
-		signer := NewSigner("test-key", "test-secret-that-is-32-bytes-long!!")
 		req := httptest.NewRequest(http.MethodGet, "/api/test", nil)
 		req.Host = "example.com"
 		signedHeaders := []string{"host", "x-timestamp"}
 		bodyHash := "UNSIGNED-PAYLOAD"
+		headers := canonicalHeaders(req, signedHeaders, httpx.HeaderXTimestamp, time.Time{})
+		credential := credentialString("test-key", time.Date(2026, 3, 7, 12, 0, 0, 0, time.UTC))
 
 		b.ReportAllocs()
 		b.ResetTimer()
 
 		for b.Loop() {
-			_ = signer.buildCanonicalRequest(req, signedHeaders, bodyHash)
+			_ = buildCanonicalRequest(req, req.URL.Query(), credential, headers, bodyHash)
 		}
 	})
 
 	b.Run("WithQueryParams", func(b *testing.B) {
-		signer := NewSigner("test-key", "test-secret-that-is-32-bytes-long!!")
 		req := httptest.NewRequest(http.MethodGet, "/api/test?foo=bar&baz=qux", nil)
 		req.Host = "example.com"
 		signedHeaders := []string{"host", "x-timestamp"}
 		bodyHash := "UNSIGNED-PAYLOAD"
+		headers := canonicalHeaders(req, signedHeaders, httpx.HeaderXTimestamp, time.Time{})
+		credential := credentialString("test-key", time.Date(2026, 3, 7, 12, 0, 0, 0, time.UTC))
 
 		b.ReportAllocs()
 		b.ResetTimer()
 
 		for b.Loop() {
-			_ = signer.buildCanonicalRequest(req, signedHeaders, bodyHash)
+			_ = buildCanonicalRequest(req, req.URL.Query(), credential, headers, bodyHash)
 		}
 	})
 
 	b.Run("WithContentType", func(b *testing.B) {
-		signer := NewSigner("test-key", "test-secret-that-is-32-bytes-long!!")
 		req := httptest.NewRequest(http.MethodPost, "/api/test", nil)
 		req.Host = "example.com"
 		req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
 		signedHeaders := []string{"host", "x-timestamp", "content-type"}
 		bodyHash := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		headers := canonicalHeaders(req, signedHeaders, httpx.HeaderXTimestamp, time.Time{})
+		credential := credentialString("test-key", time.Date(2026, 3, 7, 12, 0, 0, 0, time.UTC))
 
 		b.ReportAllocs()
 		b.ResetTimer()
 
 		for b.Loop() {
-			_ = signer.buildCanonicalRequest(req, signedHeaders, bodyHash)
+			_ = buildCanonicalRequest(req, req.URL.Query(), credential, headers, bodyHash)
 		}
 	})
 }
