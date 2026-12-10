@@ -315,6 +315,14 @@ func (l *limiter) InFlight() int {
 	return l.inFlight
 }
 
+// idle reports whether the limiter has no in-flight requests and can
+// therefore be evicted without bypassing its concurrency limit.
+func (l *limiter) idle() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.inFlight == 0
+}
+
 // Queue returns the most recent queue-depth estimate.
 func (l *limiter) Queue() float64 {
 	l.mu.Lock()

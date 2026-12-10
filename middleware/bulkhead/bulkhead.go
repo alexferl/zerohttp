@@ -20,8 +20,9 @@ import (
 // with a Problem Details response.
 //
 // When KeyExtractor is set, each key gets an independent limit. The number of
-// retained limiters is bounded by MaxKeys, and the least recently used limiter
-// is evicted.
+// retained limiters is bounded by MaxKeys: least recently used limiters
+// without in-flight or waiting requests are evicted, so the registry can
+// temporarily grow while limiters are busy.
 //
 // Example:
 //
@@ -53,9 +54,11 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			if c.KeyExtractor != nil {
 				key = c.KeyExtractor(r)
 			}
-			l := reg.get(key)
+			entry := reg.get(key)
+			l := entry.limiter
 
 			admitted, waited := l.acquire(r.Context(), c.WaitTimeout)
+			reg.unpin(entry)
 			if !admitted {
 				mreg.Counter("bulkhead_rejected_total").Inc()
 				if c.RetryAfter != nil && *c.RetryAfter > 0 {

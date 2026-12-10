@@ -195,28 +195,40 @@ func TestLimiter_Accessors(t *testing.T) {
 func TestRegistry_LRU(t *testing.T) {
 	reg := newRegistry(normalizeConfig(Config{MaxKeys: 2}))
 
-	a := reg.get("a")
-	b := reg.get("b")
+	ea := reg.get("a")
+	eb := reg.get("b")
+	reg.unpin(ea)
+	reg.unpin(eb)
+	a := ea.limiter
+	b := eb.limiter
 	zhtest.AssertEqual(t, 2, reg.len())
 
-	_ = reg.get("a")
-	_ = reg.get("c")
+	ea = reg.get("a")
+	reg.unpin(ea)
+	ec := reg.get("c")
+	reg.unpin(ec)
 	zhtest.AssertEqual(t, 2, reg.len())
 
 	// "b" was the least recently used and should have been evicted.
-	newB := reg.get("b")
-	zhtest.AssertTrue(t, newB != b)
+	eb = reg.get("b")
+	reg.unpin(eb)
+	zhtest.AssertTrue(t, eb.limiter != b)
 
 	// Adding "b" evicted "a", which was the next least recently used.
-	newA := reg.get("a")
-	zhtest.AssertTrue(t, newA != a)
+	ea = reg.get("a")
+	reg.unpin(ea)
+	zhtest.AssertTrue(t, ea.limiter != a)
 }
 
 func TestRegistry_Isolation(t *testing.T) {
 	reg := newRegistry(normalizeConfig(Config{Limit: 1}))
 
-	a := reg.get("a")
-	b := reg.get("b")
+	ea := reg.get("a")
+	eb := reg.get("b")
+	reg.unpin(ea)
+	reg.unpin(eb)
+	a := ea.limiter
+	b := eb.limiter
 
 	admitted, _ := a.acquire(context.Background(), 0)
 	zhtest.AssertTrue(t, admitted)
@@ -226,4 +238,23 @@ func TestRegistry_Isolation(t *testing.T) {
 
 	a.release()
 	b.release()
+}
+
+func TestRegistry_KeepsBusyLimiter(t *testing.T) {
+	reg := newRegistry(normalizeConfig(Config{Limit: 1, MaxKeys: 1}))
+
+	ea := reg.get("a")
+	admitted, _ := ea.limiter.acquire(context.Background(), 0)
+	zhtest.AssertTrue(t, admitted)
+	reg.unpin(ea)
+
+	eb := reg.get("b")
+	reg.unpin(eb)
+	zhtest.AssertEqual(t, 2, reg.len())
+
+	ea.limiter.release()
+
+	ec := reg.get("c")
+	reg.unpin(ec)
+	zhtest.AssertEqual(t, 1, reg.len())
 }
