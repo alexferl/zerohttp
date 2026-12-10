@@ -570,6 +570,79 @@ func TestReverseProxy_HealthCheck(t *testing.T) {
 	zhtest.AssertWith(t, rec2).Status(http.StatusBadGateway)
 }
 
+func TestReverseProxy_HealthCheckDefaultTimeout(t *testing.T) {
+	var healthChecks atomic.Int32
+	var healthy atomic.Bool
+	healthy.Store(true)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			healthChecks.Add(1)
+			if healthy.Load() {
+				w.WriteHeader(http.StatusOK)
+			} else {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+			return
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer upstream.Close()
+
+	mw, cleanup := New(Config{
+		Targets: []Backend{
+			{Target: upstream.URL, Healthy: new(true)},
+		},
+		HealthCheckInterval: 10 * time.Millisecond,
+		HealthCheckPath:     "/health",
+		// HealthCheckTimeout keeps its zero default, which must not create an
+		// already-expired context for the check.
+		FallbackHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}),
+	})
+	defer cleanup()
+	handler := mw(nil)
+
+	waitForHealthChecks(t, &healthChecks, 2)
+
+	// At least one check completed, so a zero timeout must have kept the live
+	// backend healthy.
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("ok")
+
+	// Fail the health endpoint and wait for the backend to be marked unhealthy.
+	healthy.Store(false)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		if rec.Code == http.StatusServiceUnavailable {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("backend was not marked unhealthy, last status %d", rec.Code)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// The documented fallback handler must answer once no backend is healthy.
+	zhtest.AssertEqual(t, http.StatusServiceUnavailable, rec.Code)
+}
+
+func waitForHealthChecks(t *testing.T, checks *atomic.Int32, want int32) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if checks.Load() >= want {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("expected at least %d health checks, got %d", want, checks.Load())
+}
+
 func TestReverseProxy_FlushInterval(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("response"))
