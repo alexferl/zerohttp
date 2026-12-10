@@ -93,6 +93,62 @@ func TestUniqueValidator(t *testing.T) {
 		zhtest.AssertError(t, err)
 	})
 
+	t.Run("unique on unhashable elements does not panic", func(t *testing.T) {
+		type TestUnique struct {
+			Items []any `validate:"unique"`
+		}
+		tests := []struct {
+			name    string
+			items   []any
+			wantErr bool
+		}{
+			{"duplicate slices", []any{[]int{1, 2}, []int{1, 2}}, true},
+			{"distinct slices", []any{[]int{1}, []int{2}}, false},
+			{"duplicate maps", []any{map[string]int{"a": 1}, map[string]int{"a": 1}}, true},
+			{"distinct maps", []any{map[string]int{"a": 1}, map[string]int{"b": 2}}, false},
+			{"mixed hashable and unhashable", []any{[]int{1}, "x", []int{2}}, false},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				input := TestUnique{Items: tt.items}
+				err := New().Struct(&input)
+				if tt.wantErr {
+					zhtest.AssertError(t, err)
+				} else {
+					zhtest.AssertNoError(t, err)
+				}
+			})
+		}
+	})
+
+	t.Run("unique on structs containing slices", func(t *testing.T) {
+		type Item struct {
+			Tags []string
+		}
+		type TestUnique struct {
+			Items []Item `validate:"unique"`
+		}
+		tests := []struct {
+			name    string
+			items   []Item
+			wantErr bool
+		}{
+			{"duplicate structs", []Item{{Tags: []string{"a"}}, {Tags: []string{"a"}}}, true},
+			{"distinct structs", []Item{{Tags: []string{"a"}}, {Tags: []string{"b"}}}, false},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				input := TestUnique{Items: tt.items}
+				err := New().Struct(&input)
+				if tt.wantErr {
+					zhtest.AssertError(t, err)
+				} else {
+					zhtest.AssertNoError(t, err)
+				}
+			})
+		}
+	})
+
 	t.Run("unique on pointer slice compares addresses", func(t *testing.T) {
 		type TestUnique struct {
 			Items []*string `validate:"unique"`

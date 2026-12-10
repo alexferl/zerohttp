@@ -350,3 +350,31 @@ func TestNestedPointerStruct(t *testing.T) {
 	field := info.fields[0]
 	zhtest.AssertTrue(t, field.isPtr)
 }
+
+func TestAnalyzeType_UnexportedEmbeddedStruct(t *testing.T) {
+	type embedded struct {
+		Value string `validate:"required"`
+	}
+	type outer struct {
+		embedded
+	}
+
+	info := Registry.GetTypeInfo(reflect.TypeFor[outer]())
+	zhtest.AssertEqual(t, 1, len(info.fields))
+	zhtest.AssertTrue(t, info.fields[0].isEmbedded)
+	zhtest.AssertFalse(t, info.fields[0].isPtr)
+}
+
+func TestAnalyzeType_PointerEmbeddedStruct(t *testing.T) {
+	type inner struct {
+		Value string `validate:"required"`
+	}
+	type outer struct {
+		*inner
+	}
+
+	info := Registry.GetTypeInfo(reflect.TypeFor[outer]())
+	zhtest.AssertEqual(t, 1, len(info.fields))
+	zhtest.AssertTrue(t, info.fields[0].isEmbedded)
+	zhtest.AssertTrue(t, info.fields[0].isPtr)
+}

@@ -77,24 +77,27 @@ func (tr *typeRegistry) analyzeType(t reflect.Type) *typeInfo {
 	for i := 0; i < t.NumField(); i++ {
 		field := t.Field(i)
 
-		// Skip unexported fields
-		if !field.IsExported() {
+		// Unwrap pointer if needed.
+		fieldType := field.Type
+		isPtr := false
+		if fieldType.Kind() == reflect.Pointer {
+			isPtr = true
+			fieldType = fieldType.Elem()
+		}
+
+		// Unexported embedded structs and pointer-to-structs are traversed so
+		// their exported fields are validated, matching encoding/json. Other
+		// unexported fields stay hidden.
+		isEmbedded := field.Anonymous && fieldType.Kind() == reflect.Struct
+		if !field.IsExported() && !isEmbedded {
 			continue
 		}
 
 		fi := validatedFieldInfo{
-			index:     i,
-			eachIndex: -1,
-		}
-
-		// Handle embedded structs
-		fi.isEmbedded = field.Anonymous && field.Type.Kind() == reflect.Struct
-
-		// Unwrap pointer if needed
-		fieldType := field.Type
-		if fieldType.Kind() == reflect.Pointer {
-			fi.isPtr = true
-			fieldType = fieldType.Elem()
+			index:      i,
+			eachIndex:  -1,
+			isEmbedded: isEmbedded,
+			isPtr:      isPtr,
 		}
 
 		// Set type flags after unwrapping pointer

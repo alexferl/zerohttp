@@ -1178,3 +1178,84 @@ func TestZeroValueNestedStructSkipping(t *testing.T) {
 		zhtest.AssertNoError(t, err)
 	})
 }
+
+func TestUnexportedEmbeddedStruct(t *testing.T) {
+	type embedded struct {
+		Value string `validate:"required"`
+	}
+	type outer struct {
+		embedded
+	}
+
+	t.Run("exported fields are validated", func(t *testing.T) {
+		err := New().Struct(&outer{})
+		zhtest.AssertError(t, err)
+		var ve ValidationErrors
+		zhtest.AssertTrue(t, errors.As(err, &ve))
+		zhtest.AssertNotEqual(t, 0, len(ve["Value"]))
+	})
+
+	t.Run("valid values pass", func(t *testing.T) {
+		err := New().Struct(&outer{embedded{Value: "ok"}})
+		zhtest.AssertNoError(t, err)
+	})
+}
+
+func TestPointerEmbeddedStruct(t *testing.T) {
+	type Embedded struct {
+		Value string `validate:"required"`
+	}
+	type outer struct {
+		*Embedded
+	}
+
+	t.Run("nil embed contributes no fields", func(t *testing.T) {
+		err := New().Struct(&outer{})
+		zhtest.AssertNoError(t, err)
+	})
+
+	t.Run("non-nil embed validates promoted fields", func(t *testing.T) {
+		err := New().Struct(&outer{Embedded: &Embedded{}})
+		zhtest.AssertError(t, err)
+		var ve ValidationErrors
+		zhtest.AssertTrue(t, errors.As(err, &ve))
+		zhtest.AssertNotEqual(t, 0, len(ve["Value"]))
+	})
+
+	t.Run("valid non-nil embed passes", func(t *testing.T) {
+		err := New().Struct(&outer{Embedded: &Embedded{Value: "ok"}})
+		zhtest.AssertNoError(t, err)
+	})
+}
+
+type pointerValidated struct {
+	Name string
+}
+
+func (p *pointerValidated) Validate() error {
+	if p.Name == "bad" {
+		return errors.New("bad name")
+	}
+	return nil
+}
+
+func TestCustomValidateNonAddressable(t *testing.T) {
+	t.Run("struct value", func(t *testing.T) {
+		err := New().Struct(pointerValidated{Name: "bad"})
+		zhtest.AssertErrorContains(t, err, "bad name")
+	})
+
+	t.Run("map value", func(t *testing.T) {
+		type holder struct {
+			Items map[string]pointerValidated
+		}
+		input := holder{Items: map[string]pointerValidated{"a": {Name: "bad"}}}
+		err := New().Struct(&input)
+		zhtest.AssertErrorContains(t, err, "bad name")
+	})
+
+	t.Run("valid struct value", func(t *testing.T) {
+		err := New().Struct(pointerValidated{Name: "ok"})
+		zhtest.AssertNoError(t, err)
+	})
+}
