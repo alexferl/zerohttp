@@ -298,6 +298,54 @@ func TestHub_BroadcastClearsWriteDeadline(t *testing.T) {
 	zhtest.AssertTrue(t, w.currentDeadline().IsZero())
 }
 
+func TestHub_OnUnregister(t *testing.T) {
+	hub := NewHub()
+
+	var got []*SSE
+	hub.OnUnregister = func(s *SSE) {
+		// The hook runs outside the hub lock, so hub methods must not deadlock.
+		zhtest.AssertEqual(t, 0, hub.ConnectionCount())
+		got = append(got, s)
+	}
+
+	r := httptest.NewRequest(http.MethodGet, "/sse", nil)
+	stream, err := New(httptest.NewRecorder(), r)
+	zhtest.AssertNoError(t, err)
+
+	hub.Register(context.Background(), stream)
+	hub.Unregister(context.Background(), stream)
+
+	zhtest.AssertEqual(t, 1, len(got))
+	if got[0] != stream {
+		t.Fatal("OnUnregister received a different connection")
+	}
+}
+
+func TestHub_OnUnregister_FailedBroadcast(t *testing.T) {
+	hub := NewHub()
+	hub.WriteTimeout = 50 * time.Millisecond
+
+	var got []*SSE
+	hub.OnUnregister = func(s *SSE) {
+		got = append(got, s)
+	}
+
+	r := httptest.NewRequest(http.MethodGet, "/sse", nil)
+	slow := newDeadlineWriter(true)
+	stream, err := New(slow, r)
+	zhtest.AssertNoError(t, err)
+
+	hub.Register(context.Background(), stream)
+	hub.Broadcast(context.Background(), Event{Data: []byte("hello")})
+
+	zhtest.AssertEqual(t, 0, hub.ConnectionCount())
+	zhtest.AssertEqual(t, 1, len(got))
+	if got[0] != stream {
+		t.Fatal("OnUnregister received a different connection")
+	}
+	stream.WaitDone()
+}
+
 // Test for race condition in Broadcast where connections are closed during broadcast
 func TestHub_BroadcastRaceCondition(t *testing.T) {
 	t.Run("broadcast with concurrent close", func(t *testing.T) {
