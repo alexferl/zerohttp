@@ -89,6 +89,11 @@ func ParseCacheControl(values []string) Directives {
 			}
 		}
 	}
+
+	// RFC 9111 §5.2.2.10: s-maxage also implies proxy-revalidate.
+	if d.SMaxAge != nil {
+		d.ProxyRevalidate = true
+	}
 	return d
 }
 

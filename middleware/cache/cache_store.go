@@ -96,10 +96,11 @@ func (m *cacheMiddleware) storeBuffered(r *http.Request, base string, recorder *
 	}
 
 	variantKey := m.variantKey(base, vary, r)
+	gen := requestGeneration(r)
 	stored := false
-	if ttl > 0 {
+	if ttl > 0 && m.generation(base) == gen {
 		ctx := context.WithoutCancel(r.Context())
-		metaErr := m.store.Set(ctx, metaCacheKey(base), newMetaRecord(vary), max(ttl, time.Hour))
+		metaErr := m.storeMeta(ctx, base, vary, variantKey, max(ttl, time.Hour))
 		varErr := m.store.Set(ctx, variantKey, record, ttl)
 		if metaErr != nil {
 			log.GetGlobalLogger().Error("Cache meta store set failed", log.E(metaErr), log.F("method", r.Method), log.F("path", r.URL.Path))
@@ -108,6 +109,15 @@ func (m *cacheMiddleware) storeBuffered(r *http.Request, base string, recorder *
 			log.GetGlobalLogger().Error("Cache store set failed", log.E(varErr), log.F("method", r.Method), log.F("path", r.URL.Path))
 		}
 		stored = metaErr == nil && varErr == nil
+
+		// An invalidation may have raced with this store. Remove the entry so
+		// content prepared before the invalidation cannot be served.
+		if stored && m.generation(base) != gen {
+			if delErr := m.store.Delete(ctx, variantKey); delErr != nil {
+				log.GetGlobalLogger().Error("Cache store delete failed", log.E(delErr), log.F("method", r.Method), log.F("path", r.URL.Path))
+			}
+			stored = false
+		}
 	}
 
 	return storedResponse{
@@ -118,4 +128,26 @@ func (m *cacheMiddleware) storeBuffered(r *http.Request, base string, recorder *
 		etag:         eTag,
 		lastModified: lastModified,
 	}
+}
+
+// storeMeta records the Vary fields and variant keys for base. Tracking the
+// variant keys lets invalidation delete every representation instead of only
+// the metadata record.
+func (m *cacheMiddleware) storeMeta(ctx context.Context, base string, vary []string, variantKey string, ttl time.Duration) error {
+	m.metaMu.Lock()
+	defer m.metaMu.Unlock()
+
+	metaKey := metaCacheKey(base)
+	var variants []string
+	meta, found, err := m.store.Get(ctx, metaKey)
+	if err != nil {
+		return err
+	}
+	if found {
+		variants = metaVariants(meta)
+	}
+	if !slices.Contains(variants, variantKey) {
+		variants = append(variants, variantKey)
+	}
+	return m.store.Set(ctx, metaKey, newMetaRecord(vary, variants...), ttl)
 }
