@@ -25,4 +25,13 @@
 //	        return strings.HasSuffix(origin, ".example.com")
 //	    },
 //	}))
+//
+// Wildcard methods and headers are supported with "*". Preflight responses echo
+// the requested method and headers so they remain valid when credentials are
+// used. A wildcard AllowedOrigins list cannot be combined with
+// AllowCredentials unless AllowOriginFunc is set.
+//
+// Responses that vary by Origin, request method, or request headers carry the
+// corresponding Vary tokens so shared caches cannot serve one origin's CORS
+// response to another.
 package cors

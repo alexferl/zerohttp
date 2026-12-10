@@ -13,14 +13,18 @@ type OriginValidator func(origin string) bool
 // Config allows customization of CORS behavior
 type Config struct {
 	// AllowedOrigins is a list of allowed origins. Use ["*"] to allow all origins.
+	// Wildcard origins cannot be combined with AllowCredentials unless
+	// AllowOriginFunc is also set; doing so panics.
 	// Default: ["*"]
 	AllowedOrigins []string
 
-	// AllowedMethods is a list of allowed HTTP methods.
+	// AllowedMethods is a list of allowed HTTP methods. Use ["*"] to allow any
+	// method. Wildcard preflight responses echo the requested method.
 	// Default: [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
 	AllowedMethods []string
 
-	// AllowedHeaders is a list of allowed request headers.
+	// AllowedHeaders is a list of allowed request headers. Use ["*"] to allow
+	// any header. Wildcard preflight responses echo the requested headers.
 	// Default: [Accept, Authorization, Content-Type, X-CSRF-Token, X-Request-Id]
 	AllowedHeaders []string
 
@@ -29,6 +33,8 @@ type Config struct {
 	ExposedHeaders []string
 
 	// AllowCredentials indicates whether credentials are allowed.
+	// Requires an explicit AllowedOrigins list or AllowOriginFunc; a wildcard
+	// AllowedOrigins list without AllowOriginFunc panics.
 	// Default: false
 	AllowCredentials bool
 
