@@ -14,7 +14,7 @@ import (
 
 var refreshJWTSecret = []byte("your-secret-key-change-in-production")
 
-// JWTTokenStore implements config.TokenStore with HS256 and in-memory revocation.
+// JWTTokenStore implements jwtauth.Store with HS256 and in-memory revocation.
 // In production, use Redis or database for revocation storage.
 type JWTTokenStore struct {
 	mu      sync.RWMutex

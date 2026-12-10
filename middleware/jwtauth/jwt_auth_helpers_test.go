@@ -26,11 +26,28 @@ type mockTokenStore struct {
 	revokeFunc    func(ctx context.Context, claims map[string]any) error
 	isRevoked     bool
 	isRevokedFunc func(ctx context.Context, claims map[string]any) (bool, error)
+
+	// skipExpirationInjection preserves mock claims without exp, so tests can
+	// exercise the middleware's expiration requirement.
+	skipExpirationInjection bool
 }
 
 func (m *mockTokenStore) Validate(ctx context.Context, token string) (JWTClaims, error) {
 	if m.validateFunc != nil {
-		return m.validateFunc(ctx, token)
+		claims, err := m.validateFunc(ctx, token)
+		if err != nil || m.skipExpirationInjection {
+			return claims, err
+		}
+		// Most tests use claims without exp for brevity. Keep those tests
+		// focused on their subject by returning valid claims by default.
+		claimsMap, ok := claimsToMap(claims)
+		if !ok {
+			return claims, nil
+		}
+		if expirationFromClaims(claimsMap).IsZero() {
+			return addExpirationToClaims(claims, time.Hour), nil
+		}
+		return claims, nil
 	}
 	return nil, errors.New("validator not configured")
 }

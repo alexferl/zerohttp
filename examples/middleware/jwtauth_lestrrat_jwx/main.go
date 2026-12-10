@@ -16,7 +16,7 @@ import (
 	zh "github.com/alexferl/zerohttp"
 )
 
-// LestrratTokenStore implements config.TokenStore using github.com/lestrrat-go/jwx
+// LestrratTokenStore implements jwtauth.Store using github.com/lestrrat-go/jwx
 type LestrratTokenStore struct {
 	keySet   jwk.Set
 	mu       sync.RWMutex

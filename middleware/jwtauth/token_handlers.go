@@ -47,7 +47,8 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (ma
 		return nil, false
 	}
 
-	if cfg.Store == nil {
+	validator := cfg.validator()
+	if validator == nil {
 		writeJWTError(w, r, errTokenStoreNotConfigured)
 		return nil, false
 	}
@@ -62,14 +63,24 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (ma
 		return nil, false
 	}
 
-	claims, err := cfg.Store.Validate(r.Context(), refreshToken)
+	claims, err := validator.Validate(r.Context(), refreshToken)
 	if err != nil {
 		writeJWTError(w, r, errInvalidToken)
 		return nil, false
 	}
 
-	// Normalize claims to map[string]any for consistent access
+	// Normalize claims to a private map for consistent access. A nil or
+	// non-map result is unusable and must not authenticate.
 	normalizedClaims := normalizeClaims(claims)
+	if normalizedClaims == nil {
+		writeJWTError(w, r, errInvalidToken)
+		return nil, false
+	}
+
+	if expirationFromClaims(normalizedClaims).IsZero() {
+		writeJWTError(w, r, errMissingExpiration)
+		return nil, false
+	}
 
 	if tokenType := getStringClaim(normalizedClaims, JWTClaimType); tokenType != TokenTypeRefresh {
 		writeJWTError(w, r, &AuthError{
@@ -83,11 +94,16 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (ma
 	return normalizedClaims, true
 }
 
-// consumeRefreshToken atomically consumes the presented refresh token. Stores
-// that implement ConsumingStore use one atomic operation; older stores fall
+// consumeRefreshToken atomically consumes the presented refresh token.
+// Revokers that implement ConsumingStore use one atomic operation; others fall
 // back to IsRevoked followed by Revoke.
 func consumeRefreshToken(w http.ResponseWriter, r *http.Request, cfg Config, claims map[string]any) bool {
-	if consumer, ok := cfg.Store.(ConsumingStore); ok {
+	revoker := cfg.revoker()
+	if revoker == nil {
+		writeJWTError(w, r, errTokenRevokerNotConfigured)
+		return false
+	}
+	if consumer, ok := revoker.(ConsumingStore); ok {
 		consumed, err := consumer.Consume(r.Context(), claims)
 		if err != nil {
 			if errors.Is(err, ErrTokenNotConsumable) {
@@ -117,7 +133,7 @@ func consumeRefreshToken(w http.ResponseWriter, r *http.Request, cfg Config, cla
 		return true
 	}
 
-	revoked, err := cfg.Store.IsRevoked(r.Context(), claims)
+	revoked, err := revoker.IsRevoked(r.Context(), deepCopyMap(claims))
 	if err != nil {
 		log.GetGlobalLogger().Error("JWT revocation check failed", log.E(err))
 		writeJWTError(w, r, errRevocationCheckFailed)
@@ -132,13 +148,50 @@ func consumeRefreshToken(w http.ResponseWriter, r *http.Request, cfg Config, cla
 		return false
 	}
 
-	if err := cfg.Store.Revoke(r.Context(), claims); err != nil {
+	if err := revoker.Revoke(r.Context(), claims); err != nil {
 		log.GetGlobalLogger().Error("JWT token revocation failed", log.E(err))
 		writeJWTError(w, r, errRevocationFailed)
 		return false
 	}
 
 	return true
+}
+
+// buildRefreshClaims returns the claims for a replacement token pair. The
+// validated refresh claims are preserved by default. RefreshClaims, when set,
+// replaces them with the hook's result. The pair always receives a fresh
+// shared jti and fresh expiration fields.
+func buildRefreshClaims(w http.ResponseWriter, r *http.Request, cfg Config, claims map[string]any) (map[string]any, bool) {
+	nextClaims := deepCopyMap(claims)
+
+	if cfg.RefreshClaims != nil {
+		hooked, err := cfg.RefreshClaims(r.Context(), deepCopyMap(claims))
+		if err != nil {
+			log.GetGlobalLogger().Error("JWT refresh claims hook failed", log.E(err))
+			writeJWTError(w, r, errRefreshClaimsFailed)
+			return nil, false
+		}
+		nextClaims = normalizeClaims(hooked)
+		if nextClaims == nil {
+			log.GetGlobalLogger().Error("JWT refresh claims hook returned unusable claims")
+			writeJWTError(w, r, errRefreshClaimsFailed)
+			return nil, false
+		}
+	}
+
+	delete(nextClaims, JWTClaimType)
+	delete(nextClaims, JWTClaimExpiration)
+	delete(nextClaims, JWTClaimIssuedAt)
+	delete(nextClaims, JWTClaimJWTID)
+
+	jti, err := generateJTI()
+	if err != nil {
+		writeJWTError(w, r, errTokenGenerationFailed)
+		return nil, false
+	}
+	nextClaims[JWTClaimJWTID] = jti
+
+	return nextClaims, true
 }
 
 // RefreshTokenHandler returns an http.HandlerFunc that handles token refresh.
@@ -155,13 +208,24 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 			return
 		}
 
+		generator := cfg.generator()
+		if generator == nil {
+			writeJWTError(w, r, errTokenGeneratorNotConfigured)
+			return
+		}
+		revoker := cfg.revoker()
+		if revoker == nil {
+			writeJWTError(w, r, errTokenRevokerNotConfigured)
+			return
+		}
+
 		// Advisory check: reject tokens already known to be revoked before
 		// spending signing work on them. Consume after minting remains the
 		// authoritative single-use check, so a failed read must not block
 		// rotation for atomic stores.
-		revoked, err := cfg.Store.IsRevoked(r.Context(), claims)
+		revoked, err := revoker.IsRevoked(r.Context(), deepCopyMap(claims))
 		if err != nil {
-			if _, atomic := cfg.Store.(ConsumingStore); !atomic {
+			if _, atomic := revoker.(ConsumingStore); !atomic {
 				log.GetGlobalLogger().Error("JWT revocation check failed", log.E(err))
 				writeJWTError(w, r, errRevocationCheckFailed)
 				return
@@ -176,25 +240,22 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 			return
 		}
 
-		// Extract subject to identify user - in production, fetch fresh claims from database here.
-		// The access and refresh tokens share the new jti, so revoking one revokes the pair.
-		subject := extractSubject(claims)
-		jti, err := generateJTI()
-		if err != nil {
-			writeJWTError(w, r, errTokenGenerationFailed)
+		// Preserve application claims (roles, scopes, tenant, audience, and so
+		// on) on refresh. Custom claim sources can replace them through the
+		// RefreshClaims hook. The pair gets a fresh shared jti and fresh
+		// expiration, so revoking either token revokes both.
+		pairClaims, ok := buildRefreshClaims(w, r, cfg, claims)
+		if !ok {
 			return
 		}
-		accessClaims := map[string]any{"sub": subject, JWTClaimJWTID: jti}
 
-		accessToken, err := GenerateAccessToken(r, accessClaims, cfg)
+		accessToken, err := GenerateAccessToken(r, pairClaims, cfg)
 		if err != nil {
 			writeJWTError(w, r, errTokenGeneratorNotConfigured)
 			return
 		}
 
-		// Reuse the pair's claims; GenerateRefreshToken adds exp and type, and
-		// preserves the fresh jti set above.
-		refreshToken, err := GenerateRefreshToken(r, accessClaims, cfg)
+		refreshToken, err := GenerateRefreshToken(r, pairClaims, cfg)
 		if err != nil {
 			writeJWTError(w, r, errTokenGeneratorNotConfigured)
 			return
@@ -307,8 +368,14 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 			return
 		}
 
-		if cfg.Store == nil {
+		validator := cfg.validator()
+		revoker := cfg.revoker()
+		if validator == nil {
 			writeJWTError(w, r, errTokenStoreNotConfigured)
+			return
+		}
+		if revoker == nil {
+			writeJWTError(w, r, errTokenRevokerNotConfigured)
 			return
 		}
 
@@ -321,14 +388,15 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 			return
 		}
 
-		claims, err := cfg.Store.Validate(r.Context(), token)
+		claims, err := validator.Validate(r.Context(), token)
 		if err != nil {
 			clearAuthCookies(w, cfg)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		normalizedClaims := normalizeClaims(claims)
-		if getStringClaim(normalizedClaims, JWTClaimType) != TokenTypeRefresh {
+		if normalizedClaims == nil ||
+			getStringClaim(normalizedClaims, JWTClaimType) != TokenTypeRefresh {
 			clearAuthCookies(w, cfg)
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -336,12 +404,12 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 
 		// Atomic stores consume the token, which also covers the
 		// already-revoked case. Either result clears the cookies.
-		if consumer, ok := cfg.Store.(ConsumingStore); ok {
+		if consumer, ok := revoker.(ConsumingStore); ok {
 			if _, err := consumer.Consume(r.Context(), normalizedClaims); err != nil {
 				if errors.Is(err, ErrTokenNotConsumable) {
 					// The token cannot be consumed, but Revoke may still be
 					// able to record it. Do not report success on failure.
-					if revErr := cfg.Store.Revoke(r.Context(), normalizedClaims); revErr != nil {
+					if revErr := revoker.Revoke(r.Context(), normalizedClaims); revErr != nil {
 						log.GetGlobalLogger().Error("JWT token revocation failed", log.E(revErr))
 						writeJWTError(w, r, errRevocationFailed)
 						return
@@ -363,7 +431,7 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 			return
 		}
 
-		revoked, err := cfg.Store.IsRevoked(r.Context(), normalizedClaims)
+		revoked, err := revoker.IsRevoked(r.Context(), normalizedClaims)
 		if err != nil {
 			log.GetGlobalLogger().Error("JWT revocation check failed", log.E(err))
 			writeJWTError(w, r, errRevocationCheckFailed)
@@ -375,7 +443,7 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 			return
 		}
 
-		if err := cfg.Store.Revoke(r.Context(), normalizedClaims); err != nil {
+		if err := revoker.Revoke(r.Context(), normalizedClaims); err != nil {
 			// Leave cookies in place so the client can retry logout.
 			log.GetGlobalLogger().Error("JWT token revocation failed", log.E(err))
 			writeJWTError(w, r, errRevocationFailed)

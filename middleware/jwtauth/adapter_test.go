@@ -13,7 +13,8 @@ import (
 
 // mockStorage is a simple in-memory storage implementation for testing
 type mockStorage struct {
-	data map[string]mockEntry
+	data   map[string]mockEntry
+	closed bool
 }
 
 type mockEntry struct {
@@ -43,6 +44,7 @@ func (m *mockStorage) Delete(ctx context.Context, key string) error {
 }
 
 func (m *mockStorage) Close() error {
+	m.closed = true
 	return nil
 }
 
@@ -414,6 +416,10 @@ func TestConsumingStoreAdapter(t *testing.T) {
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertFalse(t, revoked)
 	}
+
+	// Close must release the revocation backend as well as the Store.
+	zhtest.AssertNoError(t, store.Close())
+	zhtest.AssertTrue(t, storage.closed)
 }
 
 func TestStorageAdapter_Integration(t *testing.T) {

@@ -410,14 +410,14 @@ func TestHS256TokenStore_RejectsInvalidExpiryType(t *testing.T) {
 	secret := []byte("my-secret-key-that-is-32-bytes-for-jwt!")
 	store := NewHS256Store(secret, HS256Config{})
 
-	token, err := generateHS256Token(HS256Claims{
-		"sub": "user123",
-		"exp": "never",
-	}, secret, HS256Config{})
-	zhtest.AssertNoError(t, err)
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
+	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"user123","exp":"never"}`))
+	signature := signHS256(header+"."+payload, secret)
+	token := header + "." + payload + "." + signature
 
-	_, err = store.Validate(context.Background(), token)
+	_, err := store.Validate(context.Background(), token)
 	zhtest.AssertError(t, err)
+	zhtest.AssertErrorContains(t, err, "invalid exp claim")
 }
 
 func TestHS256TokenStore_RejectsTamperedSignature(t *testing.T) {
@@ -942,19 +942,24 @@ func TestParseHS256Token_NoExpiration(t *testing.T) {
 
 	generator := HS256Generator(secret, opts)
 
-	// Generate claims without expiration
+	// Tokens without exp cannot be generated.
 	claims := HS256Claims{
 		"sub": "user123",
 	}
+	_, err := generator(claims, AccessToken)
+	zhtest.AssertError(t, err)
+	zhtest.AssertErrorContains(t, err, "missing exp claim")
 
-	token, err := generator(claims, AccessToken)
-	zhtest.AssertNoError(t, err)
+	// A hand-crafted token without exp cannot be validated either.
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
+	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"user123"}`))
+	signature := signHS256(header+"."+payload, secret)
+	token := header + "." + payload + "." + signature
 
-	// Token without exp should be valid
 	validator := HS256Validator(secret, opts)
-	validatedClaims, err := validator(token)
-	zhtest.AssertNoError(t, err)
-	zhtest.AssertNotNil(t, validatedClaims)
+	_, err = validator(token)
+	zhtest.AssertError(t, err)
+	zhtest.AssertErrorContains(t, err, "missing exp claim")
 }
 
 func TestParseHS256Token_NoNotBefore(t *testing.T) {

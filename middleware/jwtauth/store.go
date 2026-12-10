@@ -34,8 +34,10 @@ func expirationFromClaims(claims map[string]any) time.Time {
 	return time.Time{}
 }
 
-// RevocationStore defines the interface for JWT token revocation storage.
-// This is a subset of the Store interface, focused only on revocation operations.
+// RevocationStore defines the interface for JWT token revocation storage by
+// token identifier. It is a lower-level interface used by StorageAdapter;
+// Revoker is the claims-based interface consumed by the middleware and
+// handlers.
 type RevocationStore interface {
 	// Revoke invalidates a token by its JTI (JWT ID).
 	// The TTL should be set to the remaining token lifetime.

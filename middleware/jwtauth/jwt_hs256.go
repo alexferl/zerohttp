@@ -40,7 +40,8 @@ func (h *hs256RevocationHeap) Pop() any {
 	return entry
 }
 
-// HS256Store implements the TokenStore interface using HMAC-SHA256.
+// HS256Store implements Validator, Generator, Revoker, and ConsumingStore
+// using HMAC-SHA256.
 // This provides a zero-dependency JWT implementation using only the standard library.
 //
 // Revocations are kept in memory for the life of the process. Use a
@@ -50,7 +51,7 @@ func (h *hs256RevocationHeap) Pop() any {
 //
 // Legacy tokens without a jti fall back to a sub and exp key. Access and
 // refresh tokens from the same legacy pair do not share a revocation marker
-// because their expirations differ. Tokens without exp cannot be consumed.
+// because their expirations differ. Tokens without exp are rejected.
 //
 // Wrappers that embed *HS256Store and override Revoke or IsRevoked must also
 // override Consume. Otherwise Go promotes the in-memory Consume and bypasses
@@ -70,7 +71,8 @@ var (
 )
 
 // NewHS256Store creates a new HS256Store.
-// This provides a zero-dependency JWT implementation that satisfies the Store interface.
+// This provides a zero-dependency JWT implementation that satisfies Validator,
+// Generator, Revoker, and ConsumingStore.
 //
 // Example:
 //
@@ -103,8 +105,8 @@ func (s *HS256Store) Validate(_ context.Context, token string) (JWTClaims, error
 
 // Generate creates a new HS256 JWT token for the given claims.
 // It adds the exp claim from ttl and marks refresh tokens with type=refresh.
-// Refresh tokens must have exp to be consumable; use GenerateRefreshToken or
-// pass a positive ttl.
+// Claims must contain exp, either supplied by the caller or added from a
+// positive ttl. Tokens without exp are rejected.
 func (s *HS256Store) Generate(_ context.Context, claims JWTClaims, tokenType TokenType, ttl time.Duration) (string, error) {
 	if ttl > 0 {
 		claims = addExpirationToClaims(claims, ttl)
@@ -278,7 +280,7 @@ func HS256Validator(secret []byte, opts HS256Config) func(token string) (JWTClai
 }
 
 // HS256Generator creates a TokenGenerator function for HS256 tokens.
-// The claims must include exp; refresh tokens without exp cannot be consumed.
+// The claims must include exp; tokens without exp are rejected.
 func HS256Generator(secret []byte, opts HS256Config) func(claims JWTClaims, tokenType TokenType) (string, error) {
 	validateHS256Secret(secret)
 	return func(claims JWTClaims, tokenType TokenType) (string, error) {
@@ -305,11 +307,7 @@ func GetHS256Expiration(claims JWTClaims) time.Time {
 	if !ok {
 		return time.Time{}
 	}
-
-	if exp, ok := hsClaims["exp"].(float64); ok {
-		return time.Unix(int64(exp), 0)
-	}
-	return time.Time{}
+	return expirationFromClaims(map[string]any(hsClaims))
 }
 
 // parseHS256Token parses and validates an HS256 JWT token
@@ -365,6 +363,8 @@ func parseHS256Token(tokenString string, secret []byte, opts HS256Config) (JWTCl
 		if time.Now().Unix() >= int64(exp) {
 			return nil, errors.New("token expired")
 		}
+	} else {
+		return nil, errors.New("missing exp claim")
 	}
 
 	if raw, ok := claims["nbf"]; ok {
@@ -415,15 +415,11 @@ func parseHS256Token(tokenString string, secret []byte, opts HS256Config) (JWTCl
 
 // generateHS256Token generates an HS256 JWT token
 func generateHS256Token(claims JWTClaims, secret []byte, opts HS256Config) (string, error) {
-	hsClaims, ok := claims.(HS256Claims)
+	claimsMap, ok := claimsToMap(claims)
 	if !ok {
-		switch c := claims.(type) {
-		case map[string]any:
-			hsClaims = c
-		default:
-			return "", errors.New("unsupported claims type for HS256")
-		}
+		return "", errors.New("unsupported claims type for HS256")
 	}
+	hsClaims := HS256Claims(deepCopyMap(claimsMap))
 
 	if opts.Issuer != "" {
 		hsClaims["iss"] = opts.Issuer
@@ -435,6 +431,10 @@ func generateHS256Token(claims JWTClaims, secret []byte, opts HS256Config) (stri
 
 	if _, ok := hsClaims["iat"]; !ok {
 		hsClaims["iat"] = time.Now().Unix()
+	}
+
+	if expirationFromClaims(map[string]any(hsClaims)).IsZero() {
+		return "", errors.New("missing exp claim")
 	}
 
 	header := map[string]string{
