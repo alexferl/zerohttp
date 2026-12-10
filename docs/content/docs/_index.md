@@ -15,6 +15,7 @@ on `net/http` rather than replacing it: your handlers are standard
   {{< card link="guides" title="Guides" icon="code" >}}
   {{< card link="middleware" title="Middleware" icon="server" >}}
   {{< card link="packages" title="Packages" icon="cube" >}}
+  {{< card link="contrib" title="Contrib" icon="cube" >}}
   {{< card link="benchmarks" title="Benchmarks" icon="chart-bar" >}}
   {{< card link="examples" title="Examples" icon="terminal" >}}
 {{< /cards >}}

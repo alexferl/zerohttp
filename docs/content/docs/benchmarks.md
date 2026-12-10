@@ -1,6 +1,6 @@
 ---
 title: Benchmarks
-weight: 7
+weight: 8
 ---
 
 In-process comparison against `net/http`, Echo, Fiber, Gin, and Chi on the same

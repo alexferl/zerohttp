@@ -1,6 +1,6 @@
 ---
 title: Standards
-weight: 6
+weight: 7
 ---
 
 zerohttp implements these HTTP standards in its core packages and middleware.
