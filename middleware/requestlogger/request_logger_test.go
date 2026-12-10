@@ -108,7 +108,7 @@ func TestRequestLogger_LogLevels(t *testing.T) {
 	t.Run("logErrors disabled", func(t *testing.T) {
 		logger := &requestLoggerMockLogger{}
 		handler := &statusTestHandler{statusCode: http.StatusInternalServerError}
-		middleware := New(logger, Config{LogErrors: boolPtr(false)})
+		middleware := New(logger, Config{LogErrors: new(false)})
 
 		req := zhtest.NewRequest(http.MethodGet, "/error").Build()
 		zhtest.TestMiddlewareWithHandler(middleware, handler, req)

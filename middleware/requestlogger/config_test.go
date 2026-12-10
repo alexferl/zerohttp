@@ -9,10 +9,6 @@ import (
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
-func boolPtr(v bool) *bool {
-	return &v
-}
-
 func TestRequestLoggerConfig_DefaultValues(t *testing.T) {
 	cfg := DefaultConfig
 	zhtest.AssertTrue(t, *cfg.LogErrors)
@@ -56,20 +52,20 @@ func TestRequestLoggerConfig_FieldConstants(t *testing.T) {
 func TestRequestLoggerConfig_StructAssignment(t *testing.T) {
 	t.Run("log errors assignment", func(t *testing.T) {
 		cfg := Config{
-			LogErrors:     boolPtr(false),
+			LogErrors:     new(false),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: []string{},
 		}
 		zhtest.AssertFalse(t, *cfg.LogErrors)
 		// Test setting back to true
-		cfg.LogErrors = boolPtr(true)
+		cfg.LogErrors = new(true)
 		zhtest.AssertTrue(t, *cfg.LogErrors)
 	})
 
 	t.Run("fields assignment", func(t *testing.T) {
 		fields := []LogField{FieldMethod, FieldPath, FieldStatus, FieldDurationHuman}
 		cfg := Config{
-			LogErrors:     boolPtr(true),
+			LogErrors:     new(true),
 			Fields:        fields,
 			ExcludedPaths: []string{},
 		}
@@ -80,7 +76,7 @@ func TestRequestLoggerConfig_StructAssignment(t *testing.T) {
 	t.Run("excluded paths assignment", func(t *testing.T) {
 		excludedPaths := []string{"/health", "/metrics", "/ping", "/status"}
 		cfg := Config{
-			LogErrors:     boolPtr(true),
+			LogErrors:     new(true),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: excludedPaths,
 		}
@@ -92,7 +88,7 @@ func TestRequestLoggerConfig_StructAssignment(t *testing.T) {
 		fields := []LogField{FieldMethod, FieldStatus, FieldDurationHuman}
 		excludedPaths := []string{"/health", "/metrics"}
 		cfg := Config{
-			LogErrors:     boolPtr(false),
+			LogErrors:     new(false),
 			Fields:        fields,
 			ExcludedPaths: excludedPaths,
 		}
@@ -107,7 +103,7 @@ func TestRequestLoggerConfig_FieldScenarios(t *testing.T) {
 	t.Run("minimal fields", func(t *testing.T) {
 		fields := []LogField{FieldMethod, FieldPath, FieldStatus}
 		cfg := Config{
-			LogErrors:     boolPtr(true),
+			LogErrors:     new(true),
 			Fields:        fields,
 			ExcludedPaths: []string{},
 		}
@@ -125,7 +121,7 @@ func TestRequestLoggerConfig_FieldScenarios(t *testing.T) {
 		for _, field := range allFields {
 			t.Run(string(field), func(t *testing.T) {
 				cfg := Config{
-					LogErrors:     boolPtr(true),
+					LogErrors:     new(true),
 					Fields:        []LogField{field},
 					ExcludedPaths: []string{},
 				}
@@ -138,7 +134,7 @@ func TestRequestLoggerConfig_FieldScenarios(t *testing.T) {
 	t.Run("duration fields", func(t *testing.T) {
 		durationFields := []LogField{FieldDurationNS, FieldDurationHuman}
 		cfg := Config{
-			LogErrors:     boolPtr(true),
+			LogErrors:     new(true),
 			Fields:        durationFields,
 			ExcludedPaths: []string{},
 		}
@@ -149,7 +145,7 @@ func TestRequestLoggerConfig_FieldScenarios(t *testing.T) {
 	t.Run("security fields", func(t *testing.T) {
 		securityFields := []LogField{FieldRemoteAddr, FieldClientIP, FieldUserAgent, FieldReferer}
 		cfg := Config{
-			LogErrors:     boolPtr(true),
+			LogErrors:     new(true),
 			Fields:        securityFields,
 			ExcludedPaths: []string{},
 		}
@@ -161,7 +157,7 @@ func TestRequestLoggerConfig_FieldScenarios(t *testing.T) {
 func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 	t.Run("empty fields", func(t *testing.T) {
 		cfg := Config{
-			LogErrors:     boolPtr(true),
+			LogErrors:     new(true),
 			Fields:        []LogField{},
 			ExcludedPaths: []string{},
 		}
@@ -171,7 +167,7 @@ func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 
 	t.Run("nil fields", func(t *testing.T) {
 		cfg := Config{
-			LogErrors:     boolPtr(true),
+			LogErrors:     new(true),
 			Fields:        nil,
 			ExcludedPaths: []string{},
 		}
@@ -180,7 +176,7 @@ func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 
 	t.Run("empty excluded paths", func(t *testing.T) {
 		cfg := Config{
-			LogErrors:     boolPtr(true),
+			LogErrors:     new(true),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: []string{},
 		}
@@ -190,7 +186,7 @@ func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 
 	t.Run("nil excluded paths", func(t *testing.T) {
 		cfg := Config{
-			LogErrors:     boolPtr(true),
+			LogErrors:     new(true),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: nil,
 		}
@@ -200,7 +196,7 @@ func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 	t.Run("empty string paths", func(t *testing.T) {
 		excludedPaths := []string{"", "/health", ""}
 		cfg := Config{
-			LogErrors:     boolPtr(true),
+			LogErrors:     new(true),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: excludedPaths,
 		}
@@ -223,7 +219,7 @@ func TestRequestLoggerConfig_PathPatterns(t *testing.T) {
 			"*.json", "/admin/debug/*", "/internal/status", "/ping",
 		}
 		cfg := Config{
-			LogErrors:     boolPtr(true),
+			LogErrors:     new(true),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: excludedPaths,
 		}
@@ -237,7 +233,7 @@ func TestRequestLoggerConfig_PathPatterns(t *testing.T) {
 			"/monitoring (internal)", "/path with spaces", "/path/with/unicode-ñ", "/endpoint@service.com",
 		}
 		cfg := Config{
-			LogErrors:     boolPtr(true),
+			LogErrors:     new(true),
 			Fields:        DefaultConfig.Fields,
 			ExcludedPaths: excludedPaths,
 		}
@@ -249,7 +245,7 @@ func TestRequestLoggerConfig_PathPatterns(t *testing.T) {
 func TestRequestLoggerConfig_StructCreation(t *testing.T) {
 	t.Run("basic struct creation", func(t *testing.T) {
 		cfg := Config{
-			LogErrors:     boolPtr(false),
+			LogErrors:     new(false),
 			Fields:        []LogField{FieldMethod, FieldStatus},
 			ExcludedPaths: []string{"/health", "/metrics"},
 		}
@@ -283,7 +279,7 @@ func TestRequestLoggerConfig_StructCreation(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				cfg := Config{
-					LogErrors:     boolPtr(tt.logErrors),
+					LogErrors:     new(tt.logErrors),
 					Fields:        tt.fields,
 					ExcludedPaths: tt.excludedPaths,
 				}

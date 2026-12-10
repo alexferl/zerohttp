@@ -184,7 +184,7 @@ func BenchmarkRequestLogger_LogLevelRouting(b *testing.B) {
 			logger := &noopLogger{}
 			mw := New(logger, Config{
 				Fields:    []LogField{FieldMethod, FieldStatus},
-				LogErrors: boolPtr(true),
+				LogErrors: new(true),
 			})
 
 			handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
