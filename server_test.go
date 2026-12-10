@@ -151,28 +151,19 @@ func TestNew_MiddlewareScenarios(t *testing.T) {
 
 func TestServer_ListenerAddr(t *testing.T) {
 	server := New()
+	zhtest.AssertNil(t, server.ListenerAddr())
 
-	// Initially no server configured
-	addr := server.ListenerAddr()
-	if addr != "" {
-		t.Logf("Got address %s from default config, this may be expected", addr)
-	}
-
-	// Set server address explicitly
-	server.server = &http.Server{Addr: ":8080"}
-	addr = server.ListenerAddr()
-	zhtest.AssertEqual(t, ":8080", addr)
-
-	// Set actual listener (takes precedence)
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	zhtest.AssertNoError(t, err)
 	defer func() {
 		zhtest.AssertNoError(t, listener.Close())
 	}()
 
-	addr = server.ListenerAddr()
-	zhtest.AssertNotEmpty(t, addr)
-	zhtest.AssertTrue(t, strings.Contains(addr, "127.0.0.1"))
+	server = New(Config{Listener: listener})
+	addr := server.ListenerAddr()
+	zhtest.AssertNotNil(t, addr)
+	zhtest.AssertEqual(t, listener.Addr().String(), addr.String())
+	zhtest.AssertTrue(t, strings.Contains(addr.String(), "127.0.0.1"))
 }
 
 func TestServer_ListenAndServe_NoServer(t *testing.T) {
@@ -395,10 +386,9 @@ func TestServer_ConcurrentAccess(t *testing.T) {
 }
 
 func TestServer_ListenAndServe_WithListener(t *testing.T) {
-	server := New()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	zhtest.AssertNoError(t, err)
-	server.listener = listener
+	server := New(Config{Listener: listener})
 
 	// Start server in goroutine
 	done := make(chan error, 1)
@@ -429,9 +419,7 @@ func TestServer_ListenAndServe_WithListener(t *testing.T) {
 
 func TestServer_ListenAndServe_CreatesListener(t *testing.T) {
 	// Test the path where ListenAndServe creates its own listener
-	server := New()
-	server.server = &http.Server{Addr: "127.0.0.1:0"}
-	server.listener = nil // Force creation of new listener
+	server := New(Config{Server: &http.Server{Addr: "127.0.0.1:0"}})
 
 	// Start server in goroutine
 	done := make(chan error, 1)
@@ -443,7 +431,7 @@ func TestServer_ListenAndServe_CreatesListener(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 
 	// Verify listener was created (use the public method to avoid race)
-	zhtest.AssertNotEmpty(t, server.ListenerAddr())
+	zhtest.AssertNotNil(t, server.ListenerAddr())
 
 	// Shutdown to stop the server
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -553,11 +541,9 @@ func TestServer_Logger(t *testing.T) {
 
 func TestServer_ListenerAddr_Empty(t *testing.T) {
 	server := New()
-	server.server = nil
-	server.listener = nil
 
 	addr := server.ListenerAddr()
-	zhtest.AssertEmpty(t, addr)
+	zhtest.AssertNil(t, addr)
 }
 
 // mockValidator is a mock implementation of Validator for testing.
@@ -789,8 +775,8 @@ func TestServer_TLSVersionEnforced(t *testing.T) {
 	var tlsAddr string
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if addr := server.ListenerTLSAddr(); addr != "" && addr != "127.0.0.1:0" {
-			tlsAddr = addr
+		if addr := server.ListenerTLSAddr(); addr != nil {
+			tlsAddr = addr.String()
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -1020,4 +1006,120 @@ func TestServer_StartAutoTLS_AppliesTLSOptionsToH3(t *testing.T) {
 	zhtest.AssertEqual(t, []string{"h3"}, got.NextProtos)
 	zhtest.AssertNotNil(t, got.GetCertificate)
 	zhtest.AssertNoError(t, server.Shutdown(context.Background()))
+}
+
+// configWithListener adds an already bound HTTP listener and a matching server
+// address to cfg, so tests exercise configured listeners without mutating
+// unexported fields.
+func configWithListener(t *testing.T, cfg Config) Config {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	zhtest.AssertNoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	cfg.Listener = ln
+	if cfg.Server == nil {
+		cfg.Server = &http.Server{Addr: ln.Addr().String()}
+	}
+	return cfg
+}
+
+// testServerWithListener creates a server configured with a bound HTTP
+// listener and returns the listener alongside it.
+func testServerWithListener(t *testing.T, cfg Config) (*Server, net.Listener) {
+	t.Helper()
+
+	cfg = configWithListener(t, cfg)
+	return New(cfg), cfg.Listener
+}
+
+func TestServer_Start_UsesConfiguredListener(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	zhtest.AssertNoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+
+	app := New(Config{Listener: listener})
+	app.GET("/ping", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		return R.Text(w, http.StatusOK, "pong")
+	}))
+
+	go func() { _ = app.Start() }()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = app.Shutdown(ctx)
+	})
+
+	addr := app.ListenerAddr()
+	zhtest.AssertNotNil(t, addr)
+	zhtest.AssertEqual(t, listener.Addr().String(), addr.String())
+
+	resp := getEventually(t, "http://"+addr.String()+"/ping")
+	defer func() { _ = resp.Body.Close() }()
+	zhtest.AssertEqual(t, http.StatusOK, resp.StatusCode)
+}
+
+func TestServer_Start_EphemeralPort(t *testing.T) {
+	app := New(Config{Addr: "127.0.0.1:0"})
+	app.GET("/ping", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		return R.Text(w, http.StatusOK, "pong")
+	}))
+
+	go func() { _ = app.Start() }()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = app.Shutdown(ctx)
+	})
+
+	var addr net.Addr
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if addr = app.ListenerAddr(); addr != nil {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	zhtest.AssertNotNil(t, addr)
+	zhtest.AssertNotEqual(t, "127.0.0.1:0", addr.String())
+
+	_, port, err := net.SplitHostPort(addr.String())
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertNotEqual(t, "0", port)
+
+	resp := getEventually(t, "http://"+addr.String()+"/ping")
+	defer func() { _ = resp.Body.Close() }()
+	zhtest.AssertEqual(t, http.StatusOK, resp.StatusCode)
+}
+
+func TestServer_Start_HTTPBindError(t *testing.T) {
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	zhtest.AssertNoError(t, err)
+	defer func() { _ = occupied.Close() }()
+
+	app := New(Config{Addr: occupied.Addr().String()})
+
+	err = app.Start()
+	zhtest.AssertError(t, err)
+	zhtest.AssertErrorContains(t, err, "failed to create HTTP listener")
+}
+
+// getEventually GETs url until the server accepts connections or the timeout
+// expires, so tests do not race the serve loop.
+func getEventually(t *testing.T, url string) *http.Response {
+	t.Helper()
+
+	deadline := time.Now().Add(2 * time.Second)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		resp, err := http.Get(url)
+		if err == nil {
+			return resp
+		}
+		lastErr = err
+		time.Sleep(time.Millisecond)
+	}
+	zhtest.AssertFailf(t, "GET %s failed: %v", url, lastErr)
+	return nil
 }

@@ -1,10 +1,12 @@
 package zerohttp
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/alexferl/zerohttp/httpx"
 	"github.com/alexferl/zerohttp/zhtest"
@@ -141,18 +143,33 @@ func TestServerDefaultsRunForNotFound(t *testing.T) {
 }
 
 func TestServerStart_AppliesServerDefaults(t *testing.T) {
-	app := New()
-	// Force Start to return quickly after it installs the handler.
-	app.server = &http.Server{Addr: "127.0.0.1:-1"}
-	app.tlsServer = nil
-	app.metricsServer = nil
+	app, _ := testServerWithListener(t, Config{})
 
-	_ = app.Start()
+	go func() {
+		_ = app.Start()
+	}()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = app.Shutdown(ctx)
+	})
 
-	zhtest.AssertNotNil(t, app.server.Handler)
+	// Start assigns the handler before it blocks serving; wait for it.
+	deadline := time.Now().Add(2 * time.Second)
+	var handler http.Handler
+	for time.Now().Before(deadline) {
+		app.mu.RLock()
+		handler = app.server.Handler
+		app.mu.RUnlock()
+		if handler != nil {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	zhtest.AssertNotNil(t, handler)
 
 	rec := httptest.NewRecorder()
-	app.server.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/missing", nil))
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/missing", nil))
 
 	zhtest.AssertEqual(t, http.StatusNotFound, rec.Code)
 	zhtest.AssertNotEmpty(t, rec.Header().Get(httpx.HeaderXRequestId))

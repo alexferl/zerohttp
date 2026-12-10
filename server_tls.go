@@ -4,6 +4,7 @@ package zerohttp
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -16,6 +17,28 @@ import (
 	"github.com/alexferl/zerohttp/extensions/webtransport"
 	"github.com/alexferl/zerohttp/log"
 )
+
+// ensureTLSListener returns the TLS listener, creating one from the configured
+// address when none was provided. created reports whether this call bound a new
+// listener. The TLS server must be configured.
+func (s *Server) ensureTLSListener() (net.Listener, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.tlsListener != nil {
+		return s.tlsListener, false, nil
+	}
+	if s.tlsServer == nil {
+		return nil, false, errors.New("TLS server not configured")
+	}
+
+	ln, err := tls.Listen("tcp", s.tlsServer.Addr, s.tlsServer.TLSConfig)
+	if err != nil {
+		return nil, false, err
+	}
+	s.tlsListener = ln
+	return ln, true, nil
+}
 
 // ListenAndServeTLS starts the HTTPS server with the specified certificate files.
 // It creates a TLS listener if one is not already configured and serves HTTPS
@@ -30,8 +53,9 @@ import (
 // Returns any error encountered while starting or running the TLS server.
 func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
 	s.mu.Lock()
+	tlsServer := s.tlsServer
 
-	if s.tlsServer == nil {
+	if tlsServer == nil {
 		s.mu.Unlock()
 		s.logger.Debug("TLS server not configured, skipping")
 		return nil
@@ -49,27 +73,20 @@ func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
 		}
 	}
 
-	var err error
-	if s.tlsListener == nil {
-		s.logger.Debug("Creating TLS listener", log.F("addr", s.tlsServer.Addr))
-		s.tlsListener, err = tls.Listen("tcp", s.tlsServer.Addr, s.tlsServer.TLSConfig)
-		if err != nil {
-			s.logger.Error("Failed to create TLS listener", log.E(err))
-			s.mu.Unlock()
-			return err
-		}
-		s.logger.Debug("TLS listener created successfully")
-	}
-
 	// Apply the TLS options to HTTP/3 and WebTransport as well, so QUIC
 	// traffic enforces the same settings (versions, curves, client auth, ...)
 	// as the HTTPS listener.
 	s.applyHTTP3TLSConfig(nil)
-
 	s.mu.Unlock()
 
+	ln, _, err := s.ensureTLSListener()
+	if err != nil {
+		s.logger.Error("Failed to create TLS listener", log.E(err))
+		return err
+	}
+
 	s.logger.Info("Starting HTTPS server",
-		log.F("addr", fmtHTTPSAddr(s.tlsListener.Addr().String())),
+		log.F("addr", fmtHTTPSAddr(ln.Addr().String())),
 		log.F("cert_file", certFile),
 		log.F("key_file", keyFile))
 
@@ -98,7 +115,7 @@ func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
 	}
 
 	// Use Serve (not ServeTLS) since we already have a tls.Listener
-	return s.tlsServer.Serve(s.tlsListener)
+	return tlsServer.Serve(ln)
 }
 
 // StartTLS is a convenience method that starts only the HTTPS server with
@@ -162,7 +179,7 @@ func (s *Server) StartAutoTLS() error {
 				Handler: s.autocertManager.HTTPHandler(s.createHTTPSRedirectHandler()),
 			}
 
-			ln, err := net.Listen("tcp", httpServer.Addr)
+			ln, _, err := s.ensureHTTPListener()
 			if err != nil {
 				s.logger.Error("Failed to bind HTTP listener", log.E(err))
 				errCh <- err
@@ -170,7 +187,7 @@ func (s *Server) StartAutoTLS() error {
 			}
 
 			s.logger.Info("Starting HTTP server for ACME challenges and redirects",
-				log.F("addr", fmtHTTPAddr(httpServer.Addr)))
+				log.F("addr", fmtHTTPAddr(ln.Addr().String())))
 			close(httpReady)
 			errCh <- httpServer.Serve(ln)
 		}()
@@ -225,9 +242,15 @@ func (s *Server) StartAutoTLS() error {
 		s.tlsServer.TLSConfig.GetCertificate = getCertificate
 
 		go func() {
+			ln, _, err := s.ensureTLSListener()
+			if err != nil {
+				s.logger.Error("Failed to bind HTTPS listener", log.E(err))
+				errCh <- err
+				return
+			}
 			s.logger.Info("Starting HTTPS server with AutoTLS",
-				log.F("addr", fmtHTTPSAddr(s.tlsServer.Addr)))
-			errCh <- s.tlsServer.ListenAndServeTLS("", "")
+				log.F("addr", fmtHTTPSAddr(ln.Addr().String())))
+			errCh <- s.tlsServer.Serve(ln)
 		}()
 	}
 
@@ -497,26 +520,19 @@ func canNegotiateECDSA(hello *tls.ClientHelloInfo) bool {
 	return true
 }
 
-// ListenerTLSAddr returns the network address that the HTTPS server is listening on.
-// If a TLS listener is configured, it returns the listener's actual address.
-// If no TLS listener is configured but a TLS server is configured, it returns the server's configured address.
-// If neither is configured, it returns an empty string.
+// ListenerTLSAddr returns the actual network address the HTTPS listener is
+// bound to, or nil if no TLS listener has been created yet.
 //
 // This method is thread-safe and can be called concurrently.
 // The returned address includes both host and port (e.g., "127.0.0.1:8443").
-func (s *Server) ListenerTLSAddr() string {
+func (s *Server) ListenerTLSAddr() net.Addr {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if s.tlsListener != nil {
-		return s.tlsListener.Addr().String()
+	if s.tlsListener == nil {
+		return nil
 	}
-
-	if s.tlsServer != nil {
-		return s.tlsServer.Addr
-	}
-
-	return ""
+	return s.tlsListener.Addr()
 }
 
 // createHTTPSRedirectHandler creates an HTTP handler that redirects all requests

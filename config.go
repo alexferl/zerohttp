@@ -93,6 +93,9 @@ type Config struct {
 	Server *http.Server
 
 	// Listener allows specifying a custom net.Listener for HTTP traffic (optional).
+	// The server adopts it and serves HTTP on it instead of binding Addr.
+	// Use [Server.ListenerAddr] to get the actual bound address, including
+	// ephemeral ports.
 	// Default: nil (system default listener will be created)
 	Listener net.Listener
 
@@ -187,6 +190,9 @@ type TLSConfig struct {
 	Server *http.Server
 
 	// Listener allows specifying a custom net.Listener for HTTPS traffic (optional).
+	// The server adopts it and serves HTTPS on it instead of binding Addr. The
+	// listener is expected to provide TLS, for example one created with
+	// [tls.Listen]. Use [Server.ListenerTLSAddr] to get the actual bound address.
 	// Default: nil (system default listener will be created)
 	Listener net.Listener
 

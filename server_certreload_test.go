@@ -9,7 +9,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
-	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -226,6 +225,7 @@ func TestServer_CertificateReloadEndToEnd(t *testing.T) {
 
 	s := New(Config{
 		TLS: TLSConfig{
+			Addr:               "127.0.0.1:0",
 			CertFile:           certFile,
 			KeyFile:            keyFile,
 			ReloadCertificates: new(true),
@@ -233,22 +233,18 @@ func TestServer_CertificateReloadEndToEnd(t *testing.T) {
 	})
 	zhtest.AssertNoError(t, s.loadTLSCertificate(certFile, keyFile))
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	zhtest.AssertNoError(t, err)
-
-	s.tlsListener = tls.NewListener(ln, s.tlsServer.TLSConfig)
-	t.Cleanup(func() {
-		_ = s.tlsListener.Close()
-		_ = s.tlsServer.Close()
-	})
-
 	go func() {
 		_ = s.ListenAndServeTLS("", "")
 	}()
+	t.Cleanup(func() {
+		_ = s.Close()
+	})
+
+	tlsAddr := waitForTLSAddr(t, s)
 
 	peerSerial := func() string {
 		t.Helper()
-		conn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{
+		conn, err := tls.Dial("tcp", tlsAddr, &tls.Config{
 			InsecureSkipVerify: true,
 		})
 		zhtest.AssertNoError(t, err)

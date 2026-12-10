@@ -3,8 +3,6 @@ package zerohttp
 import (
 	"context"
 	"errors"
-	"net"
-	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -66,10 +64,7 @@ func TestServer_RegisterPostShutdownHook(t *testing.T) {
 }
 
 func TestServer_Shutdown_WithPreShutdownHooks(t *testing.T) {
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server := New()
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	server, _ := testServerWithListener(t, Config{})
 
 	var order []string
 	server.RegisterPreShutdownHook("hook-1", func(ctx context.Context) error {
@@ -92,10 +87,7 @@ func TestServer_Shutdown_WithPreShutdownHooks(t *testing.T) {
 }
 
 func TestServer_Shutdown_WithPostShutdownHooks(t *testing.T) {
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server := New()
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	server, _ := testServerWithListener(t, Config{})
 
 	var order []string
 	server.RegisterPostShutdownHook("hook-1", func(ctx context.Context) error {
@@ -118,10 +110,7 @@ func TestServer_Shutdown_WithPostShutdownHooks(t *testing.T) {
 }
 
 func TestServer_Shutdown_WithShutdownHooks(t *testing.T) {
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server := New()
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	server, _ := testServerWithListener(t, Config{})
 
 	var mu sync.Mutex
 	var calls []string
@@ -150,10 +139,7 @@ func TestServer_Shutdown_WithShutdownHooks(t *testing.T) {
 }
 
 func TestServer_Shutdown_HooksContinueOnError(t *testing.T) {
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server := New()
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	server, _ := testServerWithListener(t, Config{})
 
 	var calls []string
 	server.RegisterPreShutdownHook("failing-hook", func(ctx context.Context) error {
@@ -179,10 +165,7 @@ func TestServer_Shutdown_HooksContinueOnError(t *testing.T) {
 }
 
 func TestServer_Shutdown_HooksRespectContextCancellation(t *testing.T) {
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server := New()
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	server, _ := testServerWithListener(t, Config{})
 
 	// Create a context that's already cancelled
 	ctx, cancel := context.WithCancel(context.Background())
@@ -204,7 +187,7 @@ func TestServer_Shutdown_HooksRespectContextCancellation(t *testing.T) {
 func TestServer_ConfigWithShutdownHooks(t *testing.T) {
 	var preCalled, shutdownCalled, postCalled bool
 
-	server := New(Config{
+	server := New(configWithListener(t, Config{
 		Lifecycle: LifecycleConfig{
 			PreShutdownHooks: []ShutdownHookConfig{
 				{Name: "pre", Hook: func(ctx context.Context) error {
@@ -225,11 +208,7 @@ func TestServer_ConfigWithShutdownHooks(t *testing.T) {
 				}},
 			},
 		},
-	})
-
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	}))
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -300,7 +279,7 @@ func TestServer_StartupHooks_RunInOrder(t *testing.T) {
 	var order []string
 	var mu sync.Mutex
 	hooksDone := make(chan struct{})
-	server := New(Config{
+	server := New(configWithListener(t, Config{
 		Lifecycle: LifecycleConfig{
 			StartupHooks: []StartupHookConfig{
 				{Name: "hook-1", Hook: func(ctx context.Context) error {
@@ -323,11 +302,7 @@ func TestServer_StartupHooks_RunInOrder(t *testing.T) {
 				}},
 			},
 		},
-	})
-
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	}))
 
 	// Start server in goroutine
 	go func() {
@@ -355,7 +330,7 @@ func TestServer_StartupHooks_RunInOrder(t *testing.T) {
 
 func TestServer_StartupHook_FailsServerStart(t *testing.T) {
 	hookRan := make(chan bool, 1)
-	server := New(Config{
+	server := New(configWithListener(t, Config{
 		Lifecycle: LifecycleConfig{
 			StartupHooks: []StartupHookConfig{
 				{Name: "failing-hook", Hook: func(ctx context.Context) error {
@@ -364,11 +339,7 @@ func TestServer_StartupHook_FailsServerStart(t *testing.T) {
 				}},
 			},
 		},
-	})
-
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	}))
 
 	// Start in goroutine since it blocks
 	errChan := make(chan error, 1)
@@ -402,7 +373,7 @@ func TestServer_StartupHook_FailsServerStart(t *testing.T) {
 func TestServer_StartupHook_StopsOnFirstError(t *testing.T) {
 	var calls []string
 	var mu sync.Mutex
-	server := New(Config{
+	server := New(configWithListener(t, Config{
 		Lifecycle: LifecycleConfig{
 			StartupHooks: []StartupHookConfig{
 				{Name: "first", Hook: func(ctx context.Context) error {
@@ -419,11 +390,7 @@ func TestServer_StartupHook_StopsOnFirstError(t *testing.T) {
 				}},
 			},
 		},
-	})
-
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	}))
 
 	go func() {
 		_ = server.Start()
@@ -450,7 +417,7 @@ func TestServer_StartupHook_StopsOnFirstError(t *testing.T) {
 func TestServer_StartupHook_RespectsContextCancellation(t *testing.T) {
 	// Create a server with a startup hook that checks context
 	var hookCalled bool
-	server := New(Config{
+	server := New(configWithListener(t, Config{
 		Lifecycle: LifecycleConfig{
 			StartupHooks: []StartupHookConfig{
 				{Name: "context-check", Hook: func(ctx context.Context) error {
@@ -464,11 +431,7 @@ func TestServer_StartupHook_RespectsContextCancellation(t *testing.T) {
 				}},
 			},
 		},
-	})
-
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	}))
 
 	// Cancel the base context before starting
 	server.cancelBaseCtx()
@@ -484,7 +447,7 @@ func TestServer_StartupHook_ViaRegisterMethod(t *testing.T) {
 	var order []string
 	var mu sync.Mutex
 	hooksDone := make(chan struct{})
-	server := New()
+	server, _ := testServerWithListener(t, Config{})
 
 	server.RegisterStartupHook("hook-a", func(ctx context.Context) error {
 		mu.Lock()
@@ -519,10 +482,6 @@ func TestServer_StartupHook_ViaRegisterMethod(t *testing.T) {
 		},
 	})
 
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
-
 	go func() {
 		_ = server.Start()
 	}()
@@ -548,7 +507,7 @@ func TestServer_StartupHookOrder(t *testing.T) {
 	var order []string
 	var mu sync.Mutex
 	hooksDone := make(chan struct{})
-	server := New(Config{
+	server := New(configWithListener(t, Config{
 		Lifecycle: LifecycleConfig{
 			PreStartupHooks: []StartupHookConfig{
 				{Name: "pre", Hook: func(ctx context.Context) error {
@@ -576,11 +535,7 @@ func TestServer_StartupHookOrder(t *testing.T) {
 				}},
 			},
 		},
-	})
-
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	}))
 
 	go func() {
 		_ = server.Start()
@@ -606,7 +561,7 @@ func TestServer_StartupHookOrder(t *testing.T) {
 }
 
 func TestServer_PreStartupHook_FailsServerStart(t *testing.T) {
-	server := New(Config{
+	server := New(configWithListener(t, Config{
 		Lifecycle: LifecycleConfig{
 			PreStartupHooks: []StartupHookConfig{
 				{Name: "failing-hook", Hook: func(ctx context.Context) error {
@@ -614,11 +569,7 @@ func TestServer_PreStartupHook_FailsServerStart(t *testing.T) {
 				}},
 			},
 		},
-	})
-
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	}))
 
 	err := server.Start()
 	zhtest.AssertError(t, err)
@@ -627,7 +578,7 @@ func TestServer_PreStartupHook_FailsServerStart(t *testing.T) {
 
 func TestServer_StartupHook_FailsAndShutsDownServers(t *testing.T) {
 	hookRan := make(chan bool, 1)
-	server := New(Config{
+	server := New(configWithListener(t, Config{
 		Lifecycle: LifecycleConfig{
 			StartupHooks: []StartupHookConfig{
 				{Name: "failing-hook", Hook: func(ctx context.Context) error {
@@ -636,11 +587,7 @@ func TestServer_StartupHook_FailsAndShutsDownServers(t *testing.T) {
 				}},
 			},
 		},
-	})
-
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	}))
 
 	// Start should fail
 	errChan := make(chan error, 1)
@@ -676,7 +623,7 @@ func TestServer_PostStartupHook_RunsAfterStartupHookCompletes(t *testing.T) {
 	var startupComplete bool
 	var mu sync.Mutex
 
-	server := New(Config{
+	server := New(configWithListener(t, Config{
 		Lifecycle: LifecycleConfig{
 			StartupHooks: []StartupHookConfig{
 				{Name: "slow-startup", Hook: func(ctx context.Context) error {
@@ -699,11 +646,7 @@ func TestServer_PostStartupHook_RunsAfterStartupHookCompletes(t *testing.T) {
 				}},
 			},
 		},
-	})
-
-	listener, _ := net.Listen("tcp", "127.0.0.1:0")
-	server.listener = listener
-	server.server = &http.Server{Addr: listener.Addr().String()}
+	}))
 
 	go func() {
 		_ = server.Start()
