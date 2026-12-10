@@ -368,6 +368,66 @@ func TestServer_MetricsRecordsErrors(t *testing.T) {
 	zhtest.AssertContains(t, m, "http_request_duration_seconds")
 }
 
+// TestServer_MetricsUsesRoutePatterns verifies that route labels come from the
+// matched pattern, implicit HEAD uses the GET pattern, subtree routes are
+// labeled by their pattern, and unmatched requests share one bounded label.
+func TestServer_MetricsUsesRoutePatterns(t *testing.T) {
+	app := New(Config{
+		Metrics: metrics.Config{
+			Enabled:    new(true),
+			ServerAddr: new(""),
+		},
+	})
+
+	ok := HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		return R.JSON(w, http.StatusOK, M{"ok": true})
+	})
+	app.GET("/api/users", ok)
+	app.GET("/users/{id}", ok)
+	app.GET("/files/{path...}", ok)
+
+	server := httptest.NewServer(app)
+	defer server.Close()
+
+	do := func(method, path string) {
+		req, err := http.NewRequest(method, server.URL+path, nil)
+		zhtest.AssertNoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		zhtest.AssertNoError(t, err)
+		_ = resp.Body.Close()
+	}
+
+	do(http.MethodGet, "/api/users")
+	do(http.MethodGet, "/users/42")
+	do(http.MethodGet, "/files/a/b/c")
+	do(http.MethodHead, "/api/users")
+	do(http.MethodOptions, "/api/users")
+	do(http.MethodGet, "/missing-one")
+	do(http.MethodGet, "/missing-two")
+
+	resp, err := http.Get(server.URL + "/metrics")
+	zhtest.AssertNoError(t, err)
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	zhtest.AssertNoError(t, err)
+	m := string(body)
+
+	// Matched routes use their registered pattern, not the concrete path.
+	zhtest.AssertContains(t, m, `path="/users/{id}"`)
+	zhtest.AssertContains(t, m, `path="/files/{path...}"`)
+	zhtest.AssertContains(t, m, `path="/api/users"`)
+	zhtest.AssertNotContains(t, m, `path="/users/42"`)
+
+	// Random 404 paths collapse into the unmatched label.
+	zhtest.AssertNotContains(t, m, "/missing-one")
+	zhtest.AssertNotContains(t, m, "/missing-two")
+	zhtest.AssertContains(t, m, `path="unmatched"`)
+
+	// Implicit HEAD and auto-OPTIONS do not fall back to the raw path.
+	zhtest.AssertContains(t, m, `method="HEAD"`)
+	zhtest.AssertContains(t, m, `method="OPTIONS"`)
+}
+
 // TestServer_MetricsRecordsPanic verifies that panic responses are recorded as 500 in metrics
 // and that the recover middleware records its panic counter
 func TestServer_MetricsRecordsPanic(t *testing.T) {

@@ -22,7 +22,7 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 7. F1. Core storage lock contract (done in #264)
 8. F2. Redis lock ownership (done in contrib #49)
 9. C1. Binding correctness (done)
-10. E1. Metrics labels
+10. E1. Metrics labels (done in #267)
 
 ## Track A: Security middleware
 
@@ -118,11 +118,12 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 
 ## Track E: Traffic, resilience, and HTTP semantics
 
-- [ ] **E1. Metrics labels**
+- [x] **E1. Metrics labels**
   - Findings: `R-04`
   - Scope: use `r.Pattern` for metrics labels, use a constant for unmatched requests, and handle HEAD and auto-OPTIONS without raw path fallback.
   - Depends on: none.
   - Done when: random 404 paths produce one bounded series and route labels match the registered pattern.
+  - Completed in: [#267](https://github.com/alexferl/zerohttp/pull/267).
 
 - [ ] **E2. Cache safety**
   - Findings: `C1`, `C2`, `C3`

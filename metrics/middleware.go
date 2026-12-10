@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,6 +13,12 @@ import (
 	"github.com/alexferl/zerohttp/internal/mwutil"
 	"github.com/alexferl/zerohttp/internal/rwutil"
 )
+
+// UnmatchedPathLabel is the path label used when a request does not match a
+// registered route, including 404 responses, auto-generated OPTIONS responses,
+// and 405 responses. A single label keeps arbitrary request paths from
+// creating unbounded metric cardinality.
+const UnmatchedPathLabel = "unmatched"
 
 // responseWriter wraps http.ResponseWriter to capture status and size.
 // It embeds rwutil.ResponseWriter so optional interfaces (Hijacker, Pusher,
@@ -142,12 +149,7 @@ func NewMiddleware(reg Registry, cfg ...Config) func(http.Handler) http.Handler 
 				return
 			}
 
-			path := mm.PathLabelFunc(requestPath)
-			if mm.RoutePattern != nil {
-				if pattern, ok := mm.RoutePattern(r.Method, requestPath); ok {
-					path = pattern
-				}
-			}
+			path := mm.pathLabel(r, requestPath)
 			method := r.Method
 
 			var customLabelValues []string
@@ -175,6 +177,14 @@ func NewMiddleware(reg Registry, cfg ...Config) func(http.Handler) http.Handler 
 			// so the actual Recover middleware (which is outside us in the chain)
 			// can handle logging and response.
 			defer func() {
+				// ServeMux sets r.Pattern while handling the request. Prefer the
+				// authoritative route pattern for the final labels; the in-flight
+				// gauge keeps the label it was incremented with.
+				if pattern := patternPathLabel(r.Pattern); pattern != "" {
+					labels.request[2] = pattern
+					labels.requestSz[1] = pattern
+				}
+
 				// Check if a panic occurred (inner middleware like Recover didn't catch it,
 				// or we're catching it before Recover does)
 				if rvr := recover(); rvr != nil {
@@ -223,6 +233,49 @@ func NewMiddleware(reg Registry, cfg ...Config) func(http.Handler) http.Handler 
 			next.ServeHTTP(wrapped, r)
 		})
 	}
+}
+
+// pathLabel resolves the path label before dispatch. ServeMux has not set
+// r.Pattern yet, so registered routes are resolved through RoutePattern. HEAD
+// requests fall back to their GET route because ServeMux routes implicit HEAD
+// to the GET handler. Unmatched requests use UnmatchedPathLabel instead of the
+// raw path.
+func (mm *Middleware) pathLabel(r *http.Request, requestPath string) string {
+	if pattern := patternPathLabel(r.Pattern); pattern != "" {
+		return pattern
+	}
+	if mm.RoutePattern == nil {
+		return mm.PathLabelFunc(requestPath)
+	}
+	if pattern, ok := mm.RoutePattern(r.Method, requestPath); ok {
+		return pattern
+	}
+	if r.Method == http.MethodHead {
+		if pattern, ok := mm.RoutePattern(http.MethodGet, requestPath); ok {
+			return pattern
+		}
+	}
+	return UnmatchedPathLabel
+}
+
+// patternPathLabel converts a ServeMux pattern to a path label. Patterns
+// registered with a method are "METHOD /path"; the router's catch-all is the
+// bare "/" pattern, which handles unmatched, auto-OPTIONS, and 405 responses.
+func patternPathLabel(pattern string) string {
+	if pattern == "" {
+		return ""
+	}
+	if _, path, ok := strings.Cut(pattern, " "); ok {
+		// The router registers the root route as "METHOD /{$}".
+		if path == "/{$}" {
+			return "/"
+		}
+		return path
+	}
+	if pattern == "/" {
+		return UnmatchedPathLabel
+	}
+	return pattern
 }
 
 // buildLabels creates label slices with pre-allocated capacity.

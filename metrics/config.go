@@ -57,7 +57,8 @@ type Config struct {
 
 	// RoutePattern resolves a concrete request path to its registered route
 	// pattern, e.g. "/users/{id}" for "/users/42". When set, it takes
-	// precedence over PathLabelFunc.
+	// precedence over PathLabelFunc. HEAD requests fall back to the GET
+	// pattern, and requests that match no route use UnmatchedPathLabel.
 	// Default: nil
 	RoutePattern func(method, path string) (string, bool)
 

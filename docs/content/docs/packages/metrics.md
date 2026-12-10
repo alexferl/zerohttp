@@ -27,7 +27,7 @@ By default the metrics are served on a separate server at `localhost:9090/metric
 | `http_response_size_bytes` | Histogram | method, status, path |
 | `http_requests_in_flight` | Gauge | method, path |
 
-Paths are labeled by registered route pattern (`/users/{id}` rather than `/users/42`) when the middleware runs on a zerohttp server, which keeps cardinality low.
+Paths are labeled by registered route pattern (`/users/{id}` rather than `/users/42`) when the middleware runs on a zerohttp server, which keeps cardinality low. Implicit HEAD requests use their GET route's pattern. Requests that match no route, including 404s, auto-generated OPTIONS responses, and 405s, use the constant label `unmatched` instead of the raw path.
 
 ## Custom metrics
 
