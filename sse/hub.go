@@ -35,6 +35,10 @@ type Hub struct {
 	mu            sync.RWMutex
 	OnBroadcast   func(event Event)
 	OnBroadcastTo func(topic string, event Event)
+	// OnUnregister, if set, is called after a connection is removed from the
+	// hub. It runs for explicit Unregister calls and for connections removed
+	// after a failed broadcast. Set it before registering connections.
+	OnUnregister func(s *SSE)
 
 	// WriteTimeout bounds each per-connection write during Broadcast and
 	// BroadcastTo. Without it, one slow client with a full TCP send buffer
@@ -70,13 +74,18 @@ func (h *Hub) Register(_ context.Context, s *SSE) {
 // Unregister removes an SSE connection from the hub.
 func (h *Hub) Unregister(_ context.Context, s *SSE) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	delete(h.connections, s)
 	for topic, subs := range h.topics {
 		delete(subs, s)
 		if len(subs) == 0 {
 			delete(h.topics, topic)
 		}
+	}
+	onUnregister := h.OnUnregister
+	h.mu.Unlock()
+
+	if onUnregister != nil {
+		onUnregister(s)
 	}
 }
 
