@@ -53,14 +53,14 @@ func TestServer_StartAutoTLS_WithWebTransportAutocert(t *testing.T) {
 	mgr := &mockAutocertManager{}
 	wtServer := &mockWebTransportServerWithAutocert{}
 
-	// Use unique port to avoid conflicts with other tests
 	server := New(Config{
 		TLS: TLSConfig{
-			Addr: "localhost:28443",
+			Addr: "localhost:0",
 		},
 		Extensions: ExtensionsConfig{AutocertManager: mgr},
 	})
 	server.SetWebTransportServer(wtServer)
+	cleanupServer(t, server)
 
 	// Run StartAutoTLS in a goroutine since it blocks
 	go func() {
@@ -73,7 +73,7 @@ func TestServer_StartAutoTLS_WithWebTransportAutocert(t *testing.T) {
 
 	// Trigger GetCertificate by making a TLS connection
 	// This signals the certReady channel so WebTransport can start
-	conn, err := tls.Dial("tcp", "localhost:28443", &tls.Config{
+	conn, err := tls.Dial("tcp", waitForTLSAddr(t, server), &tls.Config{
 		InsecureSkipVerify: true,
 	})
 	if err == nil {
@@ -100,6 +100,7 @@ func TestServer_StartAutoTLS_WithWebTransportNoAutocert(t *testing.T) {
 
 	server := New(Config{Extensions: ExtensionsConfig{AutocertManager: mgr}})
 	server.SetWebTransportServer(wtServer)
+	cleanupServer(t, server)
 
 	// Run StartAutoTLS in a goroutine since it blocks
 	go func() {

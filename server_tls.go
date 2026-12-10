@@ -3,6 +3,7 @@
 package zerohttp
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -96,7 +97,7 @@ func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
 			s.logger.Info("Starting HTTP/3 server",
 				log.F("cert_file", certFile),
 				log.F("key_file", keyFile))
-			if err := s.http3Server.ListenAndServeTLS(certFile, keyFile); err != nil {
+			if err := s.http3Server.ListenAndServeTLS(certFile, keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				s.logger.Error("HTTP/3 server error", log.E(err))
 			}
 		}()
@@ -108,7 +109,7 @@ func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
 			s.logger.Info("Starting WebTransport server",
 				log.F("cert_file", certFile),
 				log.F("key_file", keyFile))
-			if err := s.webTransportServer.ListenAndServeTLS(certFile, keyFile); err != nil {
+			if err := s.webTransportServer.ListenAndServeTLS(certFile, keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				s.logger.Error("WebTransport server error", log.E(err))
 			}
 		}()
@@ -165,23 +166,25 @@ func (s *Server) StartAutoTLS() error {
 
 	errCh := make(chan error, 4)
 	httpReady := make(chan struct{})
+	var wg sync.WaitGroup
 
 	if s.server == nil {
 		close(httpReady)
 	}
 
-	// Start HTTP server for ACME challenges and redirects
+	// Start the ACME HTTP server from the configured server defaults. It is
+	// stored on the Server so Shutdown and Close stop it.
 	if s.server != nil {
-		go func() {
-			// Create a new server for HTTP with autocert handler
-			httpServer := &http.Server{
-				Addr:    s.server.Addr,
-				Handler: s.autocertManager.HTTPHandler(s.createHTTPSRedirectHandler()),
-			}
+		acmeServer := s.newACMEServer()
+		s.mu.Lock()
+		s.acmeServer = acmeServer
+		s.mu.Unlock()
 
+		wg.Go(func() {
 			ln, _, err := s.ensureHTTPListener()
 			if err != nil {
 				s.logger.Error("Failed to bind HTTP listener", log.E(err))
+				close(httpReady)
 				errCh <- err
 				return
 			}
@@ -189,8 +192,8 @@ func (s *Server) StartAutoTLS() error {
 			s.logger.Info("Starting HTTP server for ACME challenges and redirects",
 				log.F("addr", fmtHTTPAddr(ln.Addr().String())))
 			close(httpReady)
-			errCh <- httpServer.Serve(ln)
-		}()
+			errCh <- acmeServer.Serve(ln)
+		})
 	}
 
 	certReady := make(chan struct{})
@@ -241,7 +244,7 @@ func (s *Server) StartAutoTLS() error {
 		addACMEALPNProto(s.tlsServer.TLSConfig)
 		s.tlsServer.TLSConfig.GetCertificate = getCertificate
 
-		go func() {
+		wg.Go(func() {
 			ln, _, err := s.ensureTLSListener()
 			if err != nil {
 				s.logger.Error("Failed to bind HTTPS listener", log.E(err))
@@ -251,7 +254,7 @@ func (s *Server) StartAutoTLS() error {
 			s.logger.Info("Starting HTTPS server with AutoTLS",
 				log.F("addr", fmtHTTPSAddr(ln.Addr().String())))
 			errCh <- s.tlsServer.Serve(ln)
-		}()
+		})
 	}
 
 	// Warm-up goroutine: proactively fetch certificate for HTTP/3/WebTransport
@@ -302,28 +305,92 @@ func (s *Server) StartAutoTLS() error {
 	// Start HTTP/3 server with autocert if supported (after cert is ready)
 	if s.http3Server != nil {
 		if h3Autocert, ok := s.http3Server.(http3.ServerWithAutocert); ok {
-			go func() {
+			wg.Go(func() {
 				s.logger.Info("Waiting for certificate before starting HTTP/3...")
-				<-certReady
+				select {
+				case <-certReady:
+				case <-s.lifecycleCtx.Done():
+					return
+				}
 				s.logger.Info("Starting HTTP/3 server with AutoTLS")
 				errCh <- h3Autocert.ListenAndServeTLSWithAutocert(autocertManager)
-			}()
+			})
 		}
 	}
 
 	// Start WebTransport server with autocert if supported (after cert is ready)
 	if s.webTransportServer != nil {
 		if wtAutocert, ok := s.webTransportServer.(webtransport.ServerWithAutocert); ok {
-			go func() {
+			wg.Go(func() {
 				s.logger.Info("Waiting for certificate before starting WebTransport...")
-				<-certReady
+				select {
+				case <-certReady:
+				case <-s.lifecycleCtx.Done():
+					return
+				}
 				s.logger.Info("Starting WebTransport server with AutoTLS")
 				errCh <- wtAutocert.ListenAndServeTLSWithAutocert(autocertManager)
-			}()
+			})
 		}
 	}
 
-	return <-errCh
+	// Close errCh once every serving goroutine exits, then wait for them all
+	// and return the first real error. ErrServerClosed means graceful shutdown.
+	go func() {
+		wg.Wait()
+		close(errCh)
+	}()
+
+	var firstErr error
+	for err := range errCh {
+		if err == nil || errors.Is(err, http.ErrServerClosed) {
+			continue
+		}
+		if firstErr == nil {
+			firstErr = err
+			// Stop the remaining servers on the first fatal error.
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
+			_ = s.Shutdown(shutdownCtx)
+			cancel()
+		}
+	}
+	return firstErr
+}
+
+// newACMEServer builds the HTTP server StartAutoTLS uses for ACME challenges
+// and HTTPS redirects. It inherits the configured HTTP server timeouts and
+// error log, falling back to the framework defaults when they are unset.
+func (s *Server) newACMEServer() *http.Server {
+	srv := &http.Server{
+		Addr:              s.server.Addr,
+		Handler:           s.autocertManager.HTTPHandler(s.createHTTPSRedirectHandler()),
+		ReadTimeout:       s.server.ReadTimeout,
+		ReadHeaderTimeout: s.server.ReadHeaderTimeout,
+		WriteTimeout:      s.server.WriteTimeout,
+		IdleTimeout:       s.server.IdleTimeout,
+		ErrorLog:          s.server.ErrorLog,
+		BaseContext: func(net.Listener) context.Context {
+			return s.baseCtx
+		},
+	}
+
+	if srv.ReadTimeout <= 0 {
+		srv.ReadTimeout = DefaultReadTimeout
+	}
+	if srv.ReadHeaderTimeout <= 0 {
+		srv.ReadHeaderTimeout = DefaultReadHeaderTimeout
+	}
+	if srv.WriteTimeout <= 0 {
+		srv.WriteTimeout = DefaultWriteTimeout
+	}
+	if srv.IdleTimeout <= 0 {
+		srv.IdleTimeout = DefaultIdleTimeout
+	}
+	if srv.ErrorLog == nil {
+		srv.ErrorLog = log.StdLogger(s.logger)
+	}
+
+	return srv
 }
 
 // acmeALPNProto is the ALPN protocol identifier for the ACME tls-alpn-01

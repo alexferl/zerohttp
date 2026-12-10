@@ -233,6 +233,10 @@ type Server struct {
 	// metricsListener is the network listener for the metrics server.
 	metricsListener net.Listener
 
+	// acmeServer is the HTTP server StartAutoTLS uses for ACME challenges and
+	// HTTPS redirects. Guarded by mu.
+	acmeServer *http.Server
+
 	// metricsServerAddr is the configured address for the metrics server.
 	metricsServerAddr string
 
@@ -658,29 +662,29 @@ func (s *Server) Start() error {
 
 	// Start HTTP/3 server if configured and we have TLS
 	if s.http3Server != nil && shouldStartTLS {
-		go func() {
+		wg.Go(func() {
 			s.logger.Info("Starting HTTP/3 server...",
 				log.F("cert_file", s.certFile),
 				log.F("key_file", s.keyFile))
 			// Pass the certificate files: quic-go's ListenAndServeTLS loads them
 			// itself and ignores the TLS config's Certificates. Adapters fall
 			// back to the TLS config when no files are configured.
-			if err := s.http3Server.ListenAndServeTLS(s.certFile, s.keyFile); err != nil {
-				s.logger.Error("HTTP/3 server error", log.E(err))
+			if err := s.http3Server.ListenAndServeTLS(s.certFile, s.keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errCh <- fmt.Errorf("HTTP/3 server error: %w", err)
 			}
-		}()
+		})
 	}
 
 	// Start WebTransport server if configured and we have TLS
 	if s.webTransportServer != nil && shouldStartTLS {
-		go func() {
+		wg.Go(func() {
 			s.logger.Info("Starting WebTransport server...",
 				log.F("cert_file", s.certFile),
 				log.F("key_file", s.keyFile))
-			if err := s.webTransportServer.ListenAndServeTLS(s.certFile, s.keyFile); err != nil {
-				s.logger.Error("WebTransport server error", log.E(err))
+			if err := s.webTransportServer.ListenAndServeTLS(s.certFile, s.keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errCh <- fmt.Errorf("WebTransport server error: %w", err)
 			}
-		}()
+		})
 	}
 
 	// Guard against hanging if no servers were started
@@ -915,6 +919,10 @@ func (s *Server) shutdown(ctx context.Context) error {
 		shutdownHTTP("metrics server", s.metricsServer)
 	}
 
+	if s.acmeServer != nil {
+		shutdownHTTP("ACME HTTP server", s.acmeServer)
+	}
+
 	// Shutdown WebTransport and HTTP/3 concurrently.
 	if s.webTransportServer != nil {
 		wg.Go(func() {
@@ -1049,6 +1057,23 @@ func (s *Server) Close() error {
 			s.logger.Error("Error closing metrics server", log.F("error", err))
 			lastErr = err
 		}
+	}
+
+	if s.acmeServer != nil {
+		s.logger.Debug("Closing ACME HTTP server")
+		if err := s.acmeServer.Close(); err != nil {
+			s.logger.Error("Error closing ACME HTTP server", log.F("error", err))
+			lastErr = err
+		}
+	}
+
+	// Close terminates active connections; cancel the request and lifecycle
+	// contexts so in-flight handlers and startup hooks observe the shutdown.
+	if s.cancelLifecycle != nil {
+		s.cancelLifecycle()
+	}
+	if s.cancelBaseCtx != nil {
+		s.cancelBaseCtx()
 	}
 
 	if lastErr == nil {

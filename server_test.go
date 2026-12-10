@@ -1186,3 +1186,15 @@ func TestServer_Start_StopsAllServersOnFatalError(t *testing.T) {
 		zhtest.AssertFail(t, "metrics server still accepting requests after fatal error")
 	}
 }
+
+// cleanupServer registers a test cleanup that shuts the server down, so
+// lifecycle servers do not leak between tests.
+func cleanupServer(t *testing.T, server *Server) {
+	t.Helper()
+
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = server.Shutdown(ctx)
+	})
+}
