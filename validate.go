@@ -3,6 +3,7 @@ package zerohttp
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"reflect"
 	"strings"
@@ -69,7 +70,11 @@ func BindAndValidate(r *http.Request, dst any) error {
 	var bindErr error
 	switch contentType {
 	case httpx.MIMEApplicationJSON:
-		bindErr = Bind.JSON(r.Body, dst)
+		// An empty body is an empty value, not a binding failure. This covers
+		// bodyless DELETE and GET requests that still send a JSON content type.
+		if !requestBodyEmpty(r) {
+			bindErr = Bind.JSON(r.Body, dst)
+		}
 	case httpx.MIMEApplicationFormURLEncoded:
 		bindErr = Bind.Form(r, dst)
 	case httpx.MIMEMultipartFormData:
@@ -79,9 +84,15 @@ func BindAndValidate(r *http.Request, dst any) error {
 		// No content-type or unknown - try query binding for GET/HEAD, JSON for others
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
 			bindErr = Bind.Query(r, dst)
-		} else {
+		} else if !requestBodyEmpty(r) {
 			bindErr = Bind.JSON(r.Body, dst)
 		}
+	}
+
+	// A JSON decoder reports io.EOF for an empty stream. Treat that as an empty
+	// value even when the request has an unknown ContentLength.
+	if errors.Is(bindErr, io.EOF) {
+		bindErr = nil
 	}
 
 	if bindErr != nil {
@@ -98,6 +109,13 @@ func BindAndValidate(r *http.Request, dst any) error {
 	}
 
 	return nil
+}
+
+// requestBodyEmpty reports whether the request has no body to bind. A known
+// zero length or http.NoBody is empty; unknown lengths are left to the binder,
+// which treats io.EOF as an empty value.
+func requestBodyEmpty(r *http.Request) bool {
+	return r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0
 }
 
 // IsBindError checks if an error is a binding error (should return 400).

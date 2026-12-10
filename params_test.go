@@ -460,6 +460,97 @@ func TestParamAs_Types(t *testing.T) {
 	}
 }
 
+type (
+	namedParamString  string
+	namedParamInt     int
+	namedParamInt8    int8
+	namedParamUint8   uint8
+	namedParamFloat32 float32
+	namedParamBool    bool
+)
+
+func TestParamAs_NamedTypes(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   string
+		fn      func(*http.Request, string) (any, error)
+		want    any
+		wantErr bool
+	}{
+		{
+			name:  "named string",
+			value: "widget",
+			fn: func(r *http.Request, n string) (any, error) {
+				return ParamAs[namedParamString](r, n)
+			},
+			want: namedParamString("widget"),
+		},
+		{
+			name:  "named int",
+			value: "42",
+			fn: func(r *http.Request, n string) (any, error) {
+				return ParamAs[namedParamInt](r, n)
+			},
+			want: namedParamInt(42),
+		},
+		{
+			name:  "named int8",
+			value: "100",
+			fn: func(r *http.Request, n string) (any, error) {
+				return ParamAs[namedParamInt8](r, n)
+			},
+			want: namedParamInt8(100),
+		},
+		{
+			name:  "named uint8",
+			value: "200",
+			fn: func(r *http.Request, n string) (any, error) {
+				return ParamAs[namedParamUint8](r, n)
+			},
+			want: namedParamUint8(200),
+		},
+		{
+			name:  "named float32",
+			value: "1.5",
+			fn: func(r *http.Request, n string) (any, error) {
+				return ParamAs[namedParamFloat32](r, n)
+			},
+			want: namedParamFloat32(1.5),
+		},
+		{
+			name:  "named bool",
+			value: "true",
+			fn: func(r *http.Request, n string) (any, error) {
+				return ParamAs[namedParamBool](r, n)
+			},
+			want: namedParamBool(true),
+		},
+		{
+			name:  "named int8 overflow",
+			value: "300",
+			fn: func(r *http.Request, n string) (any, error) {
+				return ParamAs[namedParamInt8](r, n)
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.SetPathValue("val", tt.value)
+
+			got, err := tt.fn(req, "val")
+			if tt.wantErr {
+				zhtest.AssertError(t, err)
+				return
+			}
+			zhtest.AssertNoError(t, err)
+			zhtest.AssertEqual(t, tt.want, got)
+		})
+	}
+}
+
 func TestParamAs_InvalidValues(t *testing.T) {
 	tests := []struct {
 		name    string

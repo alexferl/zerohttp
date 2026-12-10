@@ -83,8 +83,19 @@ func TestBinder_JSON(t *testing.T) {
 			wantError: false,
 		},
 		{
+			name:      "long trailing whitespace",
+			json:      `{"name": "John"}` + strings.Repeat(" \t\r\n", 600),
+			wantError: false,
+		},
+		{
 			name:      "trailing JSON value",
 			json:      `{"name": "John"} {"name": "Jane"}`,
+			wantError: true,
+			errorMsg:  "unexpected data after JSON value",
+		},
+		{
+			name:      "trailing data after long whitespace",
+			json:      `{"name": "John"}` + strings.Repeat(" ", 1000) + `{}`,
 			wantError: true,
 			errorMsg:  "unexpected data after JSON value",
 		},
@@ -241,6 +252,26 @@ func TestBinder_Form_Errors(t *testing.T) {
 		{
 			name:     "invalid float",
 			formData: url.Values{"score": []string{"not a float"}},
+			errMsg:   "invalid float",
+		},
+		{
+			name:     "int8 overflow",
+			formData: url.Values{"small": []string{"128"}},
+			errMsg:   "invalid integer",
+		},
+		{
+			name:     "uint8 overflow",
+			formData: url.Values{"tiny": []string{"256"}},
+			errMsg:   "invalid unsigned integer",
+		},
+		{
+			name:     "float32 overflow",
+			formData: url.Values{"ratio": []string{"1e40"}},
+			errMsg:   "invalid float",
+		},
+		{
+			name:     "float32 NaN",
+			formData: url.Values{"ratio": []string{"NaN"}},
 			errMsg:   "invalid float",
 		},
 		{
@@ -479,6 +510,9 @@ type testFormStruct struct {
 	Age      int      `form:"age"`
 	Score    float64  `form:"score"`
 	Count    uint     `form:"count"`
+	Small    int8     `form:"small"`
+	Tiny     uint8    `form:"tiny"`
+	Ratio    float32  `form:"ratio"`
 	Active   bool     `form:"active"`
 	Tags     []string `form:"tags"`
 	Username string   `form:"user_name"`

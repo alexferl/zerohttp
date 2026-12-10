@@ -125,6 +125,104 @@ func TestQueryParamAs_String(t *testing.T) {
 	zhtest.AssertEqual(t, missing, "")
 }
 
+type (
+	namedQueryString  string
+	namedQueryInt     int
+	namedQueryInt8    int8
+	namedQueryUint8   uint8
+	namedQueryFloat32 float32
+	namedQueryBool    bool
+)
+
+func TestQueryParamAs_NamedTypes(t *testing.T) {
+	tests := []struct {
+		name    string
+		query   string
+		param   string
+		fn      func(*http.Request, string) (any, error)
+		want    any
+		wantErr bool
+	}{
+		{
+			name:  "named string",
+			query: "val=widget",
+			param: "val",
+			fn: func(r *http.Request, n string) (any, error) {
+				return QueryParamAs[namedQueryString](r, n)
+			},
+			want: namedQueryString("widget"),
+		},
+		{
+			name:  "named int",
+			query: "val=42",
+			param: "val",
+			fn: func(r *http.Request, n string) (any, error) {
+				return QueryParamAs[namedQueryInt](r, n)
+			},
+			want: namedQueryInt(42),
+		},
+		{
+			name:  "named int8",
+			query: "val=100",
+			param: "val",
+			fn: func(r *http.Request, n string) (any, error) {
+				return QueryParamAs[namedQueryInt8](r, n)
+			},
+			want: namedQueryInt8(100),
+		},
+		{
+			name:  "named uint8",
+			query: "val=200",
+			param: "val",
+			fn: func(r *http.Request, n string) (any, error) {
+				return QueryParamAs[namedQueryUint8](r, n)
+			},
+			want: namedQueryUint8(200),
+		},
+		{
+			name:  "named float32",
+			query: "val=1.5",
+			param: "val",
+			fn: func(r *http.Request, n string) (any, error) {
+				return QueryParamAs[namedQueryFloat32](r, n)
+			},
+			want: namedQueryFloat32(1.5),
+		},
+		{
+			name:  "named bool",
+			query: "val=true",
+			param: "val",
+			fn: func(r *http.Request, n string) (any, error) {
+				return QueryParamAs[namedQueryBool](r, n)
+			},
+			want: namedQueryBool(true),
+		},
+		{
+			name:  "named int8 overflow",
+			query: "val=300",
+			param: "val",
+			fn: func(r *http.Request, n string) (any, error) {
+				return QueryParamAs[namedQueryInt8](r, n)
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/?"+tt.query, nil)
+
+			got, err := tt.fn(req, tt.param)
+			if tt.wantErr {
+				zhtest.AssertError(t, err)
+				return
+			}
+			zhtest.AssertNoError(t, err)
+			zhtest.AssertEqual(t, tt.want, got)
+		})
+	}
+}
+
 func TestQueryParamAs_IntTypes(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/?num=42&neg=-10&big=10000000000", nil)
 

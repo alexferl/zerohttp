@@ -21,7 +21,7 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 6. A5. pprof exposure (done in #262)
 7. F1. Core storage lock contract (done in #264)
 8. F2. Redis lock ownership (done in contrib #49)
-9. C1. Binding correctness
+9. C1. Binding correctness (done)
 10. E1. Metrics labels
 
 ## Track A: Security middleware
@@ -78,7 +78,7 @@ This is the deduplicated execution view of `V2_PLAN.md` section 6.1. Each checkb
 
 ## Track C: Data plane
 
-- [ ] **C1. Binding correctness**
+- [x] **C1. Binding correctness**
   - Findings: `B-01`, `B-02`, `B-03`, `B-05`
   - Scope: accept JSON with trailing whitespace, reject trailing data without the `Len()` heuristic, parse at the destination bit width, treat an empty body as empty, and support named types in parameter extraction.
   - Depends on: none.

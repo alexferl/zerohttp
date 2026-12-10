@@ -23,6 +23,42 @@ func FuzzBindJSON(f *testing.F) {
 	})
 }
 
+func FuzzBindJSONTrailing(f *testing.F) {
+	f.Add([]byte(""))
+	f.Add([]byte(" "))
+	f.Add([]byte(" \t\r\n"))
+	f.Add([]byte(" {}"))
+	f.Add([]byte(" garbage"))
+	f.Add([]byte(` {"name":"Alice"} `))
+
+	const value = `{"name":"Alice"}`
+
+	f.Fuzz(func(t *testing.T, tail []byte) {
+		var v struct {
+			Name string `json:"name"`
+		}
+		input := append([]byte(value), tail...)
+		err := Bind.JSON(bytes.NewReader(input), &v)
+
+		whitespaceOnly := true
+		for _, c := range tail {
+			if c != ' ' && c != '\t' && c != '\r' && c != '\n' {
+				whitespaceOnly = false
+				break
+			}
+		}
+		if whitespaceOnly {
+			if err != nil {
+				t.Fatalf("trailing whitespace rejected: %v", err)
+			}
+			return
+		}
+		if err == nil {
+			t.Fatalf("trailing data %q was accepted", tail)
+		}
+	})
+}
+
 func FuzzRouter(f *testing.F) {
 	router := NewRouter()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
