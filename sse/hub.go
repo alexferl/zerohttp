@@ -111,8 +111,15 @@ func (h *Hub) Unsubscribe(_ context.Context, s *SSE, topic string) {
 	}
 }
 
+// defaultBroadcastConcurrency bounds how many connections are written to in
+// parallel during a broadcast. A blocked write occupies one worker, so a small
+// number of slow clients cannot delay every other subscriber.
+const defaultBroadcastConcurrency = 64
+
 // Broadcast sends an event to all registered connections.
-// Connections that fail to receive the event are automatically unregistered.
+// Connections are written to concurrently in bounded parallel workers, so a
+// slow client does not delay the rest. Connections that fail to receive the
+// event are automatically unregistered.
 func (h *Hub) Broadcast(ctx context.Context, event Event) {
 	if h.OnBroadcast != nil {
 		h.OnBroadcast(event)
@@ -125,22 +132,13 @@ func (h *Hub) Broadcast(ctx context.Context, event Event) {
 	}
 	h.mu.RUnlock()
 
-	var failed []*SSE
-	for _, conn := range connections {
-		if err := h.send(conn, event); err != nil {
-			failed = append(failed, conn)
-		}
-	}
-
-	// Unregister failed connections
-	for _, conn := range failed {
-		h.Unregister(ctx, conn)
-		_ = conn.Close()
-	}
+	h.deliver(ctx, connections, event)
 }
 
 // BroadcastTo sends an event to all connections subscribed to a topic.
-// Connections that fail to receive the event are automatically unregistered.
+// Connections are written to concurrently in bounded parallel workers, so a
+// slow client does not delay the rest. Connections that fail to receive the
+// event are automatically unregistered.
 func (h *Hub) BroadcastTo(ctx context.Context, topic string, event Event) {
 	if h.OnBroadcastTo != nil {
 		h.OnBroadcastTo(topic, event)
@@ -156,12 +154,44 @@ func (h *Hub) BroadcastTo(ctx context.Context, topic string, event Event) {
 	}
 	h.mu.RUnlock()
 
-	var failed []*SSE
-	for _, conn := range connections {
-		if err := h.send(conn, event); err != nil {
-			failed = append(failed, conn)
-		}
+	h.deliver(ctx, connections, event)
+}
+
+// deliver sends event to connections using a bounded worker pool. Each write
+// is bounded by WriteTimeout, so one slow client occupies one worker instead
+// of delaying every subscriber behind it.
+func (h *Hub) deliver(ctx context.Context, connections []*SSE, event Event) {
+	if len(connections) == 0 {
+		return
 	}
+
+	workers := min(len(connections), defaultBroadcastConcurrency)
+	jobs := make(chan *SSE)
+	var (
+		wg     sync.WaitGroup
+		mu     sync.Mutex
+		failed []*SSE
+	)
+
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for conn := range jobs {
+				if err := h.send(conn, event); err != nil {
+					mu.Lock()
+					failed = append(failed, conn)
+					mu.Unlock()
+				}
+			}
+		}()
+	}
+
+	for _, conn := range connections {
+		jobs <- conn
+	}
+	close(jobs)
+	wg.Wait()
 
 	// Unregister failed connections
 	for _, conn := range failed {
