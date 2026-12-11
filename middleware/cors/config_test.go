@@ -268,3 +268,9 @@ func TestCORSConfig_withDefaults_AllowedOrigins(t *testing.T) {
 	zhtest.AssertNotNil(t, cfg.AllowedOrigins)
 	zhtest.AssertEmpty(t, cfg.AllowedOrigins)
 }
+
+func TestCORSNew_RejectsMultipleConfigs(t *testing.T) {
+	zhtest.AssertPanicContains(t, func() {
+		New(Config{}, Config{})
+	}, "cors.New: accepts at most one config")
+}

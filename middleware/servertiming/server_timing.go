@@ -82,8 +82,8 @@ func Start(ctx context.Context, name string) func() {
 // buffer, or that call Flush, are sent with the metrics collected so far.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.OneConfig("servertiming.New", cfg); ok {
+		c = user.withDefaults()
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "ServerTiming")

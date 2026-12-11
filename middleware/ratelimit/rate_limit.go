@@ -22,8 +22,8 @@ const DefaultMaxKeys = 10000
 // New creates a rate limiting middleware with the provided configuration
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.OneConfig("ratelimit.New", cfg); ok {
+		c = user.withDefaults()
 	}
 
 	if c.KeyExtractor == nil {

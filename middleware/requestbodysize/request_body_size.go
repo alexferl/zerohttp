@@ -3,6 +3,7 @@ package requestbodysize
 import (
 	"net/http"
 
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
@@ -11,8 +12,8 @@ import (
 // New creates a request size limiting middleware with the provided configuration
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].WithDefaults()
+	if user, ok := zconfig.OneConfig("requestbodysize.New", cfg); ok {
+		c = user.WithDefaults()
 	}
 
 	// Validate MaxBytes - use default if invalid

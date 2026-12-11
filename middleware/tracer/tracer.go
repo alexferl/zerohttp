@@ -4,20 +4,22 @@ import (
 	"net/http"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 	"go.zerohttp.dev/zerohttp/v2/trace"
 )
 
 // New creates a tracer middleware with the provided configuration that traces HTTP requests
-func New(tracer trace.Tracer, cfg ...Config) func(http.Handler) http.Handler {
-	if tracer == nil {
-		tracer = trace.NewNoopTracer()
+func New(cfg ...Config) func(http.Handler) http.Handler {
+	c := DefaultConfig
+	if user, ok := zconfig.OneConfig("tracer.New", cfg); ok {
+		c = user.WithDefaults()
 	}
 
-	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].WithDefaults()
+	tracer := c.TracerField
+	if tracer == nil {
+		tracer = trace.NewNoopTracer()
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Tracer")

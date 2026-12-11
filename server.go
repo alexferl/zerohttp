@@ -1179,8 +1179,8 @@ func (s *Server) Close() error {
 // mergeConfig merges user config with defaults.
 func mergeConfig(cfg ...Config) Config {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.OneConfig("zerohttp.New", cfg); ok {
+		c = user.withDefaults()
 	}
 	return c
 }
@@ -1402,7 +1402,8 @@ func setupMiddleware(s *Server, c Config, registry metrics.Registry) {
 			zconfig.OrDefault(c.Metrics.ServerAddr, "") == "" {
 			metricsCfg.ExcludedPaths = []string{metricsCfg.Endpoint}
 		}
-		middlewares = append(middlewares, metrics.NewMiddleware(registry, metricsCfg))
+		metricsCfg.Registry = registry
+		middlewares = append(middlewares, metrics.NewMiddleware(metricsCfg))
 	}
 
 	// Tracing is opt-in through Config.Tracer. Installing it here, instead
@@ -1410,7 +1411,7 @@ func setupMiddleware(s *Server, c Config, registry metrics.Registry) {
 	// tracer authoritative and keeps it in the built-in chain. It sits inside
 	// metrics, which stays outermost to measure every response.
 	if c.Tracer.TracerField != nil {
-		middlewares = append(middlewares, tracer.New(c.Tracer.TracerField, c.Tracer))
+		middlewares = append(middlewares, tracer.New(c.Tracer))
 	}
 
 	if c.DisableDefaultMiddlewares {

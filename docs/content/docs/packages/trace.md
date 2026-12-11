@@ -40,7 +40,7 @@ app := zh.New(zh.Config{
 Or install it manually:
 
 ```go
-app.Use(tracer.New(myTracer))
+app.Use(tracer.New(tracer.Config{TracerField: myTracer}))
 ```
 
 The middleware creates a span per request, records the method, path, status, and duration, and propagates the trace context.

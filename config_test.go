@@ -244,3 +244,9 @@ func TestConfig_WithDefaults_ExplicitZeroPointers(t *testing.T) {
 	zhtest.AssertNotNil(t, cfg.Metrics.ServerAddr)
 	zhtest.AssertEqual(t, "", *cfg.Metrics.ServerAddr)
 }
+
+func TestNew_RejectsMultipleConfigs(t *testing.T) {
+	zhtest.AssertPanicContains(t, func() {
+		New(Config{}, Config{})
+	}, "zerohttp.New: accepts at most one config")
+}

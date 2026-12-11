@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/storage"
 )
 
@@ -61,8 +62,8 @@ type StorageAdapter struct {
 // NewStorageAdapter creates a cache.Store from a storage.Storage.
 func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) Store {
 	c := DefaultStorageAdapterConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.OneConfig("cache.NewStorageAdapter", cfg); ok {
+		c = user.withDefaults()
 	}
 	return &StorageAdapter{
 		store:     s,

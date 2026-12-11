@@ -3,6 +3,8 @@ package healthcheck
 import (
 	"net/http"
 
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+
 	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
@@ -101,8 +103,8 @@ func (c Config) withDefaults() Config {
 //	})
 func New(app *zh.Server, cfg ...Config) {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.OneConfig("healthcheck.New", cfg); ok {
+		c = user.withDefaults()
 	}
 	app.GET(c.LivenessEndpoint, c.LivenessHandler)
 	app.GET(c.ReadinessEndpoint, c.ReadinessHandler)

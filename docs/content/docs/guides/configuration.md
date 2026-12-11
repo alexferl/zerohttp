@@ -75,7 +75,7 @@ reg := metrics.NewRegistry()
 
 app := zh.New(zh.Config{
     ServerMiddleware: []zh.MiddlewareFunc{
-        metrics.NewMiddleware(reg),
+        metrics.NewMiddleware(metrics.Config{Registry: reg}),
     },
 })
 ```

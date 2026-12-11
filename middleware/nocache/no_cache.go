@@ -3,6 +3,7 @@ package nocache
 import (
 	"net/http"
 
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 )
 
@@ -10,8 +11,8 @@ import (
 // on every response to prevent caching and deletes ETag headers.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.OneConfig("nocache.New", cfg); ok {
+		c = user.withDefaults()
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "NoCache")

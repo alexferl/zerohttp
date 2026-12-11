@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/storage"
 )
 
@@ -77,8 +78,8 @@ func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) (Store, e
 	}
 
 	c := DefaultStorageAdapterConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.OneConfig("idempotency.NewStorageAdapter", cfg); ok {
+		c = user.withDefaults()
 	}
 
 	return &StorageAdapter{

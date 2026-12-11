@@ -2,13 +2,15 @@ package setheader
 
 import (
 	"net/http"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // New creates a set header middleware with the provided configuration that sets response headers
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[len(cfg)-1].withDefaults()
+	if user, ok := zconfig.OneConfig("setheader.New", cfg); ok {
+		c = user.withDefaults()
 	}
 
 	return func(next http.Handler) http.Handler {

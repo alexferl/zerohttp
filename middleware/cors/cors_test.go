@@ -334,7 +334,8 @@ func TestCORS_Metrics(t *testing.T) {
 		AllowedOrigins: []string{"https://allowed.com"},
 	})
 
-	metricsMw := metrics.NewMiddleware(reg, metrics.Config{
+	metricsMw := metrics.NewMiddleware(metrics.Config{
+		Registry:      reg,
 		Enabled:       new(true),
 		PathLabelFunc: func(p string) string { return p },
 	})

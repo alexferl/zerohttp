@@ -159,19 +159,13 @@ func TestSetHeader_SpecialCharactersInHeaderValue(t *testing.T) {
 		Header("X-Numbers", "12345")
 }
 
-func TestSetHeader_MultipleOptions(t *testing.T) {
-	req := zhtest.NewRequest(http.MethodGet, "/").Build()
-	w := zhtest.TestMiddleware(
+func TestSetHeader_MultipleOptionsPanics(t *testing.T) {
+	zhtest.AssertPanicContains(t, func() {
 		New(
 			Config{Headers: map[string]string{"X-First-Header": "first-value"}},
 			Config{Headers: map[string]string{"X-Second-Header": "second-value"}},
-		),
-		req,
-	)
-
-	zhtest.AssertWith(t, w).Status(http.StatusOK)
-	zhtest.AssertWith(t, w).Header("X-Second-Header", "second-value")
-	zhtest.AssertWith(t, w).HeaderNotExists("X-First-Header")
+		)
+	}, "setheader.New: accepts at most one config")
 }
 
 func TestSetHeader_WithDifferentHTTPMethods(t *testing.T) {
