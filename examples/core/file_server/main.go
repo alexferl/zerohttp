@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
 	"net/http"
@@ -25,5 +26,5 @@ func main() {
 	// Serve directory files
 	app.FilesDir("/uploads/", "./upload_dir")
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

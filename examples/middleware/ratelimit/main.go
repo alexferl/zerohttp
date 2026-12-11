@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"time"
@@ -75,7 +76,7 @@ func main() {
 		HeaderStyle:    ratelimit.HeaderStyleLegacy,
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func responseJSON(w http.ResponseWriter, _ *http.Request) error {

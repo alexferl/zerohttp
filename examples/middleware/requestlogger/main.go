@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"strings"
@@ -66,5 +67,5 @@ func main() {
 		})
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

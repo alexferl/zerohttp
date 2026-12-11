@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 
@@ -15,5 +16,5 @@ func main() {
 		return zh.Render.JSON(w, http.StatusOK, zh.M{"message": "Hello, " + name + "!"})
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

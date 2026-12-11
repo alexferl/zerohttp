@@ -5,9 +5,6 @@ import (
 	"log"
 	"net/http"
 
-	zh "go.zerohttp.dev/zerohttp/v2"
-	"go.zerohttp.dev/zerohttp/v2/middleware/tracer"
-	"go.zerohttp.dev/zerohttp/v2/trace"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -16,6 +13,9 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	otelTrace "go.opentelemetry.io/otel/trace"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/middleware/tracer"
+	"go.zerohttp.dev/zerohttp/v2/trace"
 )
 
 // OTelTracer wraps OpenTelemetry tracer for zerohttp
@@ -105,5 +105,5 @@ func main() {
 		return zh.R.JSON(w, http.StatusInternalServerError, map[string]string{"error": "Oops"})
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

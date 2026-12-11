@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
 	"net/http"
@@ -28,5 +29,5 @@ func main() {
 	// Or for development with a custom API prefix:
 	// app.StaticDir("./dist", true, "/api/v1/")
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

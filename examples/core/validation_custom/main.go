@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -87,7 +88,7 @@ func main() {
 	app.POST("/orders", zh.HandlerFunc(createOrderHandler))
 	app.POST("/register", zh.HandlerFunc(registerHandler))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func createOrderHandler(w http.ResponseWriter, r *http.Request) error {

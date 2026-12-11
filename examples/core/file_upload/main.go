@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -40,7 +41,7 @@ func main() {
 	app.POST("/upload", zh.HandlerFunc(uploadHandler))
 	app.GET("/files/{filename}", zh.HandlerFunc(downloadHandler))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func uploadFormHandler(w http.ResponseWriter, _ *http.Request) error {

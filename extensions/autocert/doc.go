@@ -24,14 +24,14 @@
 //	    },
 //	})
 //
-//	log.Fatal(app.StartAutoTLS())
+//	log.Fatal(app.Start(ctx))
 //
 // The Manager interface is compatible with golang.org/x/crypto/acme/autocert.Manager,
 // so you can use that implementation directly or provide your own.
 //
 // # Hostname Warm-Up
 //
-// StartAutoTLS optionally warms up the certificate before starting HTTP/3 and
+// Start optionally warms up the certificate before starting HTTP/3 and
 // WebTransport when the manager also implements HostnamesProvider. Managers
 // without it, such as golang.org/x/crypto/acme/autocert.Manager, are used
 // directly; their QUIC servers fetch the certificate on the first handshake.

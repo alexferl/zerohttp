@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 
 	zh "go.zerohttp.dev/zerohttp/v2"
@@ -16,5 +17,5 @@ func main() {
 	log.Printf("pprof credentials - username: %s, password: %s", pp.Auth.Username, pp.Auth.Password)
 	log.Printf("pprof endpoints available at http://localhost:8080%s/", pp.Config.Prefix)
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

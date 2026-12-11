@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 
@@ -46,6 +47,6 @@ func main() {
 		})
 	}))
 
-	// StartAutoTLS handles both HTTP (for ACME challenges + redirects) and HTTPS
-	log.Fatal(app.StartAutoTLS())
+	// Start handles both HTTP (for ACME challenges + redirects) and HTTPS
+	log.Fatal(app.Start(context.Background()))
 }

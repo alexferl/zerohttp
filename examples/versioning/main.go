@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"time"
@@ -64,5 +65,5 @@ func main() {
 		return zh.R.JSON(w, http.StatusOK, zh.M{"version": "v3"})
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 
@@ -16,7 +17,7 @@ func main() {
 		value.With("role", "admin"),
 	)
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func userHandler(w http.ResponseWriter, r *http.Request) error {

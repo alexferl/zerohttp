@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -46,7 +47,7 @@ func main() {
 	app.GET("/upload", zh.HandlerFunc(uploadFormHandler))
 	app.POST("/upload", zh.HandlerFunc(uploadHandler))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func indexHandler(w http.ResponseWriter, _ *http.Request) error {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 
@@ -25,7 +26,7 @@ func main() {
 	app.POST("/users", zh.HandlerFunc(createUser))
 	app.GET("/health", zh.HandlerFunc(healthCheck))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func getUser(w http.ResponseWriter, r *http.Request) error {

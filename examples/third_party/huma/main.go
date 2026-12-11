@@ -5,8 +5,8 @@ import (
 	"log"
 	"net/http"
 
-	zh "go.zerohttp.dev/zerohttp/v2"
 	"github.com/danielgtaylor/huma/v2"
+	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 // GreetingInput represents the greeting operation input.
@@ -42,5 +42,5 @@ func main() {
 		return resp, nil
 	})
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

@@ -115,7 +115,7 @@ func main() {
 	}))
 
 	// Start with AutoTLS - WebTransport starts automatically with Let's Encrypt!
-	log.Fatal(app.StartAutoTLS())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func handleSession(sess *webtransport.Session) {

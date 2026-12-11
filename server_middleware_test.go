@@ -146,7 +146,7 @@ func TestServerStart_AppliesServerDefaults(t *testing.T) {
 	app, _ := testServerWithListener(t, Config{})
 
 	go func() {
-		_ = app.Start()
+		_ = app.Start(context.Background())
 	}()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)

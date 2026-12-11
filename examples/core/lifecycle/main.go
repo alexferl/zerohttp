@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -100,22 +99,12 @@ func main() {
 		return zh.R.JSON(w, 200, zh.M{"message": "Hello, World!"})
 	}))
 
-	go func() {
-		if err := app.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			app.Logger().Error("Server failed to start", "error", err)
-			os.Exit(1)
-		}
-	}()
+	// Start shuts down gracefully when the signal context is canceled.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
+	defer stop()
 
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
-	<-quit
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	if err := app.Shutdown(ctx); err != nil {
-		app.Logger().Error("Server forced to shutdown", "error", err)
+	if err := app.Start(ctx); err != nil {
+		app.Logger().Error("Server failed", "error", err)
 		os.Exit(1)
 	}
 }

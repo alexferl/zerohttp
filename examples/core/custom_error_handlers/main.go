@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 
@@ -22,5 +23,5 @@ func main() {
 		return zh.R.Text(w, http.StatusMethodNotAllowed, "That HTTP method isn't welcome here. Check the allowed methods and try again.")
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
 	"net/http"
@@ -21,5 +22,5 @@ func main() {
 		return zh.R.Text(w, http.StatusNotFound, "The page you're looking for has gone on vacation. Try a different path!")
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"strconv"
@@ -113,5 +114,5 @@ func main() {
 	app.GET("/products", zh.HandlerFunc(store.ListProducts))
 	app.GET("/products/search", zh.HandlerFunc(store.SearchProducts))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

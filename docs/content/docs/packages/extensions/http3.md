@@ -17,7 +17,7 @@ type Server interface {
 
 Two optional interfaces refine startup:
 
-- `ServerWithAutocert` adds `ListenAndServeTLSWithAutocert(manager autocert.Manager) error`. It is used by `StartAutoTLS`.
+- `ServerWithAutocert` adds `ListenAndServeTLSWithAutocert(manager autocert.Manager) error`. It is used by `Start` when AutoTLS is enabled.
 - `ServerWithTLSConfig` adds `GetTLSConfig` and `SetTLSConfig`. When implemented, zerohttp applies the same `TLSConfig` options used for HTTPS (versions, curves, session tickets, excluding `NextProtos`) and supplies the autocert certificate function. Servers that skip it keep full control of their TLS configuration, but do not inherit those options.
 
 ## Usage
@@ -27,12 +27,16 @@ import quichttp3 "github.com/quic-go/quic-go/http3"
 
 h3Server := &quichttp3.Server{Addr: ":443"}
 app := zh.New(zh.Config{
-    TLS:        zh.TLSConfig{Addr: ":443"},
+    TLS: zh.TLSConfig{
+        Addr:     ":443",
+        CertFile: "cert.pem",
+        KeyFile:  "key.pem",
+    },
     Extensions: zh.ExtensionsConfig{HTTP3Server: h3Server},
 })
 h3Server.Handler = app
 
-log.Fatal(app.StartTLS("cert.pem", "key.pem"))
+log.Fatal(app.Start(ctx))
 ```
 
 The HTTP/3 server is configured once at construction through `Extensions.HTTP3Server` and starts automatically alongside HTTPS.

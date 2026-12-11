@@ -308,7 +308,7 @@ func TestServer_StartupHooks_RunInOrder(t *testing.T) {
 
 	// Start server in goroutine
 	go func() {
-		_ = server.Start()
+		_ = server.Start(context.Background())
 	}()
 
 	// Wait for hooks to complete
@@ -346,7 +346,7 @@ func TestServer_StartupHook_FailsServerStart(t *testing.T) {
 	// Start in goroutine since it blocks
 	errChan := make(chan error, 1)
 	go func() {
-		errChan <- server.Start()
+		errChan <- server.Start(context.Background())
 	}()
 
 	// Wait for hook to run or timeout
@@ -395,7 +395,7 @@ func TestServer_StartupHook_StopsOnFirstError(t *testing.T) {
 	}))
 
 	go func() {
-		_ = server.Start()
+		_ = server.Start(context.Background())
 	}()
 
 	// Give time for startup hooks to run
@@ -443,7 +443,7 @@ func TestServer_Shutdown_DuringStartupHook(t *testing.T) {
 
 	startDone := make(chan error, 1)
 	go func() {
-		startDone <- server.Start()
+		startDone <- server.Start(context.Background())
 	}()
 
 	select {
@@ -516,7 +516,7 @@ func TestServer_StartupHook_ViaRegisterMethod(t *testing.T) {
 	})
 
 	go func() {
-		_ = server.Start()
+		_ = server.Start(context.Background())
 	}()
 
 	// Wait for hooks to complete
@@ -571,7 +571,7 @@ func TestServer_StartupHookOrder(t *testing.T) {
 	}))
 
 	go func() {
-		_ = server.Start()
+		_ = server.Start(context.Background())
 	}()
 
 	// Wait for hooks to complete
@@ -604,7 +604,7 @@ func TestServer_PreStartupHook_FailsServerStart(t *testing.T) {
 		},
 	}))
 
-	err := server.Start()
+	err := server.Start(context.Background())
 	zhtest.AssertError(t, err)
 	zhtest.AssertTrue(t, strings.Contains(err.Error(), "pre-startup hook \"failing-hook\" failed"))
 }
@@ -625,7 +625,7 @@ func TestServer_StartupHook_FailsAndShutsDownServers(t *testing.T) {
 	// Start should fail
 	errChan := make(chan error, 1)
 	go func() {
-		errChan <- server.Start()
+		errChan <- server.Start(context.Background())
 	}()
 
 	// Wait for hook to run or timeout
@@ -682,7 +682,7 @@ func TestServer_PostStartupHook_RunsAfterStartupHookCompletes(t *testing.T) {
 	}))
 
 	go func() {
-		_ = server.Start()
+		_ = server.Start(context.Background())
 	}()
 
 	time.Sleep(200 * time.Millisecond)
@@ -746,7 +746,7 @@ func TestServer_Shutdown_CanceledContextStopsServers(t *testing.T) {
 
 	startDone := make(chan error, 1)
 	go func() {
-		startDone <- app.Start()
+		startDone <- app.Start(context.Background())
 	}()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -807,7 +807,7 @@ func TestServer_StartupHooksRunBeforeAccepting(t *testing.T) {
 		return R.Text(w, http.StatusOK, "pong")
 	}))
 
-	go func() { _ = app.Start() }()
+	go func() { _ = app.Start(context.Background()) }()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -838,4 +838,51 @@ func TestServer_StartupHooksRunBeforeAccepting(t *testing.T) {
 	resp := getEventually(t, "http://"+addr.String()+"/ping")
 	_ = resp.Body.Close()
 	zhtest.AssertEqual(t, http.StatusOK, resp.StatusCode)
+}
+
+func TestServer_Start_ContextCanceledBeforeStart(t *testing.T) {
+	server := New(configWithListener(t, Config{}))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := server.Start(ctx)
+	zhtest.AssertErrorIs(t, err, context.Canceled)
+}
+
+func TestServer_Start_ContextCancellationShutsDown(t *testing.T) {
+	started := make(chan struct{})
+	server := New(configWithListener(t, Config{
+		Lifecycle: LifecycleConfig{
+			PostStartupHooks: []StartupHookConfig{{
+				Name: "started",
+				Hook: func(context.Context) error {
+					close(started)
+					return nil
+				},
+			}},
+		},
+	}))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- server.Start(ctx)
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		zhtest.AssertFail(t, "timeout waiting for post-startup hook")
+	}
+	cancel()
+
+	select {
+	case err := <-errCh:
+		zhtest.AssertNoError(t, err)
+	case <-time.After(2 * time.Second):
+		zhtest.AssertFail(t, "Start did not return after context cancellation")
+	}
+
+	zhtest.AssertEqual(t, stateStopped, server.state)
 }

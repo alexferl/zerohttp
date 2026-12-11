@@ -3,7 +3,7 @@ title: Autocert
 weight: 10
 ---
 
-`extensions/autocert` defines the certificate manager interface used by `StartAutoTLS`. The interface is satisfied by `golang.org/x/crypto/acme/autocert.Manager` without an adapter.
+`extensions/autocert` defines the certificate manager interface used by `Start`. The interface is satisfied by `golang.org/x/crypto/acme/autocert.Manager` without an adapter.
 
 ## Interface
 
@@ -28,7 +28,7 @@ type HostnamesProvider interface {
 }
 ```
 
-`StartAutoTLS` uses it to fetch a certificate before starting HTTP/3 and WebTransport. Managers without it, or that return no hostnames, are used directly; their QUIC servers fetch the certificate on the first handshake instead of delaying startup.
+`Start` uses it to fetch a certificate before starting HTTP/3 and WebTransport. Managers without it, or that return no hostnames, are used directly; their QUIC servers fetch the certificate on the first handshake instead of delaying startup.
 
 ## Usage
 
@@ -47,10 +47,10 @@ app := zh.New(zh.Config{
     },
 })
 
-log.Fatal(app.StartAutoTLS())
+log.Fatal(app.Start(ctx))
 ```
 
-`StartAutoTLS` fetches certificates on demand, starts the HTTPS listener, and configures HTTP/3 and WebTransport with the same manager.
+`Start` detects `Extensions.AutocertManager`, fetches certificates on demand, starts the HTTPS listener, and configures HTTP/3 and WebTransport with the same manager.
 
 ## RSA fallback
 

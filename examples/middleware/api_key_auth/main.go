@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"slices"
@@ -45,7 +46,7 @@ func main() {
 		r.GET("/admin", zh.HandlerFunc(admin))
 	})
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func me(w http.ResponseWriter, r *http.Request) error {

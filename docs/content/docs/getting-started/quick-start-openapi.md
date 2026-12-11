@@ -13,6 +13,7 @@ serves an OpenAPI 3.1 document generated from the request and response structs.
 package main
 
 import (
+    "context"
     "log"
     "net/http"
 
@@ -55,7 +56,7 @@ func main() {
     }
     app.GET("/openapi.json", doc.Handler())
 
-    log.Fatal(app.Start())
+    log.Fatal(app.Start(context.Background()))
 }
 ```
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/gob"
 	"fmt"
 	"html/template"
@@ -62,7 +63,7 @@ func main() {
 	app.GET("/profile", zh.HandlerFunc(profileHandler), authMiddleware)
 	app.GET("/logout", zh.HandlerFunc(logoutHandler))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func sessionMiddleware(next http.Handler) http.Handler {

@@ -11,11 +11,11 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	zh "go.zerohttp.dev/zerohttp/v2"
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	"go.zerohttp.dev/zerohttp/v2/middleware/idempotency"
 	"go.zerohttp.dev/zerohttp/v2/storage"
-	"github.com/redis/go-redis/v9"
 )
 
 // releaseLockScript deletes the lock key only when it still holds the caller's
@@ -215,5 +215,5 @@ func main() {
 		})
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

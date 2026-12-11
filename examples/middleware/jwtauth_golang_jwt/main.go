@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
+	jwt "github.com/golang-jwt/jwt/v5"
 	zh "go.zerohttp.dev/zerohttp/v2"
 	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
-	jwt "github.com/golang-jwt/jwt/v5"
 )
 
 var jwtSecret = []byte("your-secret-key-change-in-production")
@@ -177,7 +177,7 @@ func main() {
 
 	app.GET("/api/profile", zh.HandlerFunc(profileHandlerGolangJWT))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func loginHandlerGolangJWT(cfg jwtauth.Config) zh.HandlerFunc {

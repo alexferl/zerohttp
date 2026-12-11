@@ -114,6 +114,57 @@ handler := versioningMiddleware(app)
 The router cannot be replaced after `zh.New`, so routing and introspection
 always observe the same router.
 
+### Server lifecycle
+
+`Start` now takes a context and is the only high-level entry point. It runs the
+lifecycle hooks, serves every configured server (HTTP, HTTPS, metrics, HTTP/3,
+and WebTransport), and shuts down gracefully when the context is canceled. A
+clean shutdown returns nil.
+
+| v1 | v2 |
+|---|---|
+| `server.Start()` | `server.Start(ctx)` |
+| `server.StartTLS(certFile, keyFile)` | `server.Start(ctx)` with `TLS.CertFile` and `TLS.KeyFile` |
+| `server.StartAutoTLS()` | `server.Start(ctx)` with `Extensions.AutocertManager` |
+| `server.StartHTTP3(certFile, keyFile)` | `server.Start(ctx)` with `Extensions.HTTP3Server` |
+| `server.ListenAndServeHTTP3(certFile, keyFile)` | `server.Start(ctx)` with `Extensions.HTTP3Server` |
+| `server.ListenAndServeTLS` starting HTTP/3 and WebTransport | `server.Start(ctx)` |
+
+AutoTLS is detected from `Extensions.AutocertManager`; there is no separate
+AutoTLS entry point. When it is configured, `Start` also serves ACME challenges
+on the HTTP address and honors `TLS.RedirectHTTP`.
+
+The single-protocol helpers remain for callers that manage the lifecycle
+themselves. They run no hooks or metrics and do not start HTTP/3 or
+WebTransport:
+
+```go
+app.ListenAndServe()                         // HTTP only
+app.ListenAndServeTLS("cert.pem", "key.pem") // HTTPS only
+```
+
+For a server with HTTPS and HTTP/3, configure the certificate files and the
+extension, then use `Start`:
+
+```go
+h3Server := &http3.Server{Addr: ":443"}
+app := zh.New(zh.Config{
+    TLS: zh.TLSConfig{
+        Addr:     ":443",
+        CertFile: "cert.pem",
+        KeyFile:  "key.pem",
+    },
+    Extensions: zh.ExtensionsConfig{HTTP3Server: h3Server},
+})
+h3Server.Handler = app
+
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+defer stop()
+if err := app.Start(ctx); err != nil {
+    log.Fatal(err)
+}
+```
+
 ### Extension configuration
 
 Extension setters are removed. Configure extensions once through

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 
@@ -26,7 +27,7 @@ func main() {
 	app.POST("/users", zh.HandlerFunc(createUserHandler))
 	app.PATCH("/users/{id}", zh.HandlerFunc(updateUserHandler))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func createUserHandler(w http.ResponseWriter, r *http.Request) error {

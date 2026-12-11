@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"sort"
@@ -153,5 +154,5 @@ func main() {
 	}
 	app.GET("/openapi.json", doc.Handler())
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

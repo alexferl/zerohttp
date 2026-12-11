@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"os"
@@ -52,7 +53,7 @@ func main() {
 		})
 	}))
 
-	if err := app.Start(); err != nil {
+	if err := app.Start(context.Background()); err != nil {
 		logger.Error("server stopped", "error", err)
 		os.Exit(1)
 	}

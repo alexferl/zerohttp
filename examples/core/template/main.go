@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"html/template"
 	"log"
@@ -27,5 +28,5 @@ func main() {
 		return zh.R.Template(w, 404, tmpl, "404.html", data)
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

@@ -1,13 +1,14 @@
 package main
 
 import (
+	"context"
 	"io"
 	"log"
 	"net/http"
 
+	"github.com/andybalholm/brotli"
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	"go.zerohttp.dev/zerohttp/v2/middleware/compress"
-	"github.com/andybalholm/brotli"
 
 	"go.zerohttp.dev/zerohttp/v2"
 )
@@ -61,5 +62,5 @@ func main() {
 		return err
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

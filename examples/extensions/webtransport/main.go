@@ -60,7 +60,7 @@ func main() {
 		return nil
 	}))
 
-	if err := app.ListenAndServeTLS(certFile, keyFile); err != nil {
+	if err := app.Start(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 }

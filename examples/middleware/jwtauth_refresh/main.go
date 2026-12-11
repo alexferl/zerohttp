@@ -132,7 +132,7 @@ func main() {
 	app.GET("/api/admin", zh.HandlerFunc(refreshAdminHandler))
 
 	fmt.Println("Server starting on http://localhost:8080")
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 // refreshLoginHandler authenticates users and returns JWT tokens

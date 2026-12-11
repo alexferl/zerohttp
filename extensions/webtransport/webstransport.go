@@ -20,7 +20,7 @@ type Server interface {
 
 // ServerWithAutocert is an optional interface for WebTransport servers that support
 // automatic certificate management via autocert.Manager. If a WebTransport server
-// implements this interface, it will be used by StartAutoTLS to configure
+// implements this interface, it will be used by Start to configure
 // WebTransport with Let's Encrypt certificates.
 type ServerWithAutocert interface {
 	Server

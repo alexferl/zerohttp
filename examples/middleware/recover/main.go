@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -54,5 +55,5 @@ func main() {
 	// Use the main app for this example
 	_ = customApp
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

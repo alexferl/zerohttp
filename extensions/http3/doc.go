@@ -15,13 +15,17 @@
 //
 //	h3Server := &quichttp3.Server{Addr: ":443"}
 //	app := zh.New(zh.Config{
-//	    TLS:        zh.TLSConfig{Addr: ":443"},
+//	    TLS: zh.TLSConfig{
+//	        Addr:     ":443",
+//	        CertFile: "cert.pem",
+//	        KeyFile:  "key.pem",
+//	    },
 //	    Extensions: zh.ExtensionsConfig{HTTP3Server: h3Server},
 //	})
 //	h3Server.Handler = app
 //
 //	// Start with TLS - HTTP/3 starts automatically alongside HTTPS
-//	log.Fatal(app.StartTLS("cert.pem", "key.pem"))
+//	log.Fatal(app.Start(ctx))
 //
 // HTTP/3 servers that support autocert can implement ServerWithAutocert
 // for automatic certificate management.
