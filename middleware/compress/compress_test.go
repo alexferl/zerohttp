@@ -752,7 +752,8 @@ func TestCompress_Metrics(t *testing.T) {
 		Types: []string{"text/plain"},
 	})
 
-	metricsMw := metrics.NewMiddleware(reg, metrics.Config{
+	metricsMw := metrics.NewMiddleware(metrics.Config{
+		Registry:      reg,
 		Enabled:       new(true),
 		PathLabelFunc: func(p string) string { return p },
 	})

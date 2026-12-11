@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 )
 
@@ -16,8 +17,8 @@ import (
 // that adds various security-related HTTP headers to responses
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].WithDefaults()
+	if user, ok := zconfig.SingleConfig("securityheaders.New", cfg); ok {
+		c = user.WithDefaults()
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "SecurityHeaders")

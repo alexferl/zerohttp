@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/internal/problem"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
@@ -32,8 +33,8 @@ var ErrTimeoutWrite = errors.New("zerohttp: timeout middleware write failed")
 // continue processing beyond the intended timeout period.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.SingleConfig("timeout.New", cfg); ok {
+		c = user.withDefaults()
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Timeout")

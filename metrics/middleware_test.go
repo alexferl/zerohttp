@@ -23,11 +23,20 @@ func (f *flusherRecorder) Flush() {
 	f.flushed = true
 }
 
+func newTestMiddleware(reg Registry, cfg ...Config) func(http.Handler) http.Handler {
+	c := DefaultConfig
+	if len(cfg) > 0 {
+		c = cfg[0]
+	}
+	c.Registry = reg
+	return NewMiddleware(c)
+}
+
 func TestNewMiddleware_NoConfig(t *testing.T) {
 	// Test calling NewMiddleware with no config (uses defaults)
 	// When a registry is passed, metrics should be recorded
 	reg := NewRegistry()
-	middleware := NewMiddleware(reg)
+	middleware := newTestMiddleware(reg)
 
 	called := false
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +61,7 @@ func TestNewMiddleware_NoConfig(t *testing.T) {
 
 func TestNewMiddleware_NilRegistry(t *testing.T) {
 	// Nil registry means metrics disabled - middleware should pass through
-	middleware := NewMiddleware(nil)
+	middleware := NewMiddleware()
 
 	called := false
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +89,7 @@ func TestMiddleware_BasicRequest(t *testing.T) {
 		PathLabelFunc:   func(p string) string { return p },
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -123,7 +132,7 @@ func TestMiddleware_ExcludedPath(t *testing.T) {
 		PathLabelFunc: func(p string) string { return p },
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -160,7 +169,7 @@ func TestMiddleware_ExcludedPath(t *testing.T) {
 
 func TestMiddleware_IncludedAndWildcardExcludedPaths(t *testing.T) {
 	reg := NewRegistry()
-	middleware := NewMiddleware(reg, Config{
+	middleware := newTestMiddleware(reg, Config{
 		IncludedPaths: []string{"/api/"},
 		PathLabelFunc: func(p string) string { return p },
 	})
@@ -190,7 +199,7 @@ func TestMiddleware_IncludedAndWildcardExcludedPaths(t *testing.T) {
 
 	// ExcludedPaths must support wildcard/prefix patterns too.
 	reg = NewRegistry()
-	middleware = NewMiddleware(reg, Config{
+	middleware = newTestMiddleware(reg, Config{
 		ExcludedPaths: []string{"/health*", "/metrics/"},
 		PathLabelFunc: func(p string) string { return p },
 	})
@@ -218,7 +227,7 @@ func TestMiddleware_IncludedAndWildcardExcludedPaths(t *testing.T) {
 
 func TestNewMiddleware_BothPathListsPanics(t *testing.T) {
 	zhtest.AssertPanic(t, func() {
-		NewMiddleware(NewRegistry(), Config{
+		newTestMiddleware(NewRegistry(), Config{
 			IncludedPaths: []string{"/api/"},
 			ExcludedPaths: []string{"/health"},
 		})
@@ -226,7 +235,7 @@ func TestNewMiddleware_BothPathListsPanics(t *testing.T) {
 }
 
 func TestMiddleware_PreservesOptionalInterfaces(t *testing.T) {
-	middleware := NewMiddleware(NewRegistry())
+	middleware := newTestMiddleware(NewRegistry())
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, ok := w.(http.Hijacker)
 		zhtest.AssertTrue(t, ok)
@@ -250,7 +259,7 @@ func TestMiddleware_DifferentStatusCodes(t *testing.T) {
 		PathLabelFunc:   func(p string) string { return p },
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	// Handler that returns different status codes
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -305,7 +314,7 @@ func TestMiddleware_RequestSize(t *testing.T) {
 		PathLabelFunc:   func(p string) string { return p },
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -343,7 +352,7 @@ func TestMiddleware_ResponseSize(t *testing.T) {
 		PathLabelFunc:   func(p string) string { return p },
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	responseBody := "this is a test response"
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -381,7 +390,7 @@ func TestMiddleware_InFlightGauge(t *testing.T) {
 		PathLabelFunc:   func(p string) string { return p },
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	done := make(chan bool)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -434,7 +443,7 @@ func TestMiddleware_CustomPathLabelFunc(t *testing.T) {
 		},
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -479,7 +488,7 @@ func TestMiddleware_DefaultStatusCode(t *testing.T) {
 		PathLabelFunc:   func(p string) string { return p },
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	// Handler that doesn't explicitly set status code
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -575,7 +584,7 @@ func TestMiddleware_MultipleMethods(t *testing.T) {
 		PathLabelFunc:   func(p string) string { return p },
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -625,7 +634,7 @@ func TestMiddleware_Router404And405(t *testing.T) {
 		PathLabelFunc:   func(p string) string { return p },
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	// Create a router-like handler that returns 405 for wrong method
 	// and 404 for unknown paths
@@ -695,7 +704,7 @@ func TestMiddleware_NotFound(t *testing.T) {
 		PathLabelFunc:   func(p string) string { return p },
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	// Handler that only handles GET
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -756,7 +765,7 @@ func TestMiddleware_CustomLabels(t *testing.T) {
 		},
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -803,7 +812,7 @@ func TestMiddleware_PanicRecords500(t *testing.T) {
 		PathLabelFunc:   func(p string) string { return p },
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	// Handler that panics
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -856,7 +865,7 @@ func TestMiddleware_RegistryInContext(t *testing.T) {
 		PathLabelFunc:   func(p string) string { return p },
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 
 	var ctxRegistry Registry
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -925,7 +934,7 @@ func TestMiddleware_responseWriter_Flush_SupportsSSE(t *testing.T) {
 	rec := &flusherRecorder{ResponseRecorder: httptest.NewRecorder()}
 
 	reg := NewRegistry()
-	middleware := NewMiddleware(reg, Config{
+	middleware := newTestMiddleware(reg, Config{
 		Enabled:       new(true),
 		PathLabelFunc: func(p string) string { return p },
 	})
@@ -947,4 +956,10 @@ func TestMiddleware_responseWriter_Flush_SupportsSSE(t *testing.T) {
 
 	zhtest.AssertTrue(t, rec.flushed)
 	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+}
+
+func TestNewRegistry_RejectsMultipleConfigs(t *testing.T) {
+	zhtest.AssertPanicContains(t, func() {
+		NewRegistry(RegistryConfig{}, RegistryConfig{})
+	}, "metrics.NewRegistry: accepts at most one config")
 }

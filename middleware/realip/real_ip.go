@@ -3,6 +3,8 @@ package realip
 import (
 	"net"
 	"net/http"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // New creates a real IP middleware with the provided configuration that sets
@@ -14,8 +16,8 @@ import (
 // those proxies.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.SingleConfig("realip.New", cfg); ok {
+		c = user.withDefaults()
 	}
 
 	extractor := c.IPExtractor

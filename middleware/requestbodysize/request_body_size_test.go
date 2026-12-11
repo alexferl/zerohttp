@@ -181,7 +181,8 @@ func TestRequestBodySize_Metrics(t *testing.T) {
 	reg := metrics.NewRegistry()
 	mw := New(Config{MaxBytes: 10})
 
-	metricsMw := metrics.NewMiddleware(reg, metrics.Config{
+	metricsMw := metrics.NewMiddleware(metrics.Config{
+		Registry:      reg,
 		Enabled:       new(true),
 		PathLabelFunc: func(p string) string { return p },
 	})

@@ -54,8 +54,8 @@ type circuitBreakerMiddleware struct {
 // New creates a circuit breaker middleware with the provided configuration
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.SingleConfig("circuitbreaker.New", cfg); ok {
+		c = user.withDefaults()
 	}
 
 	maxKeys := max(zconfig.OrDefault(c.MaxKeys, DefaultMaxKeys), 0)

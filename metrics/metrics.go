@@ -185,8 +185,8 @@ func (nopHistogram) WithLabelValues(...string) Histogram { return nopHistogram{}
 // Pass RegistryConfig{MaxCardinality: N} to customize.
 func NewRegistry(cfg ...RegistryConfig) Registry {
 	c := DefaultRegistryConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.SingleConfig("metrics.NewRegistry", cfg); ok {
+		c = user.withDefaults()
 	}
 	return &registry{
 		counters:       make(map[string]*counterVec),

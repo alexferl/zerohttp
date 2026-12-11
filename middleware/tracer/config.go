@@ -9,6 +9,8 @@ import (
 
 // Config holds configuration for the tracing middleware.
 type Config struct {
+	// TracerField is the tracer implementation. When nil, a no-op tracer is
+	// used.
 	TracerField trace.Tracer
 
 	// ExcludedPaths is a list of paths that should not be traced.

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/internal/problem"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
@@ -108,8 +109,8 @@ type parsedAuth struct {
 // New creates an HMAC authentication middleware with the provided configuration that provides request signing authentication
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.SingleConfig("hmacauth.New", cfg); ok {
+		c = user.withDefaults()
 	}
 
 	if c.CredentialStore == nil {

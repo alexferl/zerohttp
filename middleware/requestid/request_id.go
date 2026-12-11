@@ -11,8 +11,8 @@ import (
 // New creates a request ID middleware with the provided configuration
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].WithDefaults()
+	if user, ok := zconfig.SingleConfig("requestid.New", cfg); ok {
+		c = user.WithDefaults()
 	}
 
 	return func(next http.Handler) http.Handler {

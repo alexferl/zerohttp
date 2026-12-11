@@ -21,6 +21,15 @@ type mockTracer struct {
 	sawTraceContext bool
 }
 
+func newTracerMiddleware(t trace.Tracer, cfg ...Config) func(http.Handler) http.Handler {
+	c := DefaultConfig
+	if len(cfg) > 0 {
+		c = cfg[0]
+	}
+	c.TracerField = t
+	return New(c)
+}
+
 func (m *mockTracer) Start(ctx context.Context, name string, opts ...trace.SpanOption) (context.Context, trace.Span) {
 	span := &mockSpan{name: name}
 	if tc, ok := trace.TraceContextFromContext(ctx); ok {
@@ -66,7 +75,7 @@ func (m *mockSpan) RecordError(err error, opts ...trace.ErrorOption) {
 
 func TestTrace_CreatesSpan(t *testing.T) {
 	mock := &mockTracer{}
-	mw := New(mock)
+	mw := newTracerMiddleware(mock)
 
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -83,7 +92,7 @@ func TestTrace_CreatesSpan(t *testing.T) {
 
 func TestTrace_SetsAttributes(t *testing.T) {
 	mock := &mockTracer{}
-	mw := New(mock)
+	mw := newTracerMiddleware(mock)
 
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
@@ -106,7 +115,7 @@ func TestTrace_SetsAttributes(t *testing.T) {
 
 func TestTrace_ContentLength(t *testing.T) {
 	mock := &mockTracer{}
-	mw := New(mock)
+	mw := newTracerMiddleware(mock)
 
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -131,7 +140,7 @@ func TestTrace_ContentLength(t *testing.T) {
 
 func TestTrace_ExcludedPaths(t *testing.T) {
 	mock := &mockTracer{}
-	mw := New(mock, Config{
+	mw := newTracerMiddleware(mock, Config{
 		ExcludedPaths: []string{"/health", "/metrics"},
 	})
 
@@ -155,7 +164,7 @@ func TestTrace_ExcludedPaths(t *testing.T) {
 }
 
 func TestTrace_NilTracer(t *testing.T) {
-	mw := New(nil)
+	mw := New()
 
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -185,7 +194,7 @@ func TestTrace_StatusCode(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mock := &mockTracer{}
-			mw := New(mock)
+			mw := newTracerMiddleware(mock)
 
 			handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(tt.statusCode)
@@ -203,7 +212,7 @@ func TestTrace_StatusCode(t *testing.T) {
 
 func TestTrace_SpanNameFormatter(t *testing.T) {
 	mock := &mockTracer{}
-	mw := New(mock, Config{
+	mw := newTracerMiddleware(mock, Config{
 		SpanNameFormatter: func(r *http.Request) string {
 			return "custom:" + r.Method
 		},
@@ -275,7 +284,7 @@ func TestTraceResponseWriter(t *testing.T) {
 
 func TestTrace_IncludedPaths(t *testing.T) {
 	mock := &mockTracer{}
-	mw := New(mock, Config{
+	mw := newTracerMiddleware(mock, Config{
 		IncludedPaths: []string{"/api/", "/admin"},
 	})
 
@@ -314,7 +323,7 @@ func TestTrace_IncludedPaths(t *testing.T) {
 
 func TestTrace_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 	zhtest.AssertPanic(t, func() {
-		_ = New(&mockTracer{}, Config{
+		_ = newTracerMiddleware(&mockTracer{}, Config{
 			ExcludedPaths: []string{"/health"},
 			IncludedPaths: []string{"/api"},
 		})
@@ -323,7 +332,7 @@ func TestTrace_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 
 func TestTrace_PropagatesTraceContext(t *testing.T) {
 	mock := &mockTracer{}
-	mw := New(mock)
+	mw := newTracerMiddleware(mock)
 
 	const (
 		traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -368,7 +377,7 @@ func TestTrace_PropagatesTraceContext(t *testing.T) {
 
 func TestTrace_NoTraceContext(t *testing.T) {
 	mock := &mockTracer{}
-	mw := New(mock)
+	mw := newTracerMiddleware(mock)
 
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := trace.TraceContextFromContext(r.Context()); ok {
@@ -383,7 +392,7 @@ func TestTrace_NoTraceContext(t *testing.T) {
 
 func TestTrace_RemoteTraceContextReachesTracer(t *testing.T) {
 	mock := &mockTracer{}
-	mw := New(mock)
+	mw := newTracerMiddleware(mock)
 
 	const (
 		traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -410,7 +419,7 @@ func TestTrace_RemoteTraceContextReachesTracer(t *testing.T) {
 }
 
 func TestTrace_NoopSpanWhenTracingDisabled(t *testing.T) {
-	handler := New(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		span := trace.SpanFromContext(r.Context())
 		span.SetAttributes(trace.String("handler", "ran"))
 		span.End()
@@ -420,4 +429,18 @@ func TestTrace_NoopSpanWhenTracingDisabled(t *testing.T) {
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/test", nil))
 	zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+}
+
+func TestTracerNew_RejectsMultipleConfigs(t *testing.T) {
+	zhtest.AssertPanicContains(t, func() {
+		New(Config{}, Config{})
+	}, "tracer.New: accepts at most one config")
+}
+
+func TestNew_UsesConfigTracerField(t *testing.T) {
+	mock := &mockTracer{}
+	req := httptest.NewRequest(http.MethodGet, "/config-tracer", nil)
+	zhtest.TestMiddleware(New(Config{TracerField: mock}), req)
+
+	zhtest.AssertEqual(t, 1, len(mock.spans))
 }

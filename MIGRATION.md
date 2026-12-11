@@ -23,6 +23,25 @@ csrf.New(csrf.Config{
 })
 ```
 
+## Uniform constructors
+
+`New(cfg ...Config)` accepts zero or one config. Passing more than one now
+panics instead of silently dropping the extras. The same rule applies to
+middleware, adapter, and registry constructors.
+
+`tracer.New` takes only configuration. Put the tracer in `Config.TracerField`:
+
+```go
+app.Use(tracer.New(tracer.Config{TracerField: myTracer}))
+```
+
+`metrics.NewMiddleware` takes only configuration. Put the registry in
+`Config.Registry`:
+
+```go
+metrics.NewMiddleware(metrics.Config{Registry: reg})
+```
+
 ## Logging
 
 zerohttp v2 uses [`log/slog`](https://pkg.go.dev/log/slog) as its only logging

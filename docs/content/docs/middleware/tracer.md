@@ -24,7 +24,7 @@ app := zh.New(zh.Config{
 })
 ```
 
-Or install it manually with `app.Use(tracer.New(myTracer))`. Do not combine both, or each request will produce duplicate spans.
+Or install it manually with `app.Use(tracer.New(tracer.Config{TracerField: myTracer}))`. Do not combine both, or each request will produce duplicate spans.
 
 ## Configuration
 

@@ -23,7 +23,7 @@ func TestMiddleware_RoutePattern(t *testing.T) {
 		},
 	}
 
-	middleware := NewMiddleware(reg, cfg)
+	middleware := newTestMiddleware(reg, cfg)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -51,7 +51,7 @@ func TestMiddleware_UnmatchedPathsUseConstant(t *testing.T) {
 		},
 	}
 
-	wrapped := NewMiddleware(reg, cfg)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	wrapped := newTestMiddleware(reg, cfg)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 
@@ -78,7 +78,7 @@ func TestMiddleware_HeadUsesGetRoutePattern(t *testing.T) {
 		},
 	}
 
-	wrapped := NewMiddleware(reg, cfg)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	wrapped := newTestMiddleware(reg, cfg)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	wrapped.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodHead, "/users/42", nil))
@@ -97,7 +97,7 @@ func TestMiddleware_UsesRequestPattern(t *testing.T) {
 		PathLabelFunc:   func(p string) string { return p },
 	}
 
-	wrapped := NewMiddleware(reg, cfg)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	wrapped := newTestMiddleware(reg, cfg)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// ServeMux sets Pattern before invoking the handler.
 		r.Pattern = r.Header.Get("X-Test-Pattern")
 		w.WriteHeader(http.StatusOK)

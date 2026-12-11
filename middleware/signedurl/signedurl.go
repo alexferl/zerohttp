@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/problem"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 )
@@ -62,8 +63,8 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 // ActiveKeyID.
 func NewSigner(cfg ...Config) *Signer {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.SingleConfig("signedurl.NewSigner", cfg); ok {
+		c = user.withDefaults()
 	}
 	c = normalizeConfig(c)
 

@@ -839,7 +839,8 @@ func TestCSRF_Metrics(t *testing.T) {
 	mw := New(Config{HMACKey: testHMACKey})
 
 	// Wrap with metrics middleware to provide registry in context
-	metricsMw := metrics.NewMiddleware(reg, metrics.Config{
+	metricsMw := metrics.NewMiddleware(metrics.Config{
+		Registry:      reg,
 		Enabled:       new(true),
 		PathLabelFunc: func(p string) string { return p },
 	})
@@ -896,7 +897,8 @@ func TestCSRF_TokenGenerationFailsClosed(t *testing.T) {
 	})
 
 	// Wrap with metrics middleware to provide registry in context
-	metricsMw := metrics.NewMiddleware(reg, metrics.Config{
+	metricsMw := metrics.NewMiddleware(metrics.Config{
+		Registry:      reg,
 		Enabled:       new(true),
 		PathLabelFunc: func(p string) string { return p },
 	})
@@ -949,7 +951,8 @@ func TestCSRF_TokenGenerationFailsClosed_POST(t *testing.T) {
 	})
 
 	// Wrap with metrics middleware to provide registry in context
-	metricsMw := metrics.NewMiddleware(reg, metrics.Config{
+	metricsMw := metrics.NewMiddleware(metrics.Config{
+		Registry:      reg,
 		Enabled:       new(true),
 		PathLabelFunc: func(p string) string { return p },
 	})

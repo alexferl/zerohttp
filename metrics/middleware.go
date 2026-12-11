@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 )
@@ -105,16 +106,17 @@ type Middleware struct {
 
 // NewMiddleware creates a new metrics middleware.
 // Uses default config if none provided, or merges user config with defaults.
-func NewMiddleware(reg Registry, cfg ...Config) func(http.Handler) http.Handler {
+func NewMiddleware(cfg ...Config) func(http.Handler) http.Handler {
+	c := DefaultConfig
+	if user, ok := zconfig.SingleConfig("metrics.NewMiddleware", cfg); ok {
+		c = user.WithDefaults()
+	}
+
+	reg := c.Registry
 	if reg == nil {
 		return func(next http.Handler) http.Handler {
 			return next
 		}
-	}
-
-	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].WithDefaults()
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Metrics")

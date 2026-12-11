@@ -36,8 +36,8 @@ const (
 // using the double-submit cookie pattern
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.SingleConfig("csrf.New", cfg); ok {
+		c = user.withDefaults()
 	}
 
 	// HMAC key is required - fail fast if not provided

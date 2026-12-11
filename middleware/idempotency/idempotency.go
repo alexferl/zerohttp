@@ -24,8 +24,8 @@ import (
 // them for identical requests.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if len(cfg) > 0 {
-		c = cfg[0].withDefaults()
+	if user, ok := zconfig.SingleConfig("idempotency.New", cfg); ok {
+		c = user.withDefaults()
 	}
 
 	var store Store
