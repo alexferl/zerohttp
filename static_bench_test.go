@@ -210,11 +210,10 @@ func BenchmarkStatic_FileNotFoundHandling(b *testing.B) {
 // serving static files.
 func BenchmarkStatic_ETagGeneration(b *testing.B) {
 	b.Run("WithETag", func(b *testing.B) {
-		router := newRouter(slog.New(slog.DiscardHandler))
 		cfg := DefaultConfig
 		cfg.RequestLogger.LogRequestBody = false
 		cfg.RequestLogger.LogResponseBody = false
-		router.SetConfig(cfg)
+		router := newRouterWithConfig(slog.New(slog.DiscardHandler), cfg)
 		router.Static(benchStaticFS, "testdata/static", false)
 
 		req := httptest.NewRequest(http.MethodGet, "/app.js", nil)

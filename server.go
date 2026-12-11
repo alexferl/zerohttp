@@ -333,8 +333,7 @@ type Server struct {
 func New(cfg ...Config) *Server {
 	c := mergeConfig(cfg...)
 	logger := createLogger(c)
-	router := newRouter(logger)
-	router.SetConfig(c)
+	router := newRouterWithConfig(logger, c)
 
 	server := createHTTPServer(c, logger)
 	tlsServer := createTLSServer(c, logger)
