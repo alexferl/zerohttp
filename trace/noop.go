@@ -11,13 +11,17 @@ func NewNoopTracer() Tracer {
 	return &NoopTracer{}
 }
 
-// Start returns the context unchanged and a no-op span.
+// Start returns a context containing a no-op span and that span.
 func (n *NoopTracer) Start(ctx context.Context, name string, opts ...SpanOption) (context.Context, Span) {
-	return ctx, &noopSpan{}
+	return ContextWithSpan(ctx, defaultNoopSpan), defaultNoopSpan
 }
 
 // Ensure NoopTracer implements Tracer
 var _ Tracer = (*NoopTracer)(nil)
+
+// defaultNoopSpan is shared by NoopTracer and SpanFromContext. It is
+// immutable and safe for concurrent use.
+var defaultNoopSpan Span = &noopSpan{}
 
 type noopSpan struct{}
 

@@ -28,11 +28,18 @@
 //
 //	tc, ok := trace.TraceContextFromContext(r.Context())
 //
+// Tracer implementations should read that context in Start and use it as the
+// parent of the request span, so an incoming traceparent produces a child
+// span rather than a new root trace. The OpenTelemetry adapter in
+// zerohttp-contrib does this.
+//
 // Use [NewTraceContext] to create a context for a new root trace.
 //
 // # Accessing Spans in Handlers
 //
-// Once tracing is enabled, access the current span from request context:
+// Access the current span from request context. SpanFromContext never returns
+// nil: when tracing is disabled it returns a no-op span, so handler code can
+// use it unconditionally.
 //
 //	app.GET("/users/{id}", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 //	    span := trace.SpanFromContext(r.Context())
@@ -57,7 +64,9 @@
 //	type MyTracer struct{}
 //
 //	func (t *MyTracer) Start(ctx context.Context, name string, opts ...trace.SpanOption) (context.Context, trace.Span) {
-//	    span := &MySpan{name: name}
+//	    // When present, tc is the remote parent from the incoming traceparent.
+//	    tc, _ := trace.TraceContextFromContext(ctx)
+//	    span := &MySpan{name: name, parent: tc}
 //	    return trace.ContextWithSpan(ctx, span), span
 //	}
 //

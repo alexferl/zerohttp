@@ -16,11 +16,18 @@ import (
 
 // mockTracer is a test tracer that records span creation
 type mockTracer struct {
-	spans []*mockSpan
+	spans           []*mockSpan
+	startedWith     trace.TraceContext
+	sawTraceContext bool
 }
 
 func (m *mockTracer) Start(ctx context.Context, name string, opts ...trace.SpanOption) (context.Context, trace.Span) {
 	span := &mockSpan{name: name}
+	if tc, ok := trace.TraceContextFromContext(ctx); ok {
+		m.startedWith = tc
+		m.sawTraceContext = true
+		span.parent = tc
+	}
 	m.spans = append(m.spans, span)
 
 	// Capture initial attributes from options
@@ -37,6 +44,7 @@ type mockSpan struct {
 	name       string
 	statusCode trace.Code
 	statusDesc string
+	parent     trace.TraceContext
 	attributes []trace.Attribute
 	errors     []error
 	ended      bool
@@ -371,4 +379,45 @@ func TestTrace_NoTraceContext(t *testing.T) {
 
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/test", nil))
+}
+
+func TestTrace_RemoteTraceContextReachesTracer(t *testing.T) {
+	mock := &mockTracer{}
+	mw := New(mock)
+
+	const (
+		traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
+		spanID  = "00f067aa0ba902b7"
+	)
+
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header.Set(httpx.HeaderTraceparent, "00-"+traceID+"-"+spanID+"-01")
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	if !mock.sawTraceContext {
+		t.Fatal("tracer did not receive the remote trace context")
+	}
+	if mock.startedWith.TraceID != traceID || mock.startedWith.SpanID != spanID || !mock.startedWith.Sampled() {
+		t.Fatalf("tracer parent = %+v", mock.startedWith)
+	}
+	if mock.spans[0].parent.TraceID != traceID || mock.spans[0].parent.SpanID != spanID {
+		t.Fatalf("span parent = %+v", mock.spans[0].parent)
+	}
+}
+
+func TestTrace_NoopSpanWhenTracingDisabled(t *testing.T) {
+	handler := New(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		span := trace.SpanFromContext(r.Context())
+		span.SetAttributes(trace.String("handler", "ran"))
+		span.End()
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/test", nil))
+	zhtest.AssertEqual(t, http.StatusOK, rr.Code)
 }

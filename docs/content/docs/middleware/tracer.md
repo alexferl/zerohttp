@@ -5,6 +5,15 @@ weight: 350
 
 Distributed tracing middleware. Propagates [W3C Trace Context](https://www.w3.org/TR/trace-context/).
 
+The middleware validates an incoming `traceparent`/`tracestate`, stores the
+context in the request before starting the span, and records `trace.id`,
+`span.parent_id`, and `trace.sampled` attributes. Tracer implementations should
+read it with `trace.TraceContextFromContext(ctx)` in `Start` and use it as the
+parent of the request span. The OpenTelemetry adapter does this automatically,
+so an incoming traceparent produces a child span rather than a new root trace.
+`trace.SpanFromContext` returns a no-op span rather than nil when tracing is
+disabled, so handler code can use it unconditionally.
+
 ## Usage
 
 Set the tracer implementation on the server config; `zh.New` installs the middleware automatically:

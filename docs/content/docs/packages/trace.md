@@ -20,7 +20,10 @@ type Span interface {
 }
 ```
 
-`NoopTracer` is the default. `SpanFromContext` returns the span stored in a request context, and `ContextWithSpan` stores one.
+`NoopTracer` is the default. `SpanFromContext` returns the span stored in a
+request context, and `ContextWithSpan` stores one. `SpanFromContext` never
+returns nil: when tracing is disabled or the context has no span it returns a
+no-op span, so handler code can call span methods unconditionally.
 
 ## Enabling tracing
 
@@ -54,7 +57,24 @@ if ok {
 }
 ```
 
-Use `trace.NewTraceContext(sampled)` to start a new root trace, `trace.TraceContextFromContext(ctx)` to read one back, and `trace.ParseTraceparent` to parse a single header value.
+Use `trace.NewTraceContext(sampled)` to start a new root trace,
+`trace.TraceContextFromContext(ctx)` to read one back, and
+`trace.ParseTraceparent` to parse a single header value.
+
+The tracer middleware extracts the incoming context before calling
+`Tracer.Start`. Implementations should read it in `Start` and use it as the
+parent of the request span:
+
+```go
+func (t *MyTracer) Start(ctx context.Context, name string, opts ...trace.SpanOption) (context.Context, trace.Span) {
+    parent, _ := trace.TraceContextFromContext(ctx)
+    span := newSpan(name, parent) // same trace ID, parent.TraceID
+    return trace.ContextWithSpan(ctx, span), span
+}
+```
+
+The OpenTelemetry adapter in zerohttp-contrib does this automatically, so an
+incoming `traceparent` produces a child span instead of a new root trace.
 
 ## Spans in handlers
 
