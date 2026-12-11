@@ -43,6 +43,10 @@ jobs:
           - pkg: .
             target: FuzzBindJSON
           - pkg: .
+            target: FuzzBindMediaType
+          - pkg: .
+            target: FuzzBindFormValues
+          - pkg: .
             target: FuzzRouter
           - pkg: .
             target: FuzzMultipart
