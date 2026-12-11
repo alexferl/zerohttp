@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	zh "go.zerohttp.dev/zerohttp/v2"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/queryparam"
+	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 // MultipartMaxMemory is the maximum memory to use when parsing multipart
@@ -187,10 +187,10 @@ func (a *zerohttpAdapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // NewAdapter creates a new adapter for the given zerohttp server.
 func NewAdapter(server *zh.Server) huma.Adapter {
-	return &zerohttpAdapter{router: server.Router}
+	return &zerohttpAdapter{router: server}
 }
 
 // New creates a new Huma API using a zerohttp server.
 func New(server *zh.Server, config huma.Config) huma.API {
-	return huma.NewAPI(config, &zerohttpAdapter{router: server.Router})
+	return huma.NewAPI(config, &zerohttpAdapter{router: server})
 }

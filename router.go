@@ -198,10 +198,8 @@ func handleHandlerError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// Router interface defines the contract for HTTP routing operations.
-// It provides methods for registering HTTP handlers for specific HTTP methods,
-// applying middleware, creating route groups, and customizing error handlers.
-type Router interface {
+// RouteRegisterer registers HTTP handlers, middleware, and route groups.
+type RouteRegisterer interface {
 	// DELETE registers a handler for HTTP DELETE requests to the specified path.
 	// Additional middleware can be provided that will be applied only to this route.
 	DELETE(path string, h http.Handler, mw ...MiddlewareFunc)
@@ -247,7 +245,11 @@ type Router interface {
 	// CORS before middleware that can reject the request, such as auth. Other
 	// auto-generated OPTIONS/405 responses run only router-level middleware.
 	Group(fn func(Router))
+}
 
+// ErrorHandlerRegisterer customizes the handlers for 404 Not Found and
+// 405 Method Not Allowed responses.
+type ErrorHandlerRegisterer interface {
 	// NotFound sets a custom handler for 404 Not Found responses.
 	// If not set, a default handler that returns a problem detail response is used.
 	NotFound(h http.Handler)
@@ -255,7 +257,10 @@ type Router interface {
 	// MethodNotAllowed sets a custom handler for 405 Method Not Allowed responses.
 	// If not set, a default handler that returns a problem detail response is used.
 	MethodNotAllowed(h http.Handler)
+}
 
+// StaticRegisterer registers static file and single-page application handlers.
+type StaticRegisterer interface {
 	// Files serves static files from embedded FS at the specified prefix.
 	// The prefix is stripped from URLs before looking up files in the embedFS.
 	// Files are served with file-based ETags and range support.
@@ -297,10 +302,10 @@ type Router interface {
 	// The directory is opened with os.Root, so symbolic links that resolve
 	// outside dir are not followed.
 	StaticDir(dir string, fallback bool, apiPrefix ...string)
+}
 
-	// ServeMux returns the underlying http.ServeMux for advanced usage or integration.
-	ServeMux() *http.ServeMux
-
+// RouteInspector exposes the registered routes and their handlers.
+type RouteInspector interface {
 	// Routes returns a snapshot of all registered routes, including those
 	// registered by nested groups. The result is sorted by pattern and method.
 	Routes() []Route
@@ -330,14 +335,35 @@ type Router interface {
 	// Middleware applied by manually wrapping the server or router in your own
 	// handler is not visible to introspection.
 	RouteMiddleware(method, pattern string) []MiddlewareFunc
-
-	// ServeHTTP implements the http.Handler interface, making the router compatible
-	// with Go's standard HTTP server and middleware ecosystem.
-	ServeHTTP(w http.ResponseWriter, req *http.Request)
 }
 
-// Ensure defaultRouter implements Router
-var _ Router = (*defaultRouter)(nil)
+// MuxProvider exposes the underlying http.ServeMux for advanced integrations.
+type MuxProvider interface {
+	// ServeMux returns the underlying http.ServeMux for advanced usage or integration.
+	ServeMux() *http.ServeMux
+}
+
+// Router defines the full HTTP routing surface. It combines the smaller
+// interfaces so existing helpers can accept one type, and it embeds
+// [http.Handler].
+type Router interface {
+	RouteRegisterer
+	ErrorHandlerRegisterer
+	StaticRegisterer
+	RouteInspector
+	MuxProvider
+	http.Handler
+}
+
+// Ensure defaultRouter implements every routing capability.
+var (
+	_ Router                 = (*defaultRouter)(nil)
+	_ RouteRegisterer        = (*defaultRouter)(nil)
+	_ ErrorHandlerRegisterer = (*defaultRouter)(nil)
+	_ StaticRegisterer       = (*defaultRouter)(nil)
+	_ RouteInspector         = (*defaultRouter)(nil)
+	_ MuxProvider            = (*defaultRouter)(nil)
+)
 
 // configHolder stores a router's configuration. The parent router and every
 // group share one holder, so they observe the same configuration and

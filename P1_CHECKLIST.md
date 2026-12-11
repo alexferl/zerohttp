@@ -70,12 +70,12 @@ must be marked as deferred here and scheduled for `v2.1`.
   - Done when: one logger is configured per server, and routing options belong only to the router.
   - Completed in: #292
 
-- [ ] **API2. Split the Router interface**
+- [x] **API2. Split the Router interface**
   - Findings: `A-03`, `A-04`
   - Scope: split the 26-method `Router` interface into registration, introspection, static serving, and error-handler interfaces. Unexport the embedded router field and expose `Router()` only if needed.
   - Depends on: none.
   - Done when: users cannot replace the router after `New` in a way that desynchronizes handlers from introspection state.
-  - Completed in:
+  - Completed in: #293
 
 - [ ] **API3. Extension configuration and lifecycle**
   - Findings: `A-05`, `A-06`, `A-11`
