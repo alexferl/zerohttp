@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"reflect"
 	"strings"
@@ -62,50 +63,58 @@ var DefaultMultipartMaxMemory int64 = 32 << 20
 // BindAndValidate binds request data based on Content-Type and validates the result.
 // It returns appropriate errors:
 //   - 400 Bad Request for binding failures (malformed JSON, type mismatches)
+//   - 415 Unsupported Media Type for an unsupported or malformed Content-Type
 //   - 422 Unprocessable Entity for unknown fields or validation failures
 //
 // Supported Content-Types:
-//   - application/json
+//   - application/json, and any vendor type ending in +json (case-insensitive)
 //   - application/x-www-form-urlencoded
 //   - multipart/form-data
-//   - (no content-type) - parses query parameters
+//   - (no content-type) - parses query parameters for GET and HEAD, JSON otherwise
+//
+// Options are forwarded to the matching [Binder] method. Use
+// [WithUnknownFields] to change the unknown-key policy, and multipart options
+// such as [WithMaxMemory] and [WithMaxFiles] for uploads.
 //
 // Example:
 //
 //	func handler(w http.ResponseWriter, r *http.Request) error {
 //	    var req CreateUserRequest
 //	    if err := zh.BindAndValidate(r, &req); err != nil {
-//	        return err  // 400 or 422 auto-detected
+//	        return err  // 400, 415, or 422 auto-detected
 //	    }
 //	    // ...
 //	}
-func BindAndValidate(r *http.Request, dst any) error {
+func BindAndValidate(r *http.Request, dst any, opts ...BindOption) error {
 	contentType := r.Header.Get(httpx.HeaderContentType)
 
-	// Strip charset suffix if present
-	if idx := strings.Index(contentType, ";"); idx > 0 {
-		contentType = strings.TrimSpace(contentType[:idx])
-	}
-
 	var bindErr error
-	switch contentType {
-	case httpx.MIMEApplicationJSON:
-		// An empty body is an empty value, not a binding failure. This covers
-		// bodyless DELETE and GET requests that still send a JSON content type.
-		if !requestBodyEmpty(r) {
-			bindErr = Bind.JSON(r.Body, dst)
-		}
-	case httpx.MIMEApplicationFormURLEncoded:
-		bindErr = Bind.Form(r, dst)
-	case httpx.MIMEMultipartFormData:
-		// Use default max memory for multipart forms
-		bindErr = Bind.MultipartForm(r, dst, DefaultMultipartMaxMemory)
-	default:
-		// No content-type or unknown - try query binding for GET/HEAD, JSON for others
+	if strings.TrimSpace(contentType) == "" {
+		// No content-type: query parameters for bodyless methods, JSON otherwise.
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
-			bindErr = Bind.Query(r, dst)
+			bindErr = Bind.Query(r, dst, opts...)
 		} else if !requestBodyEmpty(r) {
-			bindErr = Bind.JSON(r.Body, dst)
+			bindErr = Bind.JSON(r.Body, dst, opts...)
+		}
+	} else {
+		mediaType, _, err := mime.ParseMediaType(contentType)
+		if err != nil {
+			return &validator.UnsupportedMediaTypeError{ContentType: contentType}
+		}
+
+		switch {
+		case mediaType == httpx.MIMEApplicationJSON || strings.HasSuffix(mediaType, "+json"):
+			// An empty body is an empty value, not a binding failure. This covers
+			// bodyless DELETE and GET requests that still send a JSON content type.
+			if !requestBodyEmpty(r) {
+				bindErr = Bind.JSON(r.Body, dst, opts...)
+			}
+		case mediaType == httpx.MIMEApplicationFormURLEncoded:
+			bindErr = Bind.Form(r, dst, opts...)
+		case mediaType == httpx.MIMEMultipartFormData:
+			bindErr = Bind.Multipart(r, dst, opts...)
+		default:
+			return &validator.UnsupportedMediaTypeError{ContentType: mediaType}
 		}
 	}
 
@@ -118,6 +127,9 @@ func BindAndValidate(r *http.Request, dst any) error {
 	if bindErr != nil {
 		// Unknown fields are returned as 422, not 400.
 		if validator.IsUnknownFieldError(bindErr) {
+			return bindErr
+		}
+		if validator.IsUnsupportedMediaTypeError(bindErr) {
 			return bindErr
 		}
 		// Wrap as binding error (400)
@@ -146,6 +158,12 @@ func IsBindError(err error) bool {
 // IsUnknownFieldError checks if an error is an unknown field error (should return 422).
 func IsUnknownFieldError(err error) bool {
 	return validator.IsUnknownFieldError(err)
+}
+
+// IsUnsupportedMediaTypeError checks if an error is an unsupported media type
+// error (should return 415).
+func IsUnsupportedMediaTypeError(err error) bool {
+	return validator.IsUnsupportedMediaTypeError(err)
 }
 
 // IsValidationError checks if an error is a validation error (should return 422).

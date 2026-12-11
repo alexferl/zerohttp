@@ -8,7 +8,7 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
-func TestFieldPathImmutability(t *testing.T) {
+func TestFieldPathIndependentCopies(t *testing.T) {
 	type Inner struct {
 		Name string `form:"name"`
 	}
@@ -17,32 +17,18 @@ func TestFieldPathImmutability(t *testing.T) {
 	}
 
 	typ := reflect.TypeFor[Outer]()
-	info, err := TypeRegistry.GetTypeInfo(typ)
+
+	first, err := computeValueFields(typ, "form")
 	zhtest.AssertNoError(t, err)
+	second, err := computeValueFields(typ, "form")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertGreater(t, len(first), 0)
+	zhtest.AssertEqual(t, []int{0, 0}, first[0].Path)
 
-	// Get bindable fields
-	fields := info.GetBindableFields("form", false)
-	zhtest.AssertGreater(t, len(fields), 0)
-
-	// Verify path is a value type (struct with array), not a slice
-	// The fieldPath struct is immutable by value - copying it creates a full copy
-	originalPath := fields[0].Path
-
-	// Create a "modified" copy - this does not affect the original
-	modifiedPath := originalPath
-	if modifiedPath.len > 0 {
-		modifiedPath.indices[0] = 99
-	}
-
-	// Get fields again - should be identical to original
-	fields2 := info.GetBindableFields("form", false)
-	zhtest.AssertGreater(t, len(fields2), 0)
-
-	// Original path should be unchanged (value type semantics)
-	zhtest.AssertEqual(t, fields2[0].Path, originalPath)
-
-	// Verify the modification was isolated to the copy
-	zhtest.AssertNotEqual(t, modifiedPath, originalPath)
+	// Paths are copied on every append, so mutating one result cannot change
+	// another result built from the same struct.
+	first[0].Path[0] = 99
+	zhtest.AssertEqual(t, 0, second[0].Path[0])
 }
 
 func TestEmbeddedStructFieldOrdering(t *testing.T) {
@@ -58,7 +44,7 @@ func TestEmbeddedStructFieldOrdering(t *testing.T) {
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
-	fields := info.GetBindableFields("form", false)
+	fields := info.GetBindableFields("form")
 	zhtest.AssertEqual(t, 2, len(fields))
 
 	// Verify we can access fields by their computed paths
@@ -70,7 +56,7 @@ func TestEmbeddedStructFieldOrdering(t *testing.T) {
 
 	// Both fields should be accessible via FieldByIndex
 	for _, f := range fields {
-		fieldVal := v.FieldByIndex(f.Path.ToSlice())
+		fieldVal := v.FieldByIndex(f.Path)
 		zhtest.AssertTrue(t, fieldVal.IsValid())
 	}
 }
@@ -87,7 +73,7 @@ func TestTagLookupConsolidation(t *testing.T) {
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
-	fields := info.GetBindableFields("form", false)
+	fields := info.GetBindableFields("form")
 
 	// Should have Name, Default, Internal (3 fields)
 	// Skipped should be excluded
@@ -122,7 +108,7 @@ func TestFileBindableFieldsAccess(t *testing.T) {
 
 	v := reflect.ValueOf(TestStruct{})
 	for _, ff := range fileFields {
-		fieldVal := v.FieldByIndex(ff.Path.ToSlice())
+		fieldVal := v.FieldByIndex(ff.Path)
 		zhtest.AssertTrue(t, fieldVal.IsValid())
 	}
 }
@@ -142,19 +128,18 @@ func TestThreeLevelEmbedding(t *testing.T) {
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
-	fields := info.GetBindableFields("form", false)
+	fields := info.GetBindableFields("form")
 	zhtest.AssertEqual(t, 1, len(fields))
 
-	// Path should be [1, 0, 0]: C.B.A.X (B at index 0 in C, A at index 0 in B, X at index 0 in A)
-	// Actually: C has B at 0, B has A at 0, A has X at 0 -> path [0, 0, 0]
-	zhtest.AssertEqual(t, 3, fields[0].Path.len)
+	// Path should be [0, 0, 0]: C.B.A.X (B at index 0 in C, A at index 0 in B, X at index 0 in A)
+	zhtest.AssertEqual(t, []int{0, 0, 0}, fields[0].Path)
 
 	// Verify FieldByIndex works correctly
 	c := C{
 		X: "value_x",
 	}
 	v := reflect.ValueOf(c)
-	fieldVal := v.FieldByIndex(fields[0].Path.ToSlice())
+	fieldVal := v.FieldByIndex(fields[0].Path)
 	zhtest.AssertTrue(t, fieldVal.IsValid())
 	zhtest.AssertEqual(t, "value_x", fieldVal.String())
 }
@@ -176,7 +161,7 @@ func TestUnexportedEmbeddedWithExportedFields(t *testing.T) {
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
-	fields := info.GetBindableFields("form", false)
+	fields := info.GetBindableFields("form")
 
 	// The exported field "Name" should be bindable, even within unexported embedded struct
 	zhtest.AssertEqual(t, 1, len(fields))
@@ -184,7 +169,7 @@ func TestUnexportedEmbeddedWithExportedFields(t *testing.T) {
 	// Verify the path works with FieldByIndex
 	outer := Outer{Name: "test_value"}
 	v := reflect.ValueOf(outer)
-	fieldVal := v.FieldByIndex(fields[0].Path.ToSlice())
+	fieldVal := v.FieldByIndex(fields[0].Path)
 	zhtest.AssertTrue(t, fieldVal.IsValid())
 	zhtest.AssertEqual(t, "test_value", fieldVal.String())
 }
@@ -220,16 +205,8 @@ func TestFileFieldsExcludedFromNonFileBinding(t *testing.T) {
 	zhtest.AssertEqual(t, 1, len(queryFields))
 	zhtest.AssertEqual(t, "name", queryFields[0].Tag)
 
-	// POSITIVE: formWithFilesFields SHOULD include file fields
-	withFilesFields := info.formWithFilesFields
-	zhtest.AssertEqual(t, 3, len(withFilesFields))
-	tags := make(map[string]bool)
-	for _, f := range withFilesFields {
-		tags[f.Tag] = true
-	}
-	zhtest.AssertTrue(t, tags["file"])
-	zhtest.AssertTrue(t, tags["files"])
-	zhtest.AssertTrue(t, tags["name"])
+	// File fields are bound only from file parts, never from string values.
+	zhtest.AssertEqual(t, 2, len(info.FileBindableFields))
 }
 
 // TestConcurrentRegistration verifies LoadOrStore works correctly under concurrency.
@@ -287,15 +264,17 @@ func TestPointerToStructEmbedded(t *testing.T) {
 		Name string `form:"name"`
 	}
 	type Outer struct {
-		*Inner // pointer to struct - should be excluded
+		*Inner // pointer to struct: flattened and allocated on demand
 	}
 
 	typ := reflect.TypeFor[Outer]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
-	fields := info.GetBindableFields("form", false)
-	zhtest.AssertEqual(t, 0, len(fields))
+	fields := info.GetBindableFields("form")
+	zhtest.AssertEqual(t, 1, len(fields))
+	zhtest.AssertEqual(t, "name", fields[0].Tag)
+	zhtest.AssertEqual(t, []int{0, 0}, fields[0].Path)
 }
 
 func TestTagWithOptionsSuffix(t *testing.T) {
@@ -307,7 +286,7 @@ func TestTagWithOptionsSuffix(t *testing.T) {
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
-	fields := info.GetBindableFields("form", false)
+	fields := info.GetBindableFields("form")
 	zhtest.AssertEqual(t, 1, len(fields))
 
 	// Tag options should be stripped: "name,omitempty" -> "name"
@@ -327,14 +306,14 @@ func TestQueryTagIndependentFromFormTag(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 
 	// Form binding
-	formFields := info.GetBindableFields("form", false)
+	formFields := info.GetBindableFields("form")
 	formTags := make(map[string]bool)
 	for _, f := range formFields {
 		formTags[f.Tag] = true
 	}
 
 	// Query binding
-	queryFields := info.GetBindableFields("query", false)
+	queryFields := info.GetBindableFields("query")
 	queryTags := make(map[string]bool)
 	for _, f := range queryFields {
 		queryTags[f.Tag] = true
@@ -378,7 +357,6 @@ func TestAnalyzeTypeDeterministic(t *testing.T) {
 	for i, info := range results {
 		zhtest.AssertEqual(t, len(first.formBindableFields), len(info.formBindableFields))
 		zhtest.AssertEqual(t, len(first.FileBindableFields), len(info.FileBindableFields))
-		zhtest.AssertEqual(t, len(first.fields), len(info.fields))
 
 		// Check field tags are identical
 		for j, f := range info.formBindableFields {
@@ -398,7 +376,6 @@ func TestEmptyStruct(t *testing.T) {
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
-	zhtest.AssertEqual(t, 0, len(info.fields))
 	zhtest.AssertEqual(t, 0, len(info.formBindableFields))
 	zhtest.AssertEqual(t, 0, len(info.FileBindableFields))
 }
@@ -414,51 +391,6 @@ func TestAllSkippedFields(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 
 	zhtest.AssertEqual(t, 0, len(info.formBindableFields))
-}
-
-func TestFieldPathHelpers(t *testing.T) {
-	// singleFieldPath
-	fp := singleFieldPath(5)
-	zhtest.AssertEqual(t, 1, fp.len)
-	zhtest.AssertEqual(t, 5, fp.indices[0])
-
-	// append
-	fp2, ok := fp.append(3)
-	zhtest.AssertTrue(t, ok)
-	zhtest.AssertEqual(t, 2, fp2.len)
-	zhtest.AssertEqual(t, 5, fp2.indices[0])
-	zhtest.AssertEqual(t, 3, fp2.indices[1])
-
-	// original unchanged
-	zhtest.AssertEqual(t, 1, fp.len)
-
-	// toSlice
-	slice := fp2.ToSlice()
-	zhtest.AssertEqual(t, []int{5, 3}, slice)
-
-	// Test chaining up to 4 levels
-	fp3, ok := fp2.append(7)
-	zhtest.AssertTrue(t, ok)
-	fp4, ok := fp3.append(9)
-	zhtest.AssertTrue(t, ok)
-	zhtest.AssertEqual(t, 4, fp4.len)
-}
-
-func TestFieldPathOverflow(t *testing.T) {
-	// Build a path of length 4 (maximum)
-	fp := singleFieldPath(0)
-	var ok bool
-	fp, ok = fp.append(1)
-	zhtest.AssertTrue(t, ok)
-	fp, ok = fp.append(2)
-	zhtest.AssertTrue(t, ok)
-	fp, ok = fp.append(3)
-	zhtest.AssertTrue(t, ok)
-	zhtest.AssertEqual(t, 4, fp.len)
-
-	// Next append should return false (not panic)
-	_, ok = fp.append(4)
-	zhtest.AssertFalse(t, ok)
 }
 
 // TestSnakeCaseConversion verifies camelToSnake behavior.
@@ -489,17 +421,18 @@ func TestEmbeddedWithFormTag(t *testing.T) {
 		Field string `form:"inner_field"`
 	}
 	type Outer struct {
-		Inner `form:"inner_tag"` // embedded with tag
+		Inner `form:"inner_tag"` // embedded with a name tag
 	}
 
 	typ := reflect.TypeFor[Outer]()
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
-	// Should recurse into embedded Inner and find inner_field
-	fields := info.GetBindableFields("form", false)
-	zhtest.AssertEqual(t, 1, len(fields))
-	zhtest.AssertEqual(t, "inner_field", fields[0].Tag)
+	// A tag on an anonymous struct names it instead of flattening it, matching
+	// encoding/json. Struct values are not string-bindable, so the embedded
+	// struct contributes no fields.
+	fields := info.GetBindableFields("form")
+	zhtest.AssertEqual(t, 0, len(fields))
 }
 
 func TestUnknownTagFallback(t *testing.T) {
@@ -514,7 +447,7 @@ func TestUnknownTagFallback(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 
 	// Unknown tag triggers computeBindableFields on the fly
-	fields := info.GetBindableFields("custom", false)
+	fields := info.GetBindableFields("custom")
 
 	// Should find A and C (B is skipped with "-")
 	zhtest.AssertEqual(t, 2, len(fields))
@@ -541,7 +474,7 @@ func TestMixedEmbeddedAndRegular(t *testing.T) {
 	info, err := TypeRegistry.GetTypeInfo(typ)
 	zhtest.AssertNoError(t, err)
 
-	fields := info.GetBindableFields("form", false)
+	fields := info.GetBindableFields("form")
 	zhtest.AssertEqual(t, 2, len(fields))
 
 	tags := make(map[string]bool)
@@ -574,17 +507,83 @@ func TestGetTypeInfo_EmbeddedFileHeaderValueError(t *testing.T) {
 	zhtest.AssertError(t, err)
 }
 
-func TestGetTypeInfo_EmbeddingDepthExceeded(t *testing.T) {
-	type L1 struct{ V string }
+func TestGetTypeInfo_DeepEmbedding(t *testing.T) {
+	type L1 struct {
+		V string `form:"v"`
+	}
 	type L2 struct{ L1 }
 	type L3 struct{ L2 }
 	type L4 struct{ L3 }
 	type L5 struct{ L4 }
 	type L6 struct{ L5 }
+	type L7 struct{ L6 }
+	type L8 struct{ L7 }
+	type L9 struct{ L8 }
+	type L10 struct{ L9 }
+	type L11 struct{ L10 }
+	type L12 struct{ L11 }
 
-	_, err := TypeRegistry.GetTypeInfo(reflect.TypeFor[L6]())
-	zhtest.AssertError(t, err)
-	zhtest.AssertContains(t, err.Error(), "max nesting depth")
+	info, err := TypeRegistry.GetTypeInfo(reflect.TypeFor[L12]())
+	zhtest.AssertNoError(t, err)
+
+	fields := info.GetBindableFields("form")
+	zhtest.AssertEqual(t, 1, len(fields))
+	// Eleven embedded structs plus the value field.
+	zhtest.AssertEqual(t, 12, len(fields[0].Path))
+}
+
+func TestGetTypeInfo_EmbeddingCycle(t *testing.T) {
+	// An anonymous pointer to the same type must not recurse forever.
+	type Node struct {
+		*Node
+		Value string `form:"value"`
+	}
+
+	info, err := TypeRegistry.GetTypeInfo(reflect.TypeFor[Node]())
+	zhtest.AssertNoError(t, err)
+
+	fields := info.GetBindableFields("form")
+	zhtest.AssertEqual(t, 1, len(fields))
+	zhtest.AssertEqual(t, []int{1}, fields[0].Path)
+}
+
+func TestEmbeddedFieldShadowing(t *testing.T) {
+	type Inner struct {
+		Name string `form:"name"`
+	}
+	type Outer struct {
+		Inner
+		Name string `form:"name"`
+	}
+
+	info, err := TypeRegistry.GetTypeInfo(reflect.TypeFor[Outer]())
+	zhtest.AssertNoError(t, err)
+
+	fields := info.GetBindableFields("form")
+	// The shallower field at the top level dominates the embedded one.
+	zhtest.AssertEqual(t, 1, len(fields))
+	zhtest.AssertEqual(t, []int{1}, fields[0].Path)
+}
+
+func TestEmbeddedFieldConflictDropped(t *testing.T) {
+	type A struct {
+		Name string `form:"name"`
+	}
+	type B struct {
+		Name string `form:"name"`
+	}
+	type Outer struct {
+		A
+		B
+	}
+
+	info, err := TypeRegistry.GetTypeInfo(reflect.TypeFor[Outer]())
+	zhtest.AssertNoError(t, err)
+
+	// Two same-depth fields with the same name cancel out, matching
+	// encoding/json's dominance rules.
+	fields := info.GetBindableFields("form")
+	zhtest.AssertEqual(t, 0, len(fields))
 }
 
 func TestFileBindableField_FormTagDash(t *testing.T) {

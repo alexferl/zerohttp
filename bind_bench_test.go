@@ -575,8 +575,8 @@ func BenchmarkBinder_Query_DataTypes(b *testing.B) {
 	})
 }
 
-// BenchmarkBinder_MultipartForm measures multipart form binding performance
-func BenchmarkBinder_MultipartForm(b *testing.B) {
+// BenchmarkBinder_Multipart measures multipart form binding performance
+func BenchmarkBinder_Multipart(b *testing.B) {
 	type MultipartData struct {
 		Name  string `form:"name"`
 		Email string `form:"email"`
@@ -601,7 +601,7 @@ func BenchmarkBinder_MultipartForm(b *testing.B) {
 			req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body.Bytes()))
 			req.Header.Set(httpx.HeaderContentType, contentType)
 			var result MultipartData
-			_ = B.MultipartForm(req, &result, 32<<20)
+			_ = B.Multipart(req, &result)
 		}
 	})
 
@@ -628,7 +628,7 @@ func BenchmarkBinder_MultipartForm(b *testing.B) {
 			req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body.Bytes()))
 			req.Header.Set(httpx.HeaderContentType, contentType)
 			var result WithFile
-			_ = B.MultipartForm(req, &result, 32<<20)
+			_ = B.Multipart(req, &result)
 		}
 	})
 
@@ -657,13 +657,13 @@ func BenchmarkBinder_MultipartForm(b *testing.B) {
 			req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body.Bytes()))
 			req.Header.Set(httpx.HeaderContentType, contentType)
 			var result WithFiles
-			_ = B.MultipartForm(req, &result, 32<<20)
+			_ = B.Multipart(req, &result)
 		}
 	})
 }
 
-// BenchmarkBinder_MultipartForm_FileSizes measures multipart with different file sizes
-func BenchmarkBinder_MultipartForm_FileSizes(b *testing.B) {
+// BenchmarkBinder_Multipart_FileSizes measures multipart with different file sizes
+func BenchmarkBinder_Multipart_FileSizes(b *testing.B) {
 	type WithFile struct {
 		Name     string      `form:"name"`
 		Document *FileHeader `form:"document"`
@@ -700,7 +700,7 @@ func BenchmarkBinder_MultipartForm_FileSizes(b *testing.B) {
 				req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(bodyBytes))
 				req.Header.Set(httpx.HeaderContentType, contentType)
 				var result WithFile
-				_ = B.MultipartForm(req, &result, 32<<20)
+				_ = B.Multipart(req, &result)
 			}
 		})
 	}

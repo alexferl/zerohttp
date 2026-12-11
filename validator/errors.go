@@ -100,3 +100,27 @@ func IsUnknownFieldError(err error) bool {
 	var ufe *UnknownFieldError
 	return errors.As(err, &ufe)
 }
+
+// UnsupportedMediaTypeError indicates the request Content-Type is not
+// supported for binding. The default error handler uses this to return
+// 415 Unsupported Media Type.
+type UnsupportedMediaTypeError struct {
+	ContentType string
+}
+
+func (e *UnsupportedMediaTypeError) Error() string {
+	if e == nil || e.ContentType == "" {
+		return "unsupported media type"
+	}
+	return "unsupported media type: " + e.ContentType
+}
+
+// IsUnsupportedMediaTypeError checks if an error is an unsupported media type
+// error.
+func IsUnsupportedMediaTypeError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var ute *UnsupportedMediaTypeError
+	return errors.As(err, &ute)
+}

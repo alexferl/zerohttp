@@ -7,118 +7,141 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
-	"go.zerohttp.dev/zerohttp/v2/httpx"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
-type closeErrorFile struct {
-	*bytes.Reader
+// parseTestFile parses a single-file multipart form and returns the upstream
+// file header.
+func parseTestFile(t *testing.T, field, filename, content string) *multipart.FileHeader {
+	t.Helper()
+	return parseTestFileWithMemory(t, field, filename, content, 32<<20)
 }
 
-func (f *closeErrorFile) Close() error {
-	return errors.New("close failed")
+func parseTestFileWithMemory(t *testing.T, field, filename, content string, maxMemory int64) *multipart.FileHeader {
+	t.Helper()
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	fileWriter, err := writer.CreateFormFile(field, filename)
+	zhtest.AssertNoError(t, err)
+	_, err = fileWriter.Write([]byte(content))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertNoError(t, writer.Close())
+
+	req := httptest.NewRequest(http.MethodPost, "/", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	zhtest.AssertNoError(t, req.ParseMultipartForm(maxMemory))
+	t.Cleanup(func() { _ = req.MultipartForm.RemoveAll() })
+
+	files := req.MultipartForm.File[field]
+	zhtest.AssertGreater(t, len(files), 0)
+	return files[0]
 }
 
 func TestFileHeader_Open(t *testing.T) {
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	fileWriter, _ := writer.CreateFormFile("test", "hello.txt")
-	_, _ = fileWriter.Write([]byte("Hello"))
-	_ = writer.Close()
+	src := parseTestFile(t, "test", "hello.txt", "Hello")
+	fh := NewFileHeader(src)
 
-	req := httptest.NewRequest(http.MethodPost, "/", &body)
-	req.Header.Set(httpx.HeaderContentType, writer.FormDataContentType())
-
-	zhtest.AssertNoError(t, req.ParseMultipartForm(32<<20))
-
-	fileHeaders := req.MultipartForm.File["test"]
-	zhtest.AssertGreater(t, len(fileHeaders), 0)
-
-	file, err := fileHeaders[0].Open()
+	file, err := fh.Open()
 	zhtest.AssertNoError(t, err)
 	defer func() { _ = file.Close() }()
 
 	content, err := io.ReadAll(file)
 	zhtest.AssertNoError(t, err)
-
 	zhtest.AssertEqual(t, "Hello", string(content))
 }
 
 func TestFileHeader_ReadAll(t *testing.T) {
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	fileWriter, _ := writer.CreateFormFile("test", "hello.txt")
-	_, _ = fileWriter.Write([]byte("Hello, World!"))
-	_ = writer.Close()
-
-	// Parse multipart form directly (no binder)
-	reader := multipart.NewReader(&body, writer.Boundary())
-	form, err := reader.ReadForm(32 << 20)
-	zhtest.AssertNoError(t, err)
-	defer func() {
-		if err := form.RemoveAll(); err != nil {
-			t.Logf("failed to remove temp files: %v", err)
-		}
-	}()
-
-	files := form.File["test"]
-	zhtest.AssertGreater(t, len(files), 0)
-
-	// Open the file directly
-	file, err := files[0].Open()
-	zhtest.AssertNoError(t, err)
-
-	// Create FileHeader directly
-	fh := &FileHeader{
-		Filename: files[0].Filename,
-		Size:     files[0].Size,
-		Header:   files[0].Header,
-		File:     file,
-	}
+	src := parseTestFile(t, "test", "hello.txt", "Hello, World!")
+	fh := NewFileHeader(src)
 
 	content, err := fh.ReadAll()
 	zhtest.AssertNoError(t, err)
-
 	zhtest.AssertEqual(t, "Hello, World!", string(content))
 }
 
-func TestFileHeader_ReadAll_SizeZeroAndCloseError(t *testing.T) {
-	fh := &FileHeader{
-		Filename: "test.txt",
-		Size:     0,
-		File:     &closeErrorFile{Reader: bytes.NewReader([]byte("data"))},
-	}
+func TestFileHeader_ReadAll_DoesNotClose(t *testing.T) {
+	src := parseTestFile(t, "test", "hello.txt", "Hello")
+	fh := NewFileHeader(src)
 
-	data, err := fh.ReadAll()
-	zhtest.AssertError(t, err)
-	zhtest.AssertContains(t, err.Error(), "close failed")
-	zhtest.AssertEqual(t, "data", string(data))
+	first, err := fh.ReadAll()
+	zhtest.AssertNoError(t, err)
+	second, err := fh.ReadAll()
+	zhtest.AssertNoError(t, err)
+
+	zhtest.AssertEqual(t, string(first), string(second))
 }
 
-func TestFileHeader_Open_AfterClose(t *testing.T) {
-	fh := &FileHeader{
-		Filename: "test.txt",
-		Size:     5,
-		File:     nil, // Simulate closed file
-	}
-
-	_, err := fh.Open()
-	zhtest.AssertError(t, err)
-	zhtest.AssertTrue(t, strings.Contains(err.Error(), "no longer available"))
-}
-
-func TestFileHeader_ReadAll_OpenError(t *testing.T) {
-	// Create a FileHeader with no internal file reference
-	fh := &FileHeader{
-		Filename: "test.txt",
-		Size:     5,
-		File:     nil, // Simulate closed/unavailable file
-	}
+func TestFileHeader_ReadAll_SizeOverflow(t *testing.T) {
+	src := parseTestFile(t, "test", "hello.txt", "Hello, World!")
+	// Declare a smaller size than the content to simulate a forged or
+	// mismatched size.
+	src.Size = 5
+	fh := NewFileHeader(src)
 
 	_, err := fh.ReadAll()
 	zhtest.AssertError(t, err)
-	zhtest.AssertTrue(t, strings.Contains(err.Error(), "no longer available"))
+	zhtest.AssertContains(t, err.Error(), "exceeds declared size")
+}
+
+func TestFileHeader_ReadAll_InvalidSize(t *testing.T) {
+	fh := &FileHeader{Filename: "test.txt", Size: -1}
+
+	_, err := fh.ReadAll()
+	zhtest.AssertError(t, err)
+	zhtest.AssertContains(t, err.Error(), "invalid size")
+}
+
+func TestFileHeader_Close(t *testing.T) {
+	src := parseTestFile(t, "test", "hello.txt", "Hello")
+	fh := NewFileHeader(src)
+
+	zhtest.AssertNoError(t, fh.Close())
+	zhtest.AssertNoError(t, fh.Close()) // idempotent
+
+	_, err := fh.Open()
+	zhtest.AssertError(t, err)
+	zhtest.AssertTrue(t, errors.Is(err, ErrFileClosed))
+
+	_, err = fh.ReadAll()
+	zhtest.AssertError(t, err)
+	zhtest.AssertTrue(t, errors.Is(err, ErrFileClosed))
+}
+
+func TestFileHeader_CloseClosesOpenedFiles(t *testing.T) {
+	// Force the file onto disk so closing the underlying handle is observable;
+	// in-memory multipart files have a no-op Close.
+	src := parseTestFileWithMemory(t, "test", "hello.txt", "Hello", 0)
+	fh := NewFileHeader(src)
+
+	file, err := fh.Open()
+	zhtest.AssertNoError(t, err)
+
+	zhtest.AssertNoError(t, fh.Close())
+
+	_, err = io.ReadAll(file)
+	zhtest.AssertError(t, err)
+}
+
+func TestFileHeader_CallerCloseThenFileHeaderClose(t *testing.T) {
+	src := parseTestFile(t, "test", "hello.txt", "Hello")
+	fh := NewFileHeader(src)
+
+	file, err := fh.Open()
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertNoError(t, file.Close())
+
+	// The handle was already closed by the caller, so closing the FileHeader
+	// must not report an error or double close it.
+	zhtest.AssertNoError(t, fh.Close())
+}
+
+func TestFileHeader_Open_NoSource(t *testing.T) {
+	fh := &FileHeader{Filename: "test.txt", Size: 5}
+
+	_, err := fh.Open()
+	zhtest.AssertError(t, err)
+	zhtest.AssertContains(t, err.Error(), "no content available")
 }

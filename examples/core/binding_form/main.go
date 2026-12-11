@@ -150,7 +150,7 @@ func contactFormHandler(w http.ResponseWriter, _ *http.Request) error {
 
 func contactHandler(w http.ResponseWriter, r *http.Request) error {
 	var form ContactForm
-	if err := zh.B.MultipartForm(r, &form, 32<<20); err != nil {
+	if err := zh.B.Multipart(r, &form); err != nil {
 		return zh.R.ProblemDetail(w, zh.NewProblemDetail(http.StatusBadRequest, err.Error()))
 	}
 
@@ -212,7 +212,7 @@ func uploadFormHandler(w http.ResponseWriter, _ *http.Request) error {
 
 func uploadHandler(w http.ResponseWriter, r *http.Request) error {
 	var form UploadForm
-	if err := zh.B.MultipartForm(r, &form, 32<<20); err != nil {
+	if err := zh.B.Multipart(r, &form); err != nil {
 		return zh.R.ProblemDetail(w, zh.NewProblemDetail(http.StatusBadRequest, err.Error()))
 	}
 

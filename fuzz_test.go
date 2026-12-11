@@ -2,8 +2,11 @@ package zerohttp
 
 import (
 	"bytes"
+	"mime"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -99,6 +102,87 @@ func FuzzMultipart(f *testing.F) {
 			Name string `form:"name"`
 			Age  int    `form:"age"`
 		}
-		_ = Bind.MultipartForm(req, &v, 1<<20)
+		_ = Bind.Multipart(req, &v, WithMaxMemory(1<<20))
+	})
+}
+
+func FuzzBindMediaType(f *testing.F) {
+	f.Add("application/json")
+	f.Add("APPLICATION/JSON; charset=utf-8")
+	f.Add("application/vnd.api+json")
+	f.Add("application/x-www-form-urlencoded")
+	f.Add("multipart/form-data; boundary=b")
+	f.Add("application/xml")
+	f.Add("text/plain")
+	f.Add("application/json; =")
+	f.Add("")
+	f.Add("   ")
+
+	f.Fuzz(func(t *testing.T, contentType string) {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"Alice"}`))
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+
+		var v struct {
+			Name string `json:"name"`
+		}
+		err := BindAndValidate(req, &v)
+
+		var supported bool
+		if strings.TrimSpace(contentType) == "" {
+			// No content type on a non-GET/HEAD request binds JSON.
+			supported = true
+		} else if mediaType, _, parseErr := mime.ParseMediaType(contentType); parseErr == nil {
+			switch {
+			case mediaType == "application/json", strings.HasSuffix(mediaType, "+json"):
+				supported = true
+			case mediaType == "application/x-www-form-urlencoded":
+				// The body is JSON, so parsing succeeds and binds empty values.
+				supported = true
+			case mediaType == "multipart/form-data":
+				// The body either contains no parts (parsed as an empty form)
+				// or fails as a bind error.
+				if err != nil && !IsBindError(err) {
+					t.Fatalf("multipart parse failure should be a bind error, got %v", err)
+				}
+				supported = true
+			}
+		}
+
+		if !supported && !IsUnsupportedMediaTypeError(err) {
+			t.Fatalf("content type %q should be unsupported, got %v", contentType, err)
+		}
+	})
+}
+
+func FuzzBindFormValues(f *testing.F) {
+	f.Add("name", "Alice")
+	f.Add("age", "30")
+	f.Add("age", "not-a-number")
+	f.Add("label", "x")
+	f.Add("unknown", "x")
+	f.Add("", "")
+
+	f.Fuzz(func(t *testing.T, key, value string) {
+		type Deep struct {
+			Name string `form:"name"`
+			Age  int    `form:"age"`
+		}
+		type Nested struct {
+			*Deep
+			Extra string `form:"extra"`
+		}
+		type Label string
+
+		var dst struct {
+			Nested
+			Label Label `form:"label"`
+		}
+
+		values := url.Values{key: {value}}
+		// Both policies must handle arbitrary input without panicking.
+		_ = bindValues(values, &dst, "form", bindConfig{unknownFields: UnknownFieldsIgnore})
+		_ = bindValues(values, &dst, "form", bindConfig{unknownFields: UnknownFieldsReject})
 	})
 }

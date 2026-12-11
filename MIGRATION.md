@@ -293,6 +293,47 @@ same body as GET, body-aware middleware such as ETag and compression runs
 normally, and net/http discards the body for HEAD. A panic before the response
 is committed produces a 500.
 
+### Request binding and multipart files
+
+Content types are parsed with `mime.ParseMediaType`. JSON and vendor types
+ending in `+json` are decoded as JSON, case-insensitively. An unsupported or
+malformed `Content-Type` now returns 415 instead of falling back to JSON.
+
+`BindAndValidate` and every binding method accept per-call options:
+
+| v1 | v2 |
+|---|---|
+| `Bind.MultipartForm(r, dst, maxMemory)` | `Bind.Multipart(r, dst, zh.WithMaxMemory(maxMemory))` |
+| `zh.BindPath(r, dst)` | `zh.Bind.Path(r, dst)` |
+| `PathBinder` interface | Removed; `Path` is part of `Binder` |
+
+Custom `Binder` implementations must add the variadic `...BindOption`
+parameter to `JSON`, `Form`, `Query`, and `Multipart`, add `Path`, and rename
+`MultipartForm` to `Multipart`.
+
+JSON still rejects unknown fields by default. Form, query, and multipart
+binding ignore unknown keys by default; pass
+`zh.WithUnknownFields(zh.UnknownFieldsReject)` to reject them, or
+`zh.UnknownFieldsIgnore` on JSON to allow extras. `WithMaxFiles` limits the
+number of multipart file parts.
+
+Embedded structs now follow `encoding/json`'s field selection. Pointer embeds
+are expanded and allocated on demand, the fixed four-level depth limit is gone,
+and a tag on an anonymous struct names it instead of flattening its fields.
+
+`FileHeader.File` is removed. Files are opened lazily: `FileHeader.Open`,
+`ReadAll`, and `Close` manage the handles, and `ReadAll` returns an error
+instead of silently truncating when the content is larger than `Size`. Opening
+a closed file returns `zh.ErrFileClosed`.
+
+```go
+var form UploadForm
+err := zh.Bind.Multipart(r, &form,
+    zh.WithMaxMemory(32<<20),
+    zh.WithMaxFiles(10),
+)
+```
+
 ### Server lifecycle
 
 `Start` now takes a context and is the only high-level entry point. It runs the

@@ -61,7 +61,7 @@ func uploadFormHandler(w http.ResponseWriter, _ *http.Request) error {
 func uploadHandler(w http.ResponseWriter, r *http.Request) error {
 	var form UploadForm
 
-	if err := zh.B.MultipartForm(r, &form, maxFormSize); err != nil {
+	if err := zh.B.Multipart(r, &form, zh.WithMaxMemory(maxFormSize)); err != nil {
 		return zh.R.ProblemDetail(w, zh.NewProblemDetail(400, "Failed to parse form"))
 	}
 

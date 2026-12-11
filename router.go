@@ -172,6 +172,31 @@ func handleHandlerError(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 
+	// Check for unsupported media types (415)
+	if ute, ok := errors.AsType[*validator.UnsupportedMediaTypeError](err); ok {
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON)
+		w.WriteHeader(http.StatusUnsupportedMediaType)
+
+		detail := "Unsupported Content-Type"
+		if ute.ContentType != "" {
+			contentType := ute.ContentType
+			if len(contentType) > 100 {
+				contentType = contentType[:100] + "..."
+			}
+			detail = "Unsupported Content-Type: " + contentType
+		}
+
+		response := map[string]any{
+			"title":  "Unsupported Media Type",
+			"status": http.StatusUnsupportedMediaType,
+			"detail": detail,
+		}
+		if encErr := json.NewEncoder(w).Encode(response); encErr != nil {
+			log.FromContext(r.Context()).Error("Failed to encode unsupported media type error response", "error", encErr)
+		}
+		return
+	}
+
 	// Check for binding errors (400)
 	if IsBindError(err) {
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON)

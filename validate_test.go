@@ -285,19 +285,224 @@ func TestBindAndValidate_EmptyJSONBodyUnknownLength(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 }
 
-func TestBindAndValidate_DefaultToJSON(t *testing.T) {
-	// Unknown content-type on POST should default to JSON
+func TestBindAndValidate_UnsupportedMediaType(t *testing.T) {
+	// An unknown content-type is rejected with 415 instead of falling back to
+	// JSON parsing.
 	req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(`{"name":"John"}`))
 	req.Header.Set(httpx.HeaderContentType, "application/xml")
 
-	type TestRequest struct {
+	var dst struct {
 		Name string `json:"name" validate:"required"`
 	}
-
-	var dst TestRequest
 	err := BindAndValidate(req, &dst)
+	zhtest.AssertError(t, err)
+	zhtest.AssertTrue(t, IsUnsupportedMediaTypeError(err))
+	zhtest.AssertFalse(t, IsBindError(err))
+
+	var ute *validator.UnsupportedMediaTypeError
+	zhtest.AssertTrue(t, errors.As(err, &ute))
+	zhtest.AssertEqual(t, "application/xml", ute.ContentType)
+}
+
+func TestBindAndValidate_MediaTypes(t *testing.T) {
+	type TestRequest struct {
+		Name string `json:"name" form:"name"`
+	}
+
+	tests := []struct {
+		name            string
+		contentType     string
+		body            string
+		wantName        string
+		wantUnsupported bool
+	}{
+		{
+			name:        "json",
+			contentType: "application/json",
+			body:        `{"name":"John"}`,
+			wantName:    "John",
+		},
+		{
+			name:        "json uppercase with charset",
+			contentType: "APPLICATION/JSON; charset=utf-8",
+			body:        `{"name":"John"}`,
+			wantName:    "John",
+		},
+		{
+			name:        "vendor json",
+			contentType: "application/vnd.api+json",
+			body:        `{"name":"John"}`,
+			wantName:    "John",
+		},
+		{
+			name:        "vendor json with charset",
+			contentType: "application/problem+json; charset=UTF-8",
+			body:        `{"name":"John"}`,
+			wantName:    "John",
+		},
+		{
+			name:        "uppercase vendor json",
+			contentType: "Application/Vnd.Api+Json",
+			body:        `{"name":"John"}`,
+			wantName:    "John",
+		},
+		{
+			name:        "form",
+			contentType: "application/x-www-form-urlencoded",
+			body:        "name=John",
+			wantName:    "John",
+		},
+		{
+			name:            "xml is unsupported",
+			contentType:     "application/xml",
+			body:            `<name>John</name>`,
+			wantUnsupported: true,
+		},
+		{
+			name:            "plain text is unsupported",
+			contentType:     "text/plain",
+			body:            "John",
+			wantUnsupported: true,
+		},
+		{
+			name:            "json suffix only counts as a suffix",
+			contentType:     "application/jsonx",
+			body:            `{"name":"John"}`,
+			wantUnsupported: true,
+		},
+		{
+			name:            "malformed content type",
+			contentType:     "application/json; =",
+			body:            `{"name":"John"}`,
+			wantUnsupported: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(tt.body))
+			req.Header.Set(httpx.HeaderContentType, tt.contentType)
+
+			var dst TestRequest
+			err := BindAndValidate(req, &dst)
+
+			if tt.wantUnsupported {
+				zhtest.AssertError(t, err)
+				zhtest.AssertTrue(t, IsUnsupportedMediaTypeError(err))
+				return
+			}
+
+			zhtest.AssertNoError(t, err)
+			zhtest.AssertEqual(t, tt.wantName, dst.Name)
+		})
+	}
+}
+
+func TestBindAndValidate_UnknownFieldPolicy(t *testing.T) {
+	type TestRequest struct {
+		Name string `json:"name" form:"name" query:"name"`
+	}
+
+	t.Run("json rejects unknown fields by default", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(`{"name":"John","extra":"x"}`))
+		req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+
+		var dst TestRequest
+		err := BindAndValidate(req, &dst)
+		zhtest.AssertError(t, err)
+		zhtest.AssertTrue(t, IsUnknownFieldError(err))
+	})
+
+	t.Run("json ignore option", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(`{"name":"John","extra":"x"}`))
+		req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+
+		var dst TestRequest
+		err := BindAndValidate(req, &dst, WithUnknownFields(UnknownFieldsIgnore))
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertEqual(t, "John", dst.Name)
+	})
+
+	t.Run("form ignores unknown keys by default", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader("name=John&extra=x"))
+		req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationFormURLEncoded)
+
+		var dst TestRequest
+		err := BindAndValidate(req, &dst)
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertEqual(t, "John", dst.Name)
+	})
+
+	t.Run("form strict option", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader("name=John&extra=x"))
+		req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationFormURLEncoded)
+
+		var dst TestRequest
+		err := BindAndValidate(req, &dst, WithUnknownFields(UnknownFieldsReject))
+		zhtest.AssertError(t, err)
+		zhtest.AssertTrue(t, IsUnknownFieldError(err))
+
+		var ufe *validator.UnknownFieldError
+		zhtest.AssertTrue(t, errors.As(err, &ufe))
+		zhtest.AssertEqual(t, "extra", ufe.Field)
+	})
+
+	t.Run("query ignores unknown keys by default", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/test?name=John&extra=x", nil)
+
+		var dst TestRequest
+		err := BindAndValidate(req, &dst)
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertEqual(t, "John", dst.Name)
+	})
+
+	t.Run("query strict option", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/test?name=John&extra=x", nil)
+
+		var dst TestRequest
+		err := BindAndValidate(req, &dst, WithUnknownFields(UnknownFieldsReject))
+		zhtest.AssertError(t, err)
+		zhtest.AssertTrue(t, IsUnknownFieldError(err))
+	})
+
+	t.Run("form strict reports the first key in sorted order", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader("z=1&name=John&a=2"))
+		req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationFormURLEncoded)
+
+		var dst TestRequest
+		err := BindAndValidate(req, &dst, WithUnknownFields(UnknownFieldsReject))
+
+		var ufe *validator.UnknownFieldError
+		zhtest.AssertTrue(t, errors.As(err, &ufe))
+		zhtest.AssertEqual(t, "a", ufe.Field)
+	})
+}
+
+func TestUnsupportedMediaTypeHTTPResponse(t *testing.T) {
+	handler := HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		var req struct {
+			Name string `json:"name"`
+		}
+		return BindAndValidate(r, &req)
+	})
+
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	resp, err := http.Post(server.URL, "application/xml", strings.NewReader("<name>John</name>"))
 	zhtest.AssertNoError(t, err)
-	zhtest.AssertEqual(t, "John", dst.Name)
+	defer func() { _ = resp.Body.Close() }()
+
+	zhtest.AssertEqual(t, http.StatusUnsupportedMediaType, resp.StatusCode)
+	zhtest.AssertEqual(t, httpx.MIMEApplicationProblemJSON, resp.Header.Get(httpx.HeaderContentType))
+
+	var result map[string]any
+	err = json.NewDecoder(resp.Body).Decode(&result)
+	zhtest.AssertNoError(t, err)
+
+	zhtest.AssertEqual(t, "Unsupported Media Type", result["title"])
+	zhtest.AssertEqual(t, float64(http.StatusUnsupportedMediaType), result["status"])
+	zhtest.AssertContains(t, result["detail"].(string), "application/xml")
 }
 
 func TestBindAndValidate_NoContentType(t *testing.T) {
