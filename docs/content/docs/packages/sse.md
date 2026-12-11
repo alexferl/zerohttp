@@ -91,7 +91,8 @@ app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) e
     hub.Register(r.Context(), stream)
     defer hub.Unregister(r.Context(), stream)
 
-    <-r.Context().Done()
+    // Done also closes when a hub or the server closes the connection.
+    <-stream.Done()
     return nil
 }))
 
@@ -100,6 +101,11 @@ hub.BroadcastTo(ctx, "orders", sse.Event{Name: "update", Data: []byte("new order
 ```
 
 The `Broadcaster` interface allows custom implementations, for example a Redis-backed hub for multi-instance deployments. Broadcasts are written to connections concurrently in bounded workers, with each write bounded by `Hub.WriteTimeout`, so one slow client does not delay the rest. `Hub` also exposes `OnBroadcast` and `OnBroadcastTo` hooks.
+
+`Connection.Done` returns a channel closed when the connection ends. Unlike
+`r.Context().Done()`, it also unblocks the handler when the hub or server closes
+the connection, for example after a failed broadcast, so hub handlers should
+wait on `stream.Done()`.
 
 ## Event replay
 
@@ -125,7 +131,20 @@ app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) e
 }))
 ```
 
-`WithReplay` reads `Last-Event-ID` and replays newer events before the handler continues. `Store` assigns an ID and returns the event so it can be broadcast.
+`WithReplay` validates the replay prerequisites, including the `Last-Event-ID`
+format, before committing the SSE response, so an invalid request can still
+return a normal HTTP error. It then replays newer events before the handler
+continues. `Store` assigns an ID and returns the event so it can be broadcast.
+
+When the stream also joins a hub, pass `sse.WithHub`:
+
+```go
+stream, err := sse.WithReplay(w, r, replayer, sse.WithHub(hub))
+```
+
+The connection is registered before replay starts. Broadcasts made during the
+replay are buffered and delivered afterwards, and events whose IDs were already
+replayed are skipped, so live events are neither lost nor duplicated.
 
 ## Low-level writer
 

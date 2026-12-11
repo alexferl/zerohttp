@@ -32,6 +32,7 @@ var _ Broadcaster = (*Hub)(nil)
 type Hub struct {
 	connections   map[*SSE]struct{}
 	topics        map[string]map[*SSE]struct{}
+	held          map[*SSE][]Event // connections catching up during replay
 	mu            sync.RWMutex
 	OnBroadcast   func(event Event)
 	OnBroadcastTo func(topic string, event Event)
@@ -52,6 +53,7 @@ func NewHub() *Hub {
 	return &Hub{
 		connections:  make(map[*SSE]struct{}),
 		topics:       make(map[string]map[*SSE]struct{}),
+		held:         make(map[*SSE][]Event),
 		WriteTimeout: DefaultWriteTimeout,
 	}
 }
@@ -75,6 +77,7 @@ func (h *Hub) Register(_ context.Context, s *SSE) {
 func (h *Hub) Unregister(_ context.Context, s *SSE) {
 	h.mu.Lock()
 	delete(h.connections, s)
+	delete(h.held, s)
 	for topic, subs := range h.topics {
 		delete(subs, s)
 		if len(subs) == 0 {
@@ -86,6 +89,81 @@ func (h *Hub) Unregister(_ context.Context, s *SSE) {
 
 	if onUnregister != nil {
 		onUnregister(s)
+	}
+}
+
+// RegisterWithReplay registers s with the hub and replays events after afterID
+// before live broadcast delivery starts. Broadcasts made during the replay are
+// buffered and flushed afterwards, and events whose IDs were already replayed
+// are skipped. With an empty afterID it is equivalent to Register.
+//
+// On error the connection is unregistered and the caller should close s.
+func (h *Hub) RegisterWithReplay(ctx context.Context, s *SSE, replayer Replayer, afterID string) error {
+	if err := validateReplayPrerequisites(replayer, afterID); err != nil {
+		return err
+	}
+	return h.registerWithReplay(ctx, s, replayer, afterID)
+}
+
+func (h *Hub) registerWithReplay(ctx context.Context, s *SSE, replayer Replayer, afterID string) error {
+	if afterID == "" {
+		h.Register(ctx, s)
+		return nil
+	}
+
+	h.mu.Lock()
+	if h.held == nil {
+		h.held = make(map[*SSE][]Event)
+	}
+	h.connections[s] = struct{}{}
+	h.held[s] = nil
+	h.mu.Unlock()
+
+	replayed := make(map[string]struct{})
+	_, err := replayer.Replay(afterID, func(event Event) error {
+		if event.ID != "" {
+			replayed[event.ID] = struct{}{}
+		}
+		return s.Send(event)
+	})
+	if err != nil {
+		h.Unregister(ctx, s)
+		return err
+	}
+	if err := h.flushHeld(s, replayed); err != nil {
+		h.Unregister(ctx, s)
+		return err
+	}
+	return nil
+}
+
+// flushHeld sends buffered broadcasts until the connection is no longer held.
+// Events with a replayed ID are skipped so a broadcast that raced with the
+// replay does not deliver the same event twice.
+func (h *Hub) flushHeld(s *SSE, replayed map[string]struct{}) error {
+	for {
+		h.mu.Lock()
+		events, ok := h.held[s]
+		if !ok {
+			h.mu.Unlock()
+			return nil
+		}
+		if len(events) == 0 {
+			delete(h.held, s)
+			h.mu.Unlock()
+			return nil
+		}
+		h.held[s] = nil
+		h.mu.Unlock()
+
+		for _, event := range events {
+			if _, seen := replayed[event.ID]; seen && event.ID != "" {
+				continue
+			}
+			if err := h.send(s, event); err != nil {
+				return err
+			}
+		}
 	}
 }
 
@@ -161,6 +239,23 @@ func (h *Hub) BroadcastTo(ctx context.Context, topic string, event Event) {
 // is bounded by WriteTimeout, so one slow client occupies one worker instead
 // of delaying every subscriber behind it.
 func (h *Hub) deliver(ctx context.Context, connections []*SSE, event Event) {
+	if len(connections) == 0 {
+		return
+	}
+
+	// Connections catching up during replay buffer broadcasts instead of
+	// receiving them, so replay and live delivery cannot interleave.
+	h.mu.Lock()
+	live := make([]*SSE, 0, len(connections))
+	for _, conn := range connections {
+		if held, ok := h.held[conn]; ok {
+			h.held[conn] = append(held, event)
+			continue
+		}
+		live = append(live, conn)
+	}
+	h.mu.Unlock()
+	connections = live
 	if len(connections) == 0 {
 		return
 	}

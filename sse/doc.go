@@ -55,7 +55,8 @@
 //	    hub.Register(r.Context(), stream)
 //	    defer hub.Unregister(r.Context(), stream)
 //
-//	    <-r.Context().Done()
+//	    // Done also closes when a hub or the server closes the connection.
+//	    <-stream.Done()
 //	    return nil
 //	})
 //
@@ -75,25 +76,29 @@
 //	replayer := sse.NewMemoryReplayer(1000, time.Hour) // Keep 1000 events for 1 hour
 //
 //	app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-//	    stream, err := sse.New(w, r)
+//	    // Invalid Last-Event-ID values return an error before the SSE response
+//	    // is committed.
+//	    stream, err := sse.WithReplay(w, r, replayer)
 //	    if err != nil {
 //	        return err
 //	    }
 //	    defer stream.Close()
 //
-//	    // Replay missed events
-//	    lastID := r.Header.Get("Last-Event-ID")
-//	    if lastID != "" {
-//	        replayer.Replay(lastID, stream.Send)
-//	    }
-//
 //	    // Start listening for new events
 //	    for msg := range messages {
 //	        event := replayer.Store(sse.Event{Name: "message", Data: []byte(msg)})
-//	        stream.Send(event)
+//	        if err := stream.Send(event); err != nil {
+//	            return nil
+//	        }
 //	    }
 //	    return nil
 //	})
+//
+// When the stream also participates in a hub, pass sse.WithHub. The connection
+// is registered before replay, and broadcasts made during replay are buffered
+// and delivered afterwards without duplicate IDs:
+//
+//	stream, err := sse.WithReplay(w, r, replayer, sse.WithHub(hub))
 //
 // # Custom Provider
 //

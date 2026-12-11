@@ -20,8 +20,34 @@ type Replayer interface {
 	Replay(afterID string, send func(Event) error) (int, error)
 }
 
-// Ensure MemoryReplayer implements Replayer
-var _ Replayer = (*MemoryReplayer)(nil)
+// ReplayIDValidator is an optional interface for Replayer implementations
+// that can validate a Last-Event-ID without sending events. WithReplay calls
+// it before writing the SSE response, so an invalid ID can still return a
+// normal HTTP error.
+type ReplayIDValidator interface {
+	ValidateReplayID(afterID string) error
+}
+
+// Ensure MemoryReplayer implements Replayer and ReplayIDValidator
+var (
+	_ Replayer          = (*MemoryReplayer)(nil)
+	_ ReplayIDValidator = (*MemoryReplayer)(nil)
+)
+
+// validateReplayPrerequisites checks everything WithReplay needs before any
+// response bytes are written.
+func validateReplayPrerequisites(replayer Replayer, afterID string) error {
+	if afterID == "" {
+		return nil
+	}
+	if replayer == nil {
+		return fmt.Errorf("sse: Last-Event-ID header present but no replayer configured")
+	}
+	if validator, ok := replayer.(ReplayIDValidator); ok {
+		return validator.ValidateReplayID(afterID)
+	}
+	return nil
+}
 
 // MemoryReplayer stores events in memory with a circular buffer.
 // Events can be limited by max count and/or TTL.
@@ -87,15 +113,25 @@ func (r *MemoryReplayer) Store(event Event) Event {
 	return event
 }
 
+// ValidateReplayID reports whether afterID is a valid numeric event ID.
+func (r *MemoryReplayer) ValidateReplayID(afterID string) error {
+	if afterID == "" {
+		return nil
+	}
+	if _, err := strconv.ParseInt(afterID, 10, 64); err != nil {
+		return fmt.Errorf("sse: invalid Last-Event-ID: %w", err)
+	}
+	return nil
+}
+
 // Replay sends all events after the given ID to the provided send function.
 func (r *MemoryReplayer) Replay(afterID string, send func(Event) error) (int, error) {
+	if err := r.ValidateReplayID(afterID); err != nil {
+		return 0, err
+	}
 	startID := int64(0)
 	if afterID != "" {
-		var err error
-		startID, err = strconv.ParseInt(afterID, 10, 64)
-		if err != nil {
-			return 0, fmt.Errorf("sse: invalid Last-Event-ID: %w", err)
-		}
+		startID, _ = strconv.ParseInt(afterID, 10, 64)
 	}
 
 	// Snapshot events under lock, then release before I/O
@@ -118,25 +154,56 @@ func (r *MemoryReplayer) Replay(afterID string, send func(Event) error) (int, er
 	return count, nil
 }
 
-// WithReplay creates a new SSE connection and replays missed events if Last-Event-ID header is present.
-// After replay completes, the connection is ready for new events.
-func WithReplay(w http.ResponseWriter, r *http.Request, replayer Replayer) (*SSE, error) {
+// ReplayOption configures WithReplay.
+type ReplayOption func(*replayOptions)
+
+type replayOptions struct {
+	hub *Hub
+}
+
+// WithHub registers the connection with h as part of WithReplay. Broadcasts
+// made while events are replayed are buffered and delivered after the replay,
+// skipping events whose IDs were already replayed. Without WithHub the caller
+// is responsible for registering the returned stream.
+func WithHub(h *Hub) ReplayOption {
+	return func(o *replayOptions) { o.hub = h }
+}
+
+// WithReplay creates a new SSE connection and replays missed events if the
+// Last-Event-ID header is present. Replay prerequisites, including the ID
+// itself when the replayer implements ReplayIDValidator, are checked before
+// the SSE response is committed, so an invalid request can still return a
+// normal HTTP error.
+//
+// Use WithHub to register the connection before replaying. Broadcasts made
+// during replay are then buffered instead of interleaving with replayed
+// events.
+func WithReplay(w http.ResponseWriter, r *http.Request, replayer Replayer, opts ...ReplayOption) (*SSE, error) {
+	lastEventID := r.Header.Get(httpx.HeaderLastEventId)
+	if err := validateReplayPrerequisites(replayer, lastEventID); err != nil {
+		return nil, err
+	}
+
+	var options replayOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
+
 	stream, err := New(w, r)
 	if err != nil {
 		return nil, err
 	}
 
-	// Check for Last-Event-ID header for replay
-	lastEventID := r.Header.Get(httpx.HeaderLastEventId)
-	if lastEventID != "" {
-		if replayer == nil {
+	if options.hub != nil {
+		if err := options.hub.registerWithReplay(r.Context(), stream, replayer, lastEventID); err != nil {
 			_ = stream.Close()
-			return nil, fmt.Errorf("sse: Last-Event-ID header present but no replayer configured")
+			return nil, fmt.Errorf("sse: replay failed: %w", err)
 		}
-		_, err := replayer.Replay(lastEventID, func(event Event) error {
-			return stream.Send(event)
-		})
-		if err != nil {
+		return stream, nil
+	}
+
+	if lastEventID != "" {
+		if _, err := replayer.Replay(lastEventID, stream.Send); err != nil {
 			_ = stream.Close()
 			return nil, fmt.Errorf("sse: replay failed: %w", err)
 		}

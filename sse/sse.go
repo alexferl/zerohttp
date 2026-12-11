@@ -32,6 +32,12 @@ type Connection interface {
 	// SetRetry sets the default reconnection time for this connection.
 	// Affects subsequent events without explicit Retry value.
 	SetRetry(d time.Duration) error
+
+	// Done returns a channel that is closed when the connection is closed,
+	// including a close initiated by the server, a hub, or the client
+	// disconnecting. Handlers should select on it instead of only
+	// r.Context().Done(), which is not cancelled by a hub-initiated close.
+	Done() <-chan struct{}
 }
 
 // Event represents a single SSE event
@@ -237,6 +243,13 @@ func (s *SSE) SendComment(comment string) error {
 
 	s.flusher.Flush()
 	return nil
+}
+
+// Done returns a channel that is closed when the connection is closed.
+// It is closed by Close, including a close initiated by a hub after a failed
+// broadcast, and when the request context is cancelled.
+func (s *SSE) Done() <-chan struct{} {
+	return s.closed
 }
 
 // Close signals the SSE connection is done.
