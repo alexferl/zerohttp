@@ -32,8 +32,8 @@ type Identity struct {
 // Config configures API key authentication middleware.
 type Config struct {
 	// Keys is the static set of accepted API keys. Exactly one of Keys or
-	// Lookup must be set. Secrets are hashed in memory and compared in constant
-	// time against every configured key.
+	// Lookup must be set. Secrets are stored as keyed hashes in memory and
+	// compared in constant time against every configured key.
 	Keys []Key
 
 	// Lookup resolves a presented key dynamically. Exactly one of Keys or

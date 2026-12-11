@@ -2,6 +2,8 @@ package apikeyauth
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
@@ -74,9 +76,13 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		headerName = httpx.HeaderXAPIKey
 	}
 
-	var keys []compiledKey
+	var (
+		keys      []compiledKey
+		lookupKey []byte
+	)
 	if c.Lookup == nil {
-		keys = compileKeys(c.Keys)
+		lookupKey = newLookupKey()
+		keys = compileKeys(c.Keys, lookupKey)
 	}
 
 	errorHandler := c.ErrorHandler
@@ -118,7 +124,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 					return
 				}
 			} else {
-				identity, ok = matchKey(keys, presented)
+				identity, ok = matchKey(keys, lookupKey, presented)
 			}
 			if !ok {
 				reg.Counter("api_key_auth_requests_total", "result").WithLabelValues("invalid").Inc()
@@ -138,7 +144,27 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	}
 }
 
-func compileKeys(keys []Key) []compiledKey {
+// newLookupKey returns a random key for hashing configured secrets. A keyed
+// hash keeps the in-memory digests from being useful without the middleware's
+// process-local key.
+func newLookupKey() []byte {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		panic("apikeyauth: failed to generate lookup key: " + err.Error())
+	}
+	return key
+}
+
+// hashSecret returns the keyed digest used for lookup and duplicate detection.
+func hashSecret(lookupKey []byte, secret string) [sha256.Size]byte {
+	mac := hmac.New(sha256.New, lookupKey)
+	_, _ = mac.Write([]byte(secret))
+	var out [sha256.Size]byte
+	copy(out[:], mac.Sum(nil))
+	return out
+}
+
+func compileKeys(keys []Key, lookupKey []byte) []compiledKey {
 	if len(keys) == 0 {
 		panic("apikeyauth: at least one key is required")
 	}
@@ -163,7 +189,7 @@ func compileKeys(keys []Key) []compiledKey {
 			scopesByID[key.ID] = slices.Clone(key.Scopes)
 		}
 
-		hash := sha256.Sum256([]byte(key.Secret))
+		hash := hashSecret(lookupKey, key.Secret)
 		if id, ok := idsBySecret[hash]; ok && id != key.ID {
 			panic(fmt.Sprintf("apikeyauth: the same secret is assigned to key IDs %q and %q", id, key.ID))
 		}
@@ -184,8 +210,8 @@ func compileKeys(keys []Key) []compiledKey {
 // matchKey compares the presented key against every configured key in constant
 // time. It deliberately does not stop at the first match, so the number of
 // comparisons does not reveal which key matched.
-func matchKey(keys []compiledKey, presented string) (Identity, bool) {
-	presentedHash := sha256.Sum256([]byte(presented))
+func matchKey(keys []compiledKey, lookupKey []byte, presented string) (Identity, bool) {
+	presentedHash := hashSecret(lookupKey, presented)
 
 	var (
 		match    int
