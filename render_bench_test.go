@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
-	"go.zerohttp.dev/zerohttp/v2/internal/problem"
+	"go.zerohttp.dev/zerohttp/v2/problem"
 )
 
 // BenchmarkRenderer_JSON_Baseline compares JSON() method vs stdlib json.NewEncoder directly

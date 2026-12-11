@@ -14,9 +14,9 @@ import (
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
-	"go.zerohttp.dev/zerohttp/v2/internal/problem"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 	"go.zerohttp.dev/zerohttp/v2/log"
+	"go.zerohttp.dev/zerohttp/v2/problem"
 	"go.zerohttp.dev/zerohttp/v2/validator"
 )
 

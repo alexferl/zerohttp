@@ -617,7 +617,7 @@ func (m *mockValidator) Struct(dst any) error {
 	return m.structErr
 }
 
-func (m *mockValidator) Register(name string, fn func(reflect.Value, string) error) {
+func (m *mockValidator) Register(name string, fn func(reflect.Value, string) error, _ ...RegisterOption) {
 	m.registerCalled = true
 	m.lastName = name
 }

@@ -47,16 +47,16 @@ import (
 	"net/url"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2"
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
-	"go.zerohttp.dev/zerohttp/v2/internal/problem"
+	"go.zerohttp.dev/zerohttp/v2/internal/negotiate"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 	"go.zerohttp.dev/zerohttp/v2/middleware/deprecation"
+	"go.zerohttp.dev/zerohttp/v2/problem"
 )
 
 // DefaultHeader is the request header used to negotiate a version when the
@@ -442,7 +442,7 @@ func (v *Versioning) unsupportedVersion(w http.ResponseWriter, r *http.Request, 
 // Accept header. It returns ok=false when the client requested only vendor
 // media types with unsupported versions.
 func (v *Versioning) negotiateAccept(r *http.Request) (version, contentType string, ok bool) {
-	entries := parseAccept(r.Header.Values(httpx.HeaderAccept))
+	entries := negotiate.Parse(r.Header.Values(httpx.HeaderAccept))
 
 	bestVersion := ""
 	bestQ := -1.0
@@ -451,25 +451,29 @@ func (v *Versioning) negotiateAccept(r *http.Request) (version, contentType stri
 	fallback := false
 
 	for _, entry := range entries {
-		switch entry.mediaType {
+		if entry.Q <= 0 {
+			continue // honor q=0 refusals
+		}
+
+		switch entry.MediaType {
 		case httpx.MIMEApplicationJSON, "application/*", "*/*":
 			fallback = true
 			continue
 		}
 
-		if !v.isVersionMediaType(entry.mediaType) {
+		if !v.isVersionMediaType(entry.MediaType) {
 			continue
 		}
 		hasVendor = true
 
-		name, found := v.versionFromMediaType(entry.mediaType)
+		name, found := v.versionFromMediaType(entry.MediaType)
 		if !found {
 			continue
 		}
-		if entry.q > bestQ || (entry.q == bestQ && entry.index < bestIndex) {
+		if entry.Q > bestQ || (entry.Q == bestQ && entry.Index < bestIndex) {
 			bestVersion = name
-			bestQ = entry.q
-			bestIndex = entry.index
+			bestQ = entry.Q
+			bestIndex = entry.Index
 		}
 	}
 
@@ -480,72 +484,6 @@ func (v *Versioning) negotiateAccept(r *http.Request) (version, contentType stri
 		return "", "", false
 	}
 	return "", "", true
-}
-
-type acceptEntry struct {
-	mediaType string
-	q         float64
-	index     int
-}
-
-func parseAccept(values []string) []acceptEntry {
-	var entries []acceptEntry
-	for _, value := range values {
-		for _, part := range splitAccept(value) {
-			mediaType, params, err := mime.ParseMediaType(strings.TrimSpace(part))
-			if err != nil {
-				continue
-			}
-
-			q := 1.0
-			if raw, ok := params["q"]; ok {
-				parsed, err := strconv.ParseFloat(raw, 64)
-				if err != nil {
-					continue
-				}
-				q = parsed
-			}
-			if q <= 0 {
-				continue
-			}
-
-			entries = append(entries, acceptEntry{
-				mediaType: mediaType,
-				q:         q,
-				index:     len(entries),
-			})
-		}
-	}
-	return entries
-}
-
-// splitAccept splits an Accept header on commas, ignoring commas inside
-// quoted parameter values.
-func splitAccept(value string) []string {
-	var (
-		parts   []string
-		current strings.Builder
-		quoted  bool
-	)
-
-	for _, r := range value {
-		switch r {
-		case '"':
-			quoted = !quoted
-			current.WriteRune(r)
-		case ',':
-			if quoted {
-				current.WriteRune(r)
-				continue
-			}
-			parts = append(parts, current.String())
-			current.Reset()
-		default:
-			current.WriteRune(r)
-		}
-	}
-	parts = append(parts, current.String())
-	return parts
 }
 
 func (v *Versioning) isVersionMediaType(mediaType string) bool {

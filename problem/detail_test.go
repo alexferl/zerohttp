@@ -281,6 +281,19 @@ func TestAcceptsJSON(t *testing.T) {
 		{"vendor json type", "application/vnd.api.v1+json", true},
 		{"vendor json with quality", "application/vnd.api.v1+json;q=0.9", true},
 		{"vendor json vs html", "text/html;q=0.9,application/vnd.api.v1+json;q=0.8", false},
+		{"uppercase json", "APPLICATION/JSON", true},
+		{"mixed case vendor json", "Application/Vnd.Api.V1+Json", true},
+		{"application wildcard", "application/*", true},
+		{"application wildcard with quality", "application/*;q=0.7", true},
+		{"application wildcard refusal", "application/*;q=0", false},
+		{"application wildcard refusal with full wildcard", "application/*;q=0, */*", false},
+		{"application wildcard vs html", "application/*;q=0.5, text/html;q=0.9", false},
+		{"application suffix wildcard", "application/*+json", true},
+		{"application suffix wildcard refusal", "application/*+json;q=0", false},
+		{"problem json refusal with wildcard", "application/problem+json;q=0, */*", false},
+		{"explicit json beats lower wildcard", "application/json;q=0.5, */*;q=0.4", true},
+		{"wildcard html preference", "application/json;q=0.5, */*;q=0.9", false},
+		{"malformed only defaults to json", "not a media type", true},
 	}
 
 	for _, tt := range tests {
@@ -441,4 +454,17 @@ func TestDetail_RenderAuto_StatusWithoutBody(t *testing.T) {
 	zhtest.AssertEqual(t, http.StatusNoContent, w.Code)
 	zhtest.AssertEmpty(t, w.Body.String())
 	zhtest.AssertEmpty(t, w.Header().Get(httpx.HeaderContentType))
+}
+
+func TestAcceptsJSON_MultipleHeaderValues(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Add(httpx.HeaderAccept, "text/html;q=0.9")
+	req.Header.Add(httpx.HeaderAccept, "application/json;q=0.8")
+
+	zhtest.AssertEqual(t, false, AcceptsJSON(req))
+
+	req.Header.Set(httpx.HeaderAccept, "text/html;q=0.5")
+	req.Header.Add(httpx.HeaderAccept, "application/json;q=0.8")
+
+	zhtest.AssertEqual(t, true, AcceptsJSON(req))
 }

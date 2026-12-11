@@ -302,7 +302,8 @@ func (v *recordingValidator) Struct(any) error {
 	return v.err
 }
 
-func (v *recordingValidator) Register(string, func(reflect.Value, string) error) {}
+func (v *recordingValidator) Register(string, func(reflect.Value, string) error, ...validator.RegisterOption) {
+}
 
 func TestHandler_UsesConfiguredValidator(t *testing.T) {
 	v := &recordingValidator{err: validator.ValidationErrors{"": {"always fails"}}}

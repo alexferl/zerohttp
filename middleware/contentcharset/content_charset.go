@@ -7,7 +7,7 @@ import (
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
-	"go.zerohttp.dev/zerohttp/v2/internal/problem"
+	"go.zerohttp.dev/zerohttp/v2/problem"
 )
 
 // New creates a content charset middleware with the provided configuration that validates request charset and returns

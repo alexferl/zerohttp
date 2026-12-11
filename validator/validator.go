@@ -1,11 +1,13 @@
 package validator
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 )
 
@@ -29,16 +31,35 @@ var (
 // interfaces that declare Register with the same function signature.
 type ValidationFunc = func(value reflect.Value, param string) error
 
+// RegisterOption configures [Validator.Register].
+type RegisterOption func(*registerOptions)
+
+type registerOptions struct {
+	override bool
+}
+
+// WithOverride allows Register to replace an existing rule, including a
+// built-in one. Without it, Register panics when the name is already
+// registered.
+func WithOverride() RegisterOption {
+	return func(opts *registerOptions) {
+		opts.override = true
+	}
+}
+
 // Validator handles struct validation using reflection and struct tags.
 type Validator interface {
 	// Struct validates a struct using `validate` struct tags.
 	// It returns a ValidationErrors containing all validation failures,
-	// or nil if the struct is valid.
+	// or nil if the struct is valid. A nil, nil pointer, or non-struct
+	// destination returns a plain error instead of ValidationErrors.
 	Struct(dst any) error
 
 	// Register adds a custom validation function with the given name.
 	// The name can be used in struct tags like `validate:"customName"`.
-	Register(name string, fn ValidationFunc)
+	// Register panics if the name is already registered, including a
+	// built-in name. Pass [WithOverride] to replace an existing rule.
+	Register(name string, fn ValidationFunc, opts ...RegisterOption)
 }
 
 // Ensure defaultValidator implements Validator
@@ -47,6 +68,7 @@ var _ Validator = (*defaultValidator)(nil)
 // defaultValidator implements the Validator interface
 type defaultValidator struct {
 	validators atomic.Value // stores map[string]ValidationFunc
+	registerMu sync.Mutex   // serializes copy-on-write registration
 }
 
 // New creates a new validator instance with built-in validation rules.
@@ -60,19 +82,19 @@ func New() Validator {
 // Struct validates a struct using `validate` struct tags.
 func (v *defaultValidator) Struct(dst any) error {
 	if dst == nil {
-		return ValidationErrors{"": {"nil value"}}
+		return errors.New("validator: nil value")
 	}
 
 	val := reflect.ValueOf(dst)
 	if val.Kind() == reflect.Pointer {
 		if val.IsNil() {
-			return ValidationErrors{"": {"nil pointer"}}
+			return errors.New("validator: nil pointer")
 		}
 		val = val.Elem()
 	}
 
 	if val.Kind() != reflect.Struct {
-		return ValidationErrors{"": {fmt.Sprintf("expected struct, got %s", val.Kind())}}
+		return fmt.Errorf("validator: expected struct, got %s", val.Kind())
 	}
 
 	errs := make(ValidationErrors)
@@ -339,8 +361,26 @@ func parseTag(tag string) []validationRule {
 }
 
 // Register adds a custom validation function.
-func (v *defaultValidator) Register(name string, fn ValidationFunc) {
+func (v *defaultValidator) Register(name string, fn ValidationFunc, opts ...RegisterOption) {
+	if fn == nil {
+		panic("validator: nil validation function for " + name)
+	}
+
+	var cfg registerOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+
+	v.registerMu.Lock()
+	defer v.registerMu.Unlock()
+
 	old := v.validators.Load().(map[string]ValidationFunc)
+	if _, exists := old[name]; exists && !cfg.override {
+		panic(fmt.Sprintf("validator: %q is already registered; use WithOverride to replace it", name))
+	}
+
 	newMap := make(map[string]ValidationFunc, len(old)+1)
 	maps.Copy(newMap, old)
 	newMap[name] = fn

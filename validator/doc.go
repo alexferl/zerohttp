@@ -13,7 +13,7 @@
 //
 //	min        - Minimum length (runes)
 //	max        - Maximum length (runes)
-//	len        - Exact length
+//	len        - Exact length (runes for strings, items for collections)
 //	contains   - Contains substring
 //	startswith - Starts with prefix
 //	endswith   - Ends with suffix
@@ -56,8 +56,8 @@
 //	ipv4     - IPv4 address
 //	ipv6     - IPv6 address
 //	cidr     - CIDR notation
-//	hostname - RFC 952 hostname
-//	uri      - Absolute URI
+//	hostname - RFC 1123 hostname (max 253 characters)
+//	uri      - Absolute URI (scheme required)
 //	url      - HTTP/HTTPS URL
 //
 // Collection validators:

@@ -1,7 +1,7 @@
 package zerohttp
 
 import (
-	"go.zerohttp.dev/zerohttp/v2/internal/problem"
+	"go.zerohttp.dev/zerohttp/v2/problem"
 )
 
 // ProblemDetail is an alias to problem.Detail.

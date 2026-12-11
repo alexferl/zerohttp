@@ -334,6 +334,44 @@ err := zh.Bind.Multipart(r, &form,
 )
 ```
 
+### Rendering, validation, and Accept headers
+
+`ProblemDetail`, `ValidationError`, and their constructors moved from
+`internal/problem` to the public `zerohttp.dev/zerohttp/v2/problem` package.
+The root aliases (`zh.ProblemDetail`, `zh.ValidationError`,
+`zh.NewProblemDetail`, and `zh.NewValidationProblemDetail`) remain.
+
+The `Renderer` interface is split into capability interfaces such as
+`JSONRenderer`, `TextRenderer`, `FileRenderer`, and `ProblemRenderer`.
+`Renderer` embeds all of them and still describes the default `zh.Render`
+instance. Custom renderers only need the capabilities they use.
+
+`RenderAndValidate` now validates structs and slices or arrays of structs.
+Nil values, scalars, maps, and collections of non-struct values are rendered
+without validation. Previously these returned an error.
+
+`Validate.Struct(nil)`, a nil pointer, or a non-struct destination now returns
+a plain error instead of `ValidationErrors`. These are programming errors and
+no longer render as a 422 client response.
+
+`Validator.Register` accepts options and panics when a rule name is already
+registered, including a built-in name:
+
+```go
+v.Register("required", myRequired, zh.WithOverride())
+```
+
+Custom `Validator` implementations must add `...RegisterOption` to `Register`.
+
+The `uri` rule now accepts any absolute URI with a scheme, including
+`mailto:` and `urn:`; it no longer requires a host. `hostname` is documented as
+RFC 1123 with a 253 character limit, and `len` is documented as counting runes
+for strings and items for collections.
+
+`problem.AcceptsJSON` now matches media types case-insensitively and honors
+`application/*` and `application/*+json` ranges. Versioning uses the same
+Accept parser.
+
 ### Server lifecycle
 
 `Start` now takes a context and is the only high-level entry point. It runs the

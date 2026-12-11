@@ -166,6 +166,15 @@ func IsUnsupportedMediaTypeError(err error) bool {
 	return validator.IsUnsupportedMediaTypeError(err)
 }
 
+// RegisterOption configures [Validator.Register].
+type RegisterOption = validator.RegisterOption
+
+// WithOverride allows [Validator.Register] to replace an existing rule,
+// including a built-in one. Without it, registering a duplicate name panics.
+func WithOverride() RegisterOption {
+	return validator.WithOverride()
+}
+
 // IsValidationError checks if an error is a validation error (should return 422).
 func IsValidationError(err error) bool {
 	var validationErrorer validator.ValidationErrorer
@@ -176,7 +185,11 @@ func IsValidationError(err error) bool {
 // RenderAndValidate renders JSON response after validating the data.
 // This catches server-side bugs like missing required fields before sending responses.
 //
-// If validation fails, it returns a 500 Internal Server Error (server bug).
+// Structs and slices or arrays of structs are validated. Nil values, nil
+// pointers, scalars, maps, and collections of non-struct values are rendered
+// without validation because there is nothing to validate. If validation
+// fails, it returns an error that the router renders as a 500 Internal Server
+// Error (a server bug).
 //
 // Example:
 //
@@ -193,27 +206,46 @@ func RenderAndValidate(w http.ResponseWriter, status int, data any) error {
 	return R.JSON(w, status, data)
 }
 
-// validateResponseData validates data for response rendering.
-// It handles both structs and slices of structs.
+// validateResponseData validates the struct values in data. Nil values,
+// scalars, maps, and slices of non-struct values are skipped.
 func validateResponseData(data any) error {
 	v := reflect.ValueOf(data)
-
-	// Handle pointer
-	if v.Kind() == reflect.Pointer {
-		v = v.Elem()
-	}
-
-	// Handle slices - validate each element
-	if v.Kind() == reflect.Slice || v.Kind() == reflect.Array {
-		for i := 0; i < v.Len(); i++ {
-			elem := v.Index(i).Interface()
-			if err := V.Struct(elem); err != nil {
-				return err
-			}
-		}
+	if !v.IsValid() {
 		return nil
 	}
 
-	// Handle structs
-	return V.Struct(data)
+	v = derefValue(v)
+	if !v.IsValid() {
+		return nil
+	}
+
+	switch v.Kind() {
+	case reflect.Struct:
+		return V.Struct(v.Interface())
+
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			elem := derefValue(v.Index(i))
+			if !elem.IsValid() || elem.Kind() != reflect.Struct {
+				continue
+			}
+			if err := V.Struct(elem.Interface()); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// derefValue follows pointers and interfaces and returns the concrete value.
+// It returns an invalid value for nil pointers and nil interfaces.
+func derefValue(v reflect.Value) reflect.Value {
+	for v.IsValid() && (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) {
+		if v.IsNil() {
+			return reflect.Value{}
+		}
+		v = v.Elem()
+	}
+	return v
 }

@@ -272,14 +272,17 @@
 // Core validators: required, omitempty, eq, ne
 //
 // String validators: min, max, len, contains, startswith, endswith, excludes,
-// alpha, alphanum, lowercase, uppercase, ascii, printascii, numeric, oneof
+// alpha, alphanum, lowercase, uppercase, ascii, printascii, numeric, oneof.
+// String min, max, and len count runes; collection len counts items.
 //
 // Numeric validators: min, max, gt, lt, gte, lte
 //
 // Format validators: email, uuid, datetime, base64, hexadecimal, hexcolor,
 // e164, semver, jwt, boolean, json
 //
-// Network validators: ip, ipv4, ipv6, cidr, hostname, uri, url
+// Network validators: ip, ipv4, ipv6, cidr, hostname, uri, url.
+// hostname validates RFC 1123 hostnames up to 253 characters; uri requires an
+// absolute URI with a scheme; url requires an http or https prefix.
 //
 // Collection validators: unique, each
 //
@@ -336,6 +339,9 @@
 //	    return nil
 //	})
 //
+// Register panics when the name is already registered, including a built-in
+// rule. Pass zh.WithOverride() to replace an existing rule explicitly.
+//
 //	type Config struct {
 //	    Port int `validate:"required,even"`
 //	}
@@ -380,6 +386,12 @@
 //
 //	// Redirect
 //	zh.Render.Redirect(w, r, "/new-path", http.StatusFound)
+//
+// [Render] is the default [Renderer]. The renderer surface is split into
+// capability interfaces such as [JSONRenderer], [TextRenderer],
+// [FileRenderer], and [ProblemRenderer]. Custom renderers can implement only
+// the capabilities they use. To replace the package-level renderer, assign
+// zh.Render during program initialization, before any server starts.
 //
 // # Error Handling
 //
@@ -461,7 +473,7 @@
 //	    return m.v.Struct(dst)
 //	}
 //
-//	func (m *myValidator) Register(name string, fn func(reflect.Value, string) error) {
+//	func (m *myValidator) Register(name string, fn func(reflect.Value, string) error, _ ...zh.RegisterOption) {
 //	    m.v.RegisterValidation(name, func(fl validator.FieldLevel) bool {
 //	        err := fn(fl.Field(), fl.Param())
 //	        return err == nil

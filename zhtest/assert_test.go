@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
-	"go.zerohttp.dev/zerohttp/v2/internal/problem"
+	"go.zerohttp.dev/zerohttp/v2/problem"
 )
 
 func TestAssert_Status(t *testing.T) {

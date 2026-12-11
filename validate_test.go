@@ -928,3 +928,102 @@ func TestBindAndValidate_UsesConfiguredValidator(t *testing.T) {
 		zhtest.AssertEqual(t, Validate, ValidatorForRequest(req))
 	})
 }
+
+func TestRenderAndValidate_SkipsNonStructValues(t *testing.T) {
+	type Response struct {
+		Name string `validate:"required"`
+	}
+
+	values := []struct {
+		name string
+		data any
+	}{
+		{"nil", nil},
+		{"string", "hello"},
+		{"integer", 42},
+		{"boolean", true},
+		{"map", map[string]any{"name": "John"}},
+		{"map of structs", map[string]Response{"bad": {}}},
+		{"slice of ints", []int{1, 2, 3}},
+		{"slice of strings", []string{"a", "b"}},
+		{"nil pointer", (*Response)(nil)},
+		{"nil slice", []Response(nil)},
+		{"slice with nil pointer", []*Response{nil}},
+		{"array of ints", [2]int{1, 2}},
+	}
+
+	for _, tt := range values {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+
+			err := RenderAndValidate(w, http.StatusOK, tt.data)
+
+			zhtest.AssertNoError(t, err)
+			zhtest.AssertEqual(t, http.StatusOK, w.Code)
+		})
+	}
+}
+
+func TestRenderAndValidate_ValidatesStructElements(t *testing.T) {
+	type Response struct {
+		Name string `validate:"required"`
+	}
+
+	tests := []struct {
+		name    string
+		data    any
+		wantErr bool
+	}{
+		{
+			name:    "slice of valid pointers",
+			data:    []*Response{{Name: "John"}},
+			wantErr: false,
+		},
+		{
+			name:    "slice of pointers with invalid element",
+			data:    []*Response{{Name: "John"}, {}},
+			wantErr: true,
+		},
+		{
+			name:    "slice of pointers with nil element",
+			data:    []*Response{nil},
+			wantErr: false,
+		},
+		{
+			name:    "array of valid structs",
+			data:    [1]Response{{Name: "John"}},
+			wantErr: false,
+		},
+		{
+			name:    "array with invalid struct",
+			data:    [1]Response{{}},
+			wantErr: true,
+		},
+		{
+			name:    "interface slice with invalid struct",
+			data:    []any{Response{}},
+			wantErr: true,
+		},
+		{
+			name:    "pointer to slice of structs",
+			data:    &[]Response{{Name: "John"}, {}},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+
+			err := RenderAndValidate(w, http.StatusOK, tt.data)
+
+			if tt.wantErr {
+				zhtest.AssertError(t, err)
+				zhtest.AssertContains(t, err.Error(), "invalid response data")
+				return
+			}
+			zhtest.AssertNoError(t, err)
+			zhtest.AssertEqual(t, http.StatusOK, w.Code)
+		})
+	}
+}

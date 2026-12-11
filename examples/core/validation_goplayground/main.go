@@ -22,7 +22,7 @@ func (g *goPlaygroundValidator) Struct(dst any) error {
 }
 
 // Register adds a custom validation function
-func (g *goPlaygroundValidator) Register(name string, fn func(reflect.Value, string) error) {
+func (g *goPlaygroundValidator) Register(name string, fn func(reflect.Value, string) error, _ ...zh.RegisterOption) {
 	// Wrap the zerohttp validation func for go-playground
 	g.v.RegisterValidation(name, func(fl validator.FieldLevel) bool {
 		err := fn(fl.Field(), fl.Param())

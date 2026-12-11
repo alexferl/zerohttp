@@ -7,9 +7,9 @@ import (
 	"time"
 
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
-	"go.zerohttp.dev/zerohttp/v2/internal/problem"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
+	"go.zerohttp.dev/zerohttp/v2/problem"
 )
 
 // CircuitState represents the state of the circuit breaker
