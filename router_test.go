@@ -1187,9 +1187,9 @@ func TestShouldLogRequest(t *testing.T) {
 		zhtest.AssertFalse(t, r.shouldLogRequest())
 	})
 
-	t.Run("returns false when DisableDefaultMiddlewares is true", func(t *testing.T) {
+	t.Run("returns false when DisableBuiltinMiddlewares is true", func(t *testing.T) {
 		r := newRouterWithConfig(slog.Default(), Config{
-			DisableDefaultMiddlewares: true,
+			DisableBuiltinMiddlewares: true,
 			RequestLogger: requestlogger.Config{
 				Enabled: new(true), // even if Enabled is true
 			},
@@ -1198,9 +1198,9 @@ func TestShouldLogRequest(t *testing.T) {
 		zhtest.AssertFalse(t, r.shouldLogRequest())
 	})
 
-	t.Run("returns true when DisableDefaultMiddlewares is false and Enabled is nil", func(t *testing.T) {
+	t.Run("returns true when DisableBuiltinMiddlewares is false and Enabled is nil", func(t *testing.T) {
 		r := newRouterWithConfig(slog.Default(), Config{
-			DisableDefaultMiddlewares: false,
+			DisableBuiltinMiddlewares: false,
 			RequestLogger: requestlogger.Config{
 				Enabled: nil,
 			},

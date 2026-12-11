@@ -136,19 +136,19 @@ type Config struct {
 	// Default: nil (slog.Default() is used)
 	Logger *slog.Logger
 
-	// DisableDefaultMiddlewares disables all built-in default middlewares when true.
-	// Set DefaultMiddlewares to provide a replacement chain; a non-nil
-	// DefaultMiddlewares is still applied when this is true.
-	// Default: false (default middlewares are enabled)
-	DisableDefaultMiddlewares bool
+	// DisableBuiltinMiddlewares disables the built-in middleware chain when true.
+	// Set ExtraMiddlewares to provide a replacement chain; a non-nil
+	// ExtraMiddlewares is still applied when this is true.
+	// Default: false (built-in middlewares are enabled)
+	DisableBuiltinMiddlewares bool
 
-	// DefaultMiddlewares adds middleware to the server-level chain that wraps
+	// ExtraMiddlewares adds middleware to the server-level chain that wraps
 	// the router, so it also runs for 404 responses and pre-router errors.
-	// If nil, the built-in defaults are used. If non-nil, these middleware run
-	// after the built-in defaults, unless DisableDefaultMiddlewares is true,
-	// in which case only this list is used.
-	// Default: nil (means use built-in defaults)
-	DefaultMiddlewares []MiddlewareFunc
+	// If nil, the built-in middlewares are used. If non-nil, these middleware
+	// run after the built-in middlewares, unless DisableBuiltinMiddlewares is
+	// true, in which case only this list is used.
+	// Default: nil (means use built-in middlewares)
+	ExtraMiddlewares []MiddlewareFunc
 
 	// ServerMiddleware wraps the router before routing. It runs inside the
 	// server-level default middleware chain, so responses it writes still get
@@ -201,7 +201,8 @@ type Config struct {
 	// Tracer holds the configuration for the tracing middleware.
 	// The middleware is installed by New when TracerField is non-nil, so do
 	// not also add it with app.Use(tracer.New(...)).
-	// Default: tracer.DefaultConfig()
+	// Default: tracer.DefaultConfig() (tracing is disabled until TracerField
+	// is set)
 	Tracer tracer.Config
 
 	// Validator is an optional struct validator for validating request data.
@@ -217,6 +218,12 @@ type Config struct {
 	Extensions ExtensionsConfig
 }
 
+// TLSConfig holds the configuration for the HTTPS server. The connection
+// options are applied to the HTTPS server's tls.Config and, except for
+// NextProtos, to HTTP/3 and WebTransport servers that expose a TLS config.
+// When TLS.Server has no tls.Config and any option is set, a config with
+// MinVersion tls.VersionTLS13 is created. Options left unset keep the server's
+// existing values.
 type TLSConfig struct {
 	// Enabled controls whether HTTPS and TLS-dependent extensions run.
 	// Use a pointer to distinguish "not set" from an explicit value.
@@ -266,57 +273,51 @@ type TLSConfig struct {
 	RedirectHTTP *bool
 
 	// MinVersion is the minimum TLS version accepted, e.g. tls.VersionTLS13.
-	// Applied to the TLS server's tls.Config. Ignored when Server is set and
-	// has a nil TLSConfig.
-	// Default: tls.VersionTLS13
+	// Servers created by zerohttp start at tls.VersionTLS13.
+	// Default: 0 (keep the existing value)
 	MinVersion uint16
 
 	// MaxVersion is the maximum TLS version accepted, e.g. tls.VersionTLS13.
-	// Zero means no maximum (Go's default). Applied to the TLS server's
-	// tls.Config. Ignored when Server is set and has a nil TLSConfig.
-	// Default: 0 (no maximum)
+	// Zero means no maximum (Go's default).
+	// Default: 0 (keep the existing value)
 	MaxVersion uint16
 
 	// CipherSuites is the list of enabled TLS 1.0-1.2 cipher suites, as
 	// defined in crypto/tls. TLS 1.3 cipher suites are not configurable.
-	// Nil means Go's default cipher suites. Applied to the TLS server's
-	// tls.Config. Ignored when Server is set and has a nil TLSConfig.
-	// Default: nil (Go's default cipher suites)
+	// Nil means the existing or Go's default cipher suites.
+	// Default: nil (keep the existing value)
 	CipherSuites []uint16
 
 	// CurvePreferences is the list of key exchange groups for TLS 1.3 and
 	// ECDHE-based TLS 1.0-1.2 handshakes. This is how the X25519MLKEM768
 	// post-quantum hybrid is selected or dropped on Go 1.24+.
-	// Nil means Go's default curves. Applied to the TLS server's tls.Config.
-	// Default: nil (Go's default curves)
+	// Nil means the existing or Go's default curves.
+	// Default: nil (keep the existing value)
 	CurvePreferences []tls.CurveID
 
 	// SessionTicketsDisabled disables TLS session resumption. When enabled,
 	// every connection performs a full handshake; HTTP/3 (QUIC) 0-RTT
 	// resumption is disabled with it, since 0-RTT requires a session ticket.
-	// Applied to the TLS server's tls.Config.
-	// Default: false (session tickets enabled)
+	// Setting false does not re-enable tickets on a supplied tls.Config that
+	// disables them.
+	// Default: false (keep the existing value; enabled for new configs)
 	SessionTicketsDisabled bool
 
 	// NextProtos is the list of ALPN protocols advertised by the HTTPS
-	// server. HTTP/3 and WebTransport are left with their own "h3" entry, so
-	// setting this only affects HTTP/2 and HTTP/1.1 clients.
-	// Nil means ["h2", "http/1.1"]. Applied to the TLS server's tls.Config.
-	// Default: nil (h2 and http/1.1)
+	// server. HTTP/3 and WebTransport keep their own "h3" entry, so setting
+	// this only affects HTTP/2 and HTTP/1.1 clients.
+	// Nil means ["h2", "http/1.1"] for new configs.
+	// Default: nil (keep the existing value)
 	NextProtos []string
 
 	// ClientAuth determines the server's policy for TLS client authentication.
 	// Use tls.RequireAndVerifyClientCert with ClientCAs to enable mutual TLS.
-	// Applied to the HTTPS server's tls.Config, and to HTTP/3 and WebTransport
-	// servers that expose a TLS config.
-	// Default: tls.NoClientCert
+	// Default: tls.NoClientCert (keep the existing value)
 	ClientAuth tls.ClientAuthType
 
 	// ClientCAs defines the root CA certificates used to verify client
 	// certificates. Required when ClientAuth verifies client certificates.
-	// Applied to the HTTPS server's tls.Config, and to HTTP/3 and WebTransport
-	// servers that expose a TLS config.
-	// Default: nil
+	// Default: nil (keep the existing value)
 	ClientCAs *x509.CertPool
 
 	// ReloadCertificates reloads CertFile and KeyFile when they change on
@@ -446,14 +447,15 @@ func DefaultConfig() Config {
 			Server:       nil,
 			RedirectHTTP: new(true),
 		},
-		DisableDefaultMiddlewares: false,
-		DefaultMiddlewares:        nil, // means use DefaultMiddlewares
+		DisableBuiltinMiddlewares: false,
+		ExtraMiddlewares:          nil, // means use BuiltinMiddlewares
 		Recover:                   recover.DefaultConfig(),
 		RequestBodySize:           requestbodysize.DefaultConfig(),
 		RequestID:                 requestid.DefaultConfig(),
 		RequestLogger:             requestlogger.DefaultConfig(),
 		SecurityHeaders:           securityheaders.DefaultConfig(),
 		Metrics:                   metrics.DefaultConfig(),
+		Tracer:                    tracer.DefaultConfig(),
 		Logger:                    nil, // means use slog.Default()
 		Extensions: ExtensionsConfig{
 			HTTP3AltSvc: HTTP3AltSvcConfig{
@@ -475,11 +477,11 @@ func (c Config) withDefaults() Config {
 	if c.Logger != nil {
 		d.Logger = c.Logger
 	}
-	if c.DisableDefaultMiddlewares {
-		d.DisableDefaultMiddlewares = true
+	if c.DisableBuiltinMiddlewares {
+		d.DisableBuiltinMiddlewares = true
 	}
-	if c.DefaultMiddlewares != nil {
-		d.DefaultMiddlewares = slices.Clone(c.DefaultMiddlewares)
+	if c.ExtraMiddlewares != nil {
+		d.ExtraMiddlewares = slices.Clone(c.ExtraMiddlewares)
 	}
 	if c.ServerMiddleware != nil {
 		d.ServerMiddleware = slices.Clone(c.ServerMiddleware)

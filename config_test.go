@@ -24,8 +24,8 @@ func TestDefaultConfigValues(t *testing.T) {
 	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, cfg.HTTP.Addr, "localhost:8080")
 	zhtest.AssertEqual(t, cfg.TLS.Addr, "localhost:8443")
-	zhtest.AssertFalse(t, cfg.DisableDefaultMiddlewares)
-	zhtest.AssertNil(t, cfg.DefaultMiddlewares)
+	zhtest.AssertFalse(t, cfg.DisableBuiltinMiddlewares)
+	zhtest.AssertNil(t, cfg.ExtraMiddlewares)
 	zhtest.AssertNil(t, cfg.Logger)
 	zhtest.AssertEqual(t, cfg.TLS.CertFile, "")
 	zhtest.AssertEqual(t, cfg.TLS.KeyFile, "")
@@ -53,7 +53,7 @@ func TestDefaultConfig_ReturnsIndependentCopies(t *testing.T) {
 	*first.Extensions.HTTP3AltSvc.Enabled = false
 	first.Extensions.HTTP3AltSvc.Port = "443"
 	*first.Recover.EnableStackTrace = false
-	first.DefaultMiddlewares = append(first.DefaultMiddlewares, func(next http.Handler) http.Handler {
+	first.ExtraMiddlewares = append(first.ExtraMiddlewares, func(next http.Handler) http.Handler {
 		return next
 	})
 	first.ServerMiddleware = append(first.ServerMiddleware, func(next http.Handler) http.Handler {
@@ -85,7 +85,7 @@ func TestDefaultConfig_ReturnsIndependentCopies(t *testing.T) {
 	if second.Recover.EnableStackTrace == first.Recover.EnableStackTrace {
 		t.Fatal("DefaultConfig calls share the Recover.EnableStackTrace pointer")
 	}
-	if len(second.DefaultMiddlewares) != 0 || len(second.ServerMiddleware) != 0 {
+	if len(second.ExtraMiddlewares) != 0 || len(second.ServerMiddleware) != 0 {
 		t.Fatal("DefaultConfig calls share middleware slices")
 	}
 	if len(second.Lifecycle.StartupHooks) != 0 {
@@ -97,17 +97,17 @@ func TestConfigWithDefaults_ClonesCallerReferences(t *testing.T) {
 	startupHooks := []StartupHookConfig{{Name: "before"}}
 	redirectHTTP := true
 	user := Config{
-		DefaultMiddlewares: []MiddlewareFunc{func(next http.Handler) http.Handler { return next }},
-		ServerMiddleware:   []MiddlewareFunc{func(next http.Handler) http.Handler { return next }},
-		TLS:                TLSConfig{RedirectHTTP: &redirectHTTP},
-		Lifecycle:          LifecycleConfig{StartupHooks: startupHooks},
+		ExtraMiddlewares: []MiddlewareFunc{func(next http.Handler) http.Handler { return next }},
+		ServerMiddleware: []MiddlewareFunc{func(next http.Handler) http.Handler { return next }},
+		TLS:              TLSConfig{RedirectHTTP: &redirectHTTP},
+		Lifecycle:        LifecycleConfig{StartupHooks: startupHooks},
 	}
 
 	got := user.withDefaults()
 
 	*user.TLS.RedirectHTTP = false
 	startupHooks[0].Name = "after"
-	user.DefaultMiddlewares[0] = nil
+	user.ExtraMiddlewares[0] = nil
 
 	if !*got.TLS.RedirectHTTP {
 		t.Fatal("withDefaults retained the caller RedirectHTTP pointer")
@@ -115,7 +115,7 @@ func TestConfigWithDefaults_ClonesCallerReferences(t *testing.T) {
 	if got.Lifecycle.StartupHooks[0].Name != "before" {
 		t.Fatalf("withDefaults retained the caller startup hook slice: %q", got.Lifecycle.StartupHooks[0].Name)
 	}
-	if got.DefaultMiddlewares[0] == nil {
+	if got.ExtraMiddlewares[0] == nil {
 		t.Fatal("withDefaults retained the caller middleware slice")
 	}
 }
@@ -267,8 +267,8 @@ func TestConfigZeroValues(t *testing.T) {
 	var cfg Config
 	zhtest.AssertEqual(t, cfg.HTTP.Addr, "")
 	zhtest.AssertEqual(t, cfg.TLS.Addr, "")
-	zhtest.AssertFalse(t, cfg.DisableDefaultMiddlewares)
-	zhtest.AssertNil(t, cfg.DefaultMiddlewares)
+	zhtest.AssertFalse(t, cfg.DisableBuiltinMiddlewares)
+	zhtest.AssertNil(t, cfg.ExtraMiddlewares)
 	zhtest.AssertNil(t, cfg.Logger)
 	zhtest.AssertNil(t, cfg.HTTP.Server)
 	zhtest.AssertNil(t, cfg.TLS.Server)

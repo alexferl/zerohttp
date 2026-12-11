@@ -36,6 +36,18 @@ Constructors snapshot the values they are given. After `New` returns, changing
 the config value or mutating a slice, map, or pointer target it refers to does
 not change the running server.
 
+## Built-in and extra middleware
+
+The built-in middleware chain and the user-supplied additions now have distinct
+names:
+
+- `DefaultMiddlewares()` is now `BuiltinMiddlewares()`.
+- `Config.DefaultMiddlewares` is now `Config.ExtraMiddlewares`.
+- `Config.DisableDefaultMiddlewares` is now `Config.DisableBuiltinMiddlewares`.
+
+`ExtraMiddlewares` runs after the built-in chain, or replaces it when
+`DisableBuiltinMiddlewares` is true.
+
 ## HTTP and TLS configuration
 
 The plain HTTP settings moved from the top level into `Config.HTTP`:

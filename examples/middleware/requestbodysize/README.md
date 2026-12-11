@@ -56,7 +56,7 @@ Response:
 
 ## Configuration
 
-Configure via server config (affects the default middleware):
+Configure via server config (affects the built-in middleware):
 
 ```go
 app := zh.New(zh.Config{

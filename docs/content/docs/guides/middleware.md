@@ -35,7 +35,7 @@ app.Group(func(api zh.Router) {
 `Use` applies to routes registered after the call, so install middleware before
 registering routes.
 
-## Default middleware
+## Built-in middleware
 
 `zh.New()` installs secure defaults for every request:
 
@@ -49,16 +49,16 @@ Customize them through `zh.Config`, or disable them:
 
 ```go
 app := zh.New(zh.Config{
-    DisableDefaultMiddlewares: true,
+    DisableBuiltinMiddlewares: true,
 })
 ```
 
-You can also replace the defaults while keeping your own chain:
+You can also replace the built-in chain while keeping your own chain:
 
 ```go
 app := zh.New(zh.Config{
-    DisableDefaultMiddlewares: true,
-    DefaultMiddlewares: []zh.MiddlewareFunc{
+    DisableBuiltinMiddlewares: true,
+    ExtraMiddlewares: []zh.MiddlewareFunc{
         requestid.New(),
         recover.New(),
     },

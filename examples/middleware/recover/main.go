@@ -13,7 +13,7 @@ import (
 func main() {
 	app := zh.New()
 
-	// Note: Recover middleware is enabled by default via DefaultMiddlewares.
+	// Note: Recover middleware is enabled by default via BuiltinMiddlewares.
 	// You don't need to add it manually unless you want custom configuration.
 
 	// This endpoint panics with a nil pointer dereference

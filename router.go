@@ -328,7 +328,7 @@ type RouteInspector interface {
 
 	// RouteMiddleware returns the middleware chain applied to the given method
 	// and registered path pattern. The chain includes the built-in server-level
-	// default middleware, Config.DefaultMiddlewares, Config.ServerMiddleware,
+	// default middleware, Config.ExtraMiddlewares, Config.ServerMiddleware,
 	// the router's global middleware at registration time, followed by any
 	// route-specific middleware, in execution order.
 	//
@@ -390,7 +390,7 @@ type defaultRouter struct {
 	chain []MiddlewareFunc
 
 	// defaultChain contains the server-level middleware applied around the
-	// router (defaults, DefaultMiddlewares, and ServerMiddleware). It is not
+	// router (defaults, BuiltinMiddlewares, and ServerMiddleware). It is not
 	// applied per route; it is kept for RouteMiddleware introspection.
 	defaultChain []MiddlewareFunc
 
@@ -1160,10 +1160,10 @@ func (r *defaultRouter) trackRoute(method, pattern string, chain []MiddlewareFun
 }
 
 // shouldLogRequest returns true if request logging should be enabled.
-// It checks both the RequestLogger.Enabled setting and DisableDefaultMiddlewares.
+// It checks both the RequestLogger.Enabled setting and DisableBuiltinMiddlewares.
 func (r *defaultRouter) shouldLogRequest() bool {
 	cfg := r.config.get()
-	if cfg.DisableDefaultMiddlewares {
+	if cfg.DisableBuiltinMiddlewares {
 		return false
 	}
 	return cfg.RequestLogger.Enabled == nil || *cfg.RequestLogger.Enabled

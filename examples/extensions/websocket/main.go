@@ -6,9 +6,9 @@ import (
 	"net"
 	"net/http"
 
+	"github.com/gorilla/websocket"
 	zh "go.zerohttp.dev/zerohttp/v2"
 	zws "go.zerohttp.dev/zerohttp/v2/extensions/websocket"
-	"github.com/gorilla/websocket"
 )
 
 // myUpgrader wraps gorilla/websocket to implement zws.Upgrader
@@ -53,10 +53,10 @@ func main() {
 	}
 
 	// Create zerohttp server with WebSocket support
-	// Disable default middlewares to avoid CSP blocking inline styles/scripts in the demo
+	// Disable built-in middlewares to avoid CSP blocking inline styles/scripts in the demo
 	app := zh.New(
 		zh.Config{
-			DisableDefaultMiddlewares: true,
+			DisableBuiltinMiddlewares: true,
 			Extensions: zh.ExtensionsConfig{
 				WebSocketUpgrader: &myUpgrader{upgrader: gupgrader},
 			},

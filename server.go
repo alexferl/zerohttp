@@ -1530,14 +1530,14 @@ func setupMiddleware(s *Server, c Config, registry metrics.Registry) {
 		middlewares = append(middlewares, tracer.New(c.Tracer))
 	}
 
-	if c.DisableDefaultMiddlewares {
-		middlewares = append(middlewares, c.DefaultMiddlewares...)
-	} else if c.DefaultMiddlewares == nil {
-		middlewares = append(middlewares, DefaultMiddlewares(c, s.logger)...)
+	if c.DisableBuiltinMiddlewares {
+		middlewares = append(middlewares, c.ExtraMiddlewares...)
+	} else if c.ExtraMiddlewares == nil {
+		middlewares = append(middlewares, BuiltinMiddlewares(c, s.logger)...)
 	} else {
-		defaults := DefaultMiddlewares(c, s.logger)
+		defaults := BuiltinMiddlewares(c, s.logger)
 		middlewares = append(middlewares, defaults...)
-		middlewares = append(middlewares, c.DefaultMiddlewares...)
+		middlewares = append(middlewares, c.ExtraMiddlewares...)
 	}
 
 	s.mu.Lock()

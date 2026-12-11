@@ -12,7 +12,7 @@ import (
 func main() {
 	app := zh.New(
 		zh.Config{
-			DisableDefaultMiddlewares: true,
+			DisableBuiltinMiddlewares: true,
 		},
 	)
 

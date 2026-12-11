@@ -10,7 +10,7 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/middleware/securityheaders"
 )
 
-// DefaultMiddlewares returns the default set of middlewares with the provided configuration.
+// BuiltinMiddlewares returns the built-in middleware chain with the provided configuration.
 // The returned middlewares are applied in the following order:
 //   - RequestID: Assigns a unique request ID to each request
 //   - Recover: Recovers from panics and logs errors
@@ -22,7 +22,7 @@ import (
 // body as the handler reads it. Placing the body limit inside body-capturing
 // middleware keeps http.MaxBytesReader authoritative: the handler reads through
 // it, so oversized bodies still fail with *http.MaxBytesError.
-func DefaultMiddlewares(cfg Config, logger *slog.Logger) []MiddlewareFunc {
+func BuiltinMiddlewares(cfg Config, logger *slog.Logger) []MiddlewareFunc {
 	// Sync RequestID header configuration with Recover config
 	recoverConfig := cfg.Recover
 	recoverConfig.RequestIDHeader = cfg.RequestID.Header
