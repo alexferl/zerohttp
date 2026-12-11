@@ -1,12 +1,12 @@
 package main
 
 import (
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 
-	zh "go.zerohttp.dev/zerohttp/v2"
 	"github.com/rs/zerolog"
+	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 func main() {
@@ -16,7 +16,7 @@ func main() {
 		Timestamp().
 		Caller().
 		Logger()
-	logger := NewZerologAdapter(zl)
+	logger := slog.New(NewZerologAdapter(zl))
 
 	app := zh.New(zh.Config{
 		Logger: logger,
@@ -27,5 +27,8 @@ func main() {
 		return zh.R.JSON(w, 200, zh.M{"message": "Hello, World!"})
 	}))
 
-	log.Fatal(app.Start())
+	if err := app.Start(); err != nil {
+		logger.Error("server stopped", "error", err)
+		os.Exit(1)
+	}
 }

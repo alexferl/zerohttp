@@ -80,7 +80,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				token, err := ensureToken(w, r, c, tokenGenerator, hmacKey)
 				if err != nil {
 					// Fail closed: reject request if we can't generate a token
-					log.GetGlobalLogger().Error("CSRF token generation failed", log.E(err))
+					log.FromContext(r.Context()).Error("CSRF token generation failed", "error", err)
 					reg.Counter("csrf_rejected_total", "reason").WithLabelValues("token_generation_failed").Inc()
 					errorHandler(w, r)
 					return
@@ -120,7 +120,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			newToken, err := tokenGenerator(hmacKey)
 			if err != nil {
 				// Fail closed: reject request if we can't generate a token
-				log.GetGlobalLogger().Error("CSRF token generation failed", log.E(err))
+				log.FromContext(r.Context()).Error("CSRF token generation failed", "error", err)
 				reg.Counter("csrf_rejected_total", "reason").WithLabelValues("token_generation_failed").Inc()
 				setErrorToken(w, r, c, tokenGenerator, hmacKey)
 				errorHandler(w, r)
@@ -164,7 +164,7 @@ func setErrorToken(w http.ResponseWriter, r *http.Request, c Config, tokenGenera
 
 	token, err := ensureToken(w, r, c, tokenGenerator, key)
 	if err != nil {
-		log.GetGlobalLogger().Error("CSRF token generation failed", log.E(err))
+		log.FromContext(r.Context()).Error("CSRF token generation failed", "error", err)
 		return
 	}
 	setTokenHeader(w, c, token)

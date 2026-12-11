@@ -1,99 +1,61 @@
-// Package log provides structured logging interfaces for zerohttp.
+// Package log provides logging helpers for zerohttp.
 //
-// This package defines a minimal logging interface that can be implemented
-// by any logging library. A simple default implementation is provided,
-// but users can bring their own logger (zap, zerolog, etc.).
+// zerohttp uses [log/slog] directly. Framework code logs through the logger in
+// [Config], which is available on the server and in every request context.
+// There is no custom logger interface and no process-global logger.
 //
-// # Quick Start
+// # Default Logger
 //
-// By default, zerohttp uses a simple built-in logger:
+// By default, zerohttp uses [slog.Default]:
 //
-//	app := zh.New() // Uses default logger
+//	app := zh.New()
+//
+// To use the framework's text logger instead:
+//
+//	app := zh.New(zh.Config{
+//	    Logger: log.NewDefaultLogger(),
+//	})
 //
 // # Custom Logger
 //
-// Provide your own logger implementation:
+// Provide any [slog.Logger], including one with a JSON or custom handler:
 //
 //	app := zh.New(zh.Config{
-//	    Logger: myLogger,
+//	    Logger: slog.New(slog.NewJSONHandler(os.Stdout, nil)),
 //	})
 //
-// # Global Logger
+// # Request Context
 //
-// Access or set the global logger:
+// The server stores its logger in each request context. Middleware and
+// handlers can retrieve it:
 //
-//	// Set global logger
-//	log.SetGlobalLogger(myLogger)
+//	logger := log.FromContext(r.Context())
+//	logger.InfoContext(r.Context(), "request completed", "status", status)
 //
-//	// Get global logger
-//	logger := log.GetGlobalLogger()
-//	logger.Info("Server starting", log.F("port", 8080))
+// Use [WithLogger] when constructing a request or background context that
+// should carry a specific logger:
 //
-// # slog Adapter
+//	ctx := log.WithLogger(context.Background(), logger)
 //
-// The log/slog adapter forwards to a `slog.Logger`:
+// # Standard Library Bridge
 //
-//	logger := log.NewSlogLogger(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-//	app := zh.New(zh.Config{Logger: logger})
+// Use [StdLogger] for integrations that require a *log.Logger:
 //
-// Panic and Fatal are logged at error level before panicking or exiting.
-//
-// # Log Levels
-//
-// The default logger supports log level filtering. Messages below the configured
-// level are silently discarded.
-//
-// Available levels (in order of verbosity):
-//
-//	log.DebugLevel // 0 - most verbose
-//	log.InfoLevel  // 1 - default
-//	log.WarnLevel  // 2
-//	log.ErrorLevel // 3
-//	log.PanicLevel // 4
-//	log.FatalLevel // 5 - least verbose
-//
-// Set the log level:
-//
-//	logger := log.NewDefaultLogger()
-//	logger.SetLevel(log.DebugLevel) // Show all messages
-//
-// Get the current log level:
-//
-//	level := logger.GetLevel()
-//
-// # Using Fields
-//
-// Create structured log entries with fields:
-//
-//	logger.Info("Request completed",
-//	    log.F("method", r.Method),
-//	    log.F("path", r.URL.Path),
-//	    log.F("status", 200),
-//	    log.F("duration", time.Since(start)),
-//	)
-//
-// # Error Logging
-//
-// Use the E helper for errors:
-//
-//	if err != nil {
-//	    logger.Error("Database query failed", log.E(err))
+//	server := &http.Server{
+//	    ErrorLog: log.StdLogger(logger),
 //	}
 //
-// # Creating a Custom Logger
+// # Levels
 //
-// Implement the [Logger] interface:
+// Rate and filter with slog levels on the handler:
 //
-//	type MyLogger struct{}
+//	handler := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+//	    Level: slog.LevelDebug,
+//	})
+//	logger := slog.New(handler)
 //
-//	func (l *MyLogger) Debug(msg string, fields ...log.Field) { }
-//	func (l *MyLogger) Info(msg string, fields ...log.Field)  { }
-//	func (l *MyLogger) Warn(msg string, fields ...log.Field)  { }
-//	func (l *MyLogger) Error(msg string, fields ...log.Field) { }
-//	func (l *MyLogger) Panic(msg string, fields ...log.Field) { }
-//	func (l *MyLogger) Fatal(msg string, fields ...log.Field) { }
-//	func (l *MyLogger) WithFields(fields ...log.Field) log.Logger { return l }
-//	func (l *MyLogger) WithContext(ctx context.Context) log.Logger { return l }
+// slog does not provide Fatal. Log the error and exit explicitly:
 //
-// See examples/third_party/zerolog for a complete working example.
+//	logger.Error("startup failed", "error", err)
+//	os.Exit(1)
 package log

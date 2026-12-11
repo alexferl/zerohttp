@@ -10,7 +10,6 @@ import (
 	"time"
 
 	zh "go.zerohttp.dev/zerohttp/v2"
-	"go.zerohttp.dev/zerohttp/v2/log"
 )
 
 func main() {
@@ -35,7 +34,8 @@ func main() {
 
 	go func() {
 		if err := app.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			app.Logger().Fatal("Server failed to start", log.E(err))
+			app.Logger().Error("Server failed to start", "error", err)
+			os.Exit(1)
 		}
 	}()
 
@@ -47,6 +47,7 @@ func main() {
 	defer cancel()
 
 	if err := app.Shutdown(ctx); err != nil {
-		app.Logger().Fatal("Server forced to shutdown", log.E(err))
+		app.Logger().Error("Server forced to shutdown", "error", err)
+		os.Exit(1)
 	}
 }

@@ -421,10 +421,10 @@ func (m *cacheMiddleware) mergeRevalidated(r *http.Request, base, key string, re
 		metaErr := m.storeMeta(ctx, base, vary, newKey, max(ttl, time.Hour))
 		varErr := m.store.Set(ctx, newKey, record, ttl)
 		if metaErr != nil {
-			log.GetGlobalLogger().Error("Cache meta store set failed", log.E(metaErr), log.F("method", r.Method), log.F("path", r.URL.Path))
+			log.FromContext(r.Context()).Error("Cache meta store set failed", "error", metaErr, "method", r.Method, "path", r.URL.Path)
 		}
 		if varErr != nil {
-			log.GetGlobalLogger().Error("Cache store set failed", log.E(varErr), log.F("method", r.Method), log.F("path", r.URL.Path))
+			log.FromContext(r.Context()).Error("Cache store set failed", "error", varErr, "method", r.Method, "path", r.URL.Path)
 		}
 		stored = metaErr == nil && varErr == nil
 
@@ -432,7 +432,7 @@ func (m *cacheMiddleware) mergeRevalidated(r *http.Request, base, key string, re
 		// the stale refresh cannot be served.
 		if stored && m.generation(base) != gen {
 			if delErr := m.store.Delete(ctx, newKey); delErr != nil {
-				log.GetGlobalLogger().Error("Cache store delete failed", log.E(delErr), log.F("method", r.Method), log.F("path", r.URL.Path))
+				log.FromContext(r.Context()).Error("Cache store delete failed", "error", delErr, "method", r.Method, "path", r.URL.Path)
 			}
 			stored = false
 		}
@@ -493,6 +493,6 @@ func (m *cacheMiddleware) deleteVariant(r *http.Request, key string) {
 	}
 	ctx := context.WithoutCancel(r.Context())
 	if err := m.store.Delete(ctx, key); err != nil {
-		log.GetGlobalLogger().Error("Cache store delete failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
+		log.FromContext(r.Context()).Error("Cache store delete failed", "error", err, "method", r.Method, "path", r.URL.Path)
 	}
 }

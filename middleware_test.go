@@ -1,37 +1,17 @@
 package zerohttp
 
 import (
-	"context"
 	"net/http"
 	"slices"
 	"testing"
 
-	"go.zerohttp.dev/zerohttp/v2/log"
+	"go.zerohttp.dev/zerohttp/v2/internal/slogtest"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
-type mockLogger struct {
-	debugLogs   []string
-	infoLogs    []string
-	errorLogs   []string
-	errorFields [][]log.Field
-}
-
-func (m *mockLogger) Debug(msg string, fields ...log.Field) { m.debugLogs = append(m.debugLogs, msg) }
-func (m *mockLogger) Info(msg string, fields ...log.Field)  { m.infoLogs = append(m.infoLogs, msg) }
-func (m *mockLogger) Warn(msg string, fields ...log.Field)  {}
-func (m *mockLogger) Error(msg string, fields ...log.Field) {
-	m.errorLogs = append(m.errorLogs, msg)
-	m.errorFields = append(m.errorFields, fields)
-}
-func (m *mockLogger) Panic(msg string, fields ...log.Field)      {}
-func (m *mockLogger) Fatal(msg string, fields ...log.Field)      {}
-func (m *mockLogger) WithFields(fields ...log.Field) log.Logger  { return m }
-func (m *mockLogger) WithContext(ctx context.Context) log.Logger { return m }
-
 func TestDefaultMiddlewares(t *testing.T) {
 	cfg := DefaultConfig
-	logger := &mockLogger{}
+	logger := slogtest.New().Logger()
 
 	middlewares := DefaultMiddlewares(cfg, logger)
 

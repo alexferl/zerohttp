@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"testing"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/internal/slogtest"
 	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/middleware/requestid"
 	"go.zerohttp.dev/zerohttp/v2/middleware/requestlogger"
@@ -224,13 +226,9 @@ func TestJSONEncodingErrorLogged(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Create a test logger that captures log output
-			testLogger := log.NewDefaultLogger()
-
-			// Save original logger and restore after test
-			originalLogger := log.GetGlobalLogger()
-			log.SetGlobalLogger(testLogger)
-			defer log.SetGlobalLogger(originalLogger)
+			capture := slogtest.New()
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req = req.WithContext(log.WithLogger(req.Context(), capture.Logger()))
 
 			// Create a response recorder that fails on write
 			recorder := &failWriteRecorder{
@@ -239,15 +237,13 @@ func TestJSONEncodingErrorLogged(t *testing.T) {
 			}
 
 			// Call handleHandlerError directly
-			handleHandlerError(recorder, tc.handlerError)
+			handleHandlerError(recorder, req, tc.handlerError)
 
 			// Verify the status was written before the write failure
 			zhtest.AssertEqual(t, recorder.Code, tc.expectedStatus)
 
-			// Note: We can't easily capture the log output from DefaultLogger
-			// since it writes to stdout, but we verify the code path doesn't panic
-			// and the status header was written. In a real scenario, the error
-			// would be logged to stdout.
+			// The response encoding failure is logged.
+			zhtest.AssertNotEmpty(t, capture.Messages(slog.LevelError))
 		})
 	}
 }
@@ -894,12 +890,9 @@ func TestRouter_Configuration(t *testing.T) {
 		router := NewRouter()
 		zhtest.AssertNotNil(t, router.Logger())
 
-		customLogger := log.NewDefaultLogger()
-		router.SetLogger(customLogger)
+		customLogger := slog.New(slog.DiscardHandler)
+		router = newRouter(customLogger)
 		zhtest.AssertEqual(t, router.Logger(), customLogger)
-
-		router.SetLogger(nil)
-		zhtest.AssertNil(t, router.Logger())
 	})
 
 	t.Run("config management", func(t *testing.T) {

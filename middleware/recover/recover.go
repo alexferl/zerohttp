@@ -2,6 +2,7 @@ package recover
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"runtime"
 	"time"
@@ -10,20 +11,25 @@ import (
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/problem"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
-	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 )
 
 // New creates a recover middleware with the provided configuration that recovers from panics,
 // logs the panic (and a backtrace), and returns HTTP 500 if possible.
-// It prints a request ID if one is provided.
+// It prints a request ID if one is provided. The logger comes from
+// [Config.Logger] and defaults to [slog.Default].
 //
 // Note: Handler errors are handled directly by the router without panic.
 // This middleware only catches actual panics from unexpected errors or explicit panic() calls.
-func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
+func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
 	if len(cfg) > 0 {
 		zconfig.Merge(&c, cfg[0])
+	}
+
+	logger := c.Logger
+	if logger == nil {
+		logger = slog.Default()
 	}
 
 	return func(next http.Handler) http.Handler {
@@ -46,18 +52,18 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 						reqID = fmt.Sprintf("recover-%d", time.Now().UnixNano())
 					}
 
-					fields := []log.Field{
-						log.P(rvr),
-						log.F("request_id", reqID),
+					attrs := []any{
+						"panic", rvr,
+						"request_id", reqID,
 					}
 
 					if zconfig.OrDefault(c.EnableStackTrace, true) {
 						stack := make([]byte, c.StackSize)
 						length := runtime.Stack(stack, false)
-						fields = append(fields, log.F("stack", string(stack[:length])))
+						attrs = append(attrs, "stack", string(stack[:length]))
 					}
 
-					logger.Error("Recovered from panic", fields...)
+					logger.Error("Recovered from panic", attrs...)
 
 					if r.Header.Get(httpx.HeaderConnection) != httpx.ConnectionUpgrade {
 						// A committed response cannot be replaced: appending a

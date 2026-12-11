@@ -8,6 +8,7 @@ import (
 	"hash/fnv"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"path"
@@ -88,13 +89,13 @@ type (
 func (h HandlerFunc) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := h(w, r); err != nil {
 		// Handle all errors directly - no panic propagation
-		handleHandlerError(w, err)
+		handleHandlerError(w, r, err)
 	}
 }
 
 // handleHandlerError handles all handler errors.
 // Returns appropriate HTTP responses for different error types.
-func handleHandlerError(w http.ResponseWriter, err error) {
+func handleHandlerError(w http.ResponseWriter, r *http.Request, err error) {
 	// Typed errors that carry their own Problem Details take precedence.
 	// This covers *ProblemDetail returned directly, as well as custom error
 	// types implementing ProblemDetailer.
@@ -102,10 +103,10 @@ func handleHandlerError(w http.ResponseWriter, err error) {
 	if errors.As(err, &pdErr) {
 		if pd := pdErr.ProblemDetail(); pd != nil && pd.Status >= 100 && pd.Status <= 599 {
 			if pd.Status >= http.StatusInternalServerError {
-				log.GetGlobalLogger().Error("Handler error", log.E(err))
+				log.FromContext(r.Context()).Error("Handler error", "error", err)
 			}
 			if encErr := pd.Render(w); encErr != nil {
-				log.GetGlobalLogger().Error("Failed to encode problem detail response", log.E(encErr))
+				log.FromContext(r.Context()).Error("Failed to encode problem detail response", "error", encErr)
 			}
 			return
 		}
@@ -122,7 +123,7 @@ func handleHandlerError(w http.ResponseWriter, err error) {
 			"errors": verr.ValidationErrors(),
 		}
 		if encErr := json.NewEncoder(w).Encode(response); encErr != nil {
-			log.GetGlobalLogger().Error("Failed to encode validation error response", log.E(encErr))
+			log.FromContext(r.Context()).Error("Failed to encode validation error response", "error", encErr)
 		}
 		return
 	}
@@ -140,7 +141,7 @@ func handleHandlerError(w http.ResponseWriter, err error) {
 			"errors": map[string][]string{ufe.Field: {"extra inputs are not permitted"}},
 		}
 		if encErr := json.NewEncoder(w).Encode(response); encErr != nil {
-			log.GetGlobalLogger().Error("Failed to encode unknown field error response", log.E(encErr))
+			log.FromContext(r.Context()).Error("Failed to encode unknown field error response", "error", encErr)
 		}
 		return
 	}
@@ -161,7 +162,7 @@ func handleHandlerError(w http.ResponseWriter, err error) {
 			"detail": detail,
 		}
 		if encErr := json.NewEncoder(w).Encode(response); encErr != nil {
-			log.GetGlobalLogger().Error("Failed to encode binding error response", log.E(encErr))
+			log.FromContext(r.Context()).Error("Failed to encode binding error response", "error", encErr)
 		}
 		return
 	}
@@ -176,14 +177,14 @@ func handleHandlerError(w http.ResponseWriter, err error) {
 			"detail": "Request body exceeds maximum allowed size",
 		}
 		if encErr := json.NewEncoder(w).Encode(response); encErr != nil {
-			log.GetGlobalLogger().Error("Failed to encode payload too large error response", log.E(encErr))
+			log.FromContext(r.Context()).Error("Failed to encode payload too large error response", "error", encErr)
 		}
 		return
 	}
 
 	// For all other errors, return 500 Internal Server Error
 	// Log the actual error for debugging
-	log.GetGlobalLogger().Error("Handler error", log.E(err))
+	log.FromContext(r.Context()).Error("Handler error", "error", err)
 
 	w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON)
 	w.WriteHeader(http.StatusInternalServerError)
@@ -193,7 +194,7 @@ func handleHandlerError(w http.ResponseWriter, err error) {
 		"detail": "An unexpected error occurred",
 	}
 	if encErr := json.NewEncoder(w).Encode(response); encErr != nil {
-		log.GetGlobalLogger().Error("Failed to encode internal server error response", log.E(encErr))
+		log.FromContext(r.Context()).Error("Failed to encode internal server error response", "error", encErr)
 	}
 }
 
@@ -336,11 +337,7 @@ type Router interface {
 
 	// Logger returns the logger instance used by the router for logging
 	// requests, errors, and other router-specific events.
-	Logger() log.Logger
-
-	// SetLogger configures the logger instance that the router should use
-	// for logging operations. This allows for custom logger configuration.
-	SetLogger(logger log.Logger)
+	Logger() *slog.Logger
 
 	// Config returns the current configuration used by the router.
 	// This configuration controls various aspects of router behavior
@@ -432,9 +429,9 @@ type defaultRouter struct {
 	// middleware such as auth must not reject protocol-level responses.
 	routeGroupChain map[string]map[string][]MiddlewareFunc // path -> method -> chain
 
-	// logger is the structured logger used by the server and its middleware
-	// for recording HTTP requests, errors, and server lifecycle events.
-	logger log.Logger
+	// logger is the structured logger used by the router for logging
+	// requests, errors, and server lifecycle events.
+	logger *slog.Logger
 
 	// config holds the complete configuration for the router including
 	// middleware settings and behavioral options. Groups share the parent's
@@ -453,11 +450,16 @@ type defaultRouter struct {
 //
 //	router := NewRouter(loggingMiddleware, authMiddleware)
 func NewRouter(mw ...MiddlewareFunc) Router {
-	cfg := DefaultConfig
-	logger := log.NewDefaultLogger()
+	return newRouter(slog.Default(), mw...)
+}
 
-	// Initialize the package-level logger for error handling
-	log.SetGlobalLogger(logger)
+// newRouter creates a router with the provided logger. The server uses this to
+// share its configured logger with the router without a global setter.
+func newRouter(logger *slog.Logger, mw ...MiddlewareFunc) Router {
+	cfg := DefaultConfig
+	if logger == nil {
+		logger = slog.Default()
+	}
 
 	r := &defaultRouter{
 		mux:                     &http.ServeMux{},
@@ -988,7 +990,7 @@ func (r *defaultRouter) serveNotFound(w http.ResponseWriter, req *http.Request) 
 }
 
 // serveStaticApp serves a static web application request from filesystem.
-func (r *defaultRouter) serveStaticApp(w http.ResponseWriter, req *http.Request, filesystem fs.FS, fileServer http.Handler, etags *staticETagCache, fallback bool, apiPrefixes []string, cacheControl func(string, bool) string, logger log.Logger) {
+func (r *defaultRouter) serveStaticApp(w http.ResponseWriter, req *http.Request, filesystem fs.FS, fileServer http.Handler, etags *staticETagCache, fallback bool, apiPrefixes []string, cacheControl func(string, bool) string, logger *slog.Logger) {
 	r.handlerMu.RLock()
 	notFoundHandler := r.notFoundHandler
 	r.handlerMu.RUnlock()
@@ -997,7 +999,7 @@ func (r *defaultRouter) serveStaticApp(w http.ResponseWriter, req *http.Request,
 	// it can be resolved away by cleaning. fs.FS also enforces this at
 	// Open time via fs.ValidPath, but blocking early allows accurate logging.
 	if strings.Contains(req.URL.Path, "..") {
-		logger.Warn("Path traversal attempt blocked", log.F("path", req.URL.Path))
+		logger.Warn("Path traversal attempt blocked", "path", req.URL.Path)
 		notFoundHandler.ServeHTTP(w, req)
 		return
 	}
@@ -1060,6 +1062,7 @@ func (r *defaultRouter) ServeMux() *http.ServeMux {
 // ServeHTTP implements the http.Handler interface, making the router compatible
 // with Go's standard HTTP server. This is the entry point for all HTTP requests.
 func (r *defaultRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	req = req.WithContext(log.WithLogger(req.Context(), r.logger))
 	// Auto-finalize on first use - safe for concurrent access.
 	// The catch-all applies the matching route's middleware itself, so
 	// auto-generated OPTIONS/405 responses get group middleware exactly once.
@@ -1071,17 +1074,8 @@ func (r *defaultRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 
 // Logger returns the logger instance used by the router for logging
 // requests, errors, and other router-specific events.
-func (r *defaultRouter) Logger() log.Logger {
+func (r *defaultRouter) Logger() *slog.Logger {
 	return r.logger
-}
-
-// SetLogger configures the logger instance that the router should use
-// for logging operations. This allows for custom logger configuration
-// and ensures consistent logging across the application.
-func (r *defaultRouter) SetLogger(logger log.Logger) {
-	r.logger = logger
-	// Also update the global logger for error handling
-	log.SetGlobalLogger(logger)
 }
 
 // Config returns the current configuration used by the router.
@@ -1289,8 +1283,8 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 		// ServeMux should have routed to its handler before the catch-all.
 		// Log a warning to help diagnose route registration issues.
 		logger.Warn("Catch-all reached for registered route - route table out of sync",
-			log.F("path", req.URL.Path),
-			log.F("method", req.Method))
+			"path", req.URL.Path,
+			"method", req.Method)
 
 		r.handlerMu.RLock()
 		notFoundHandler := r.notFoundHandler

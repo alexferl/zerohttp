@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/extensions/autocert"
+	"go.zerohttp.dev/zerohttp/v2/internal/slogtest"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
@@ -88,8 +90,8 @@ func TestServer_SetHTTP3Server(t *testing.T) {
 }
 
 func TestServer_ListenAndServeHTTP3_NoServer(t *testing.T) {
-	mockLogger := &mockServerLogger{}
-	server := New(Config{Logger: mockLogger})
+	handler := slogtest.New()
+	server := New(Config{Logger: handler.Logger()})
 	// http3Server is nil by default
 
 	err := server.ListenAndServeHTTP3("cert.pem", "key.pem")
@@ -97,8 +99,8 @@ func TestServer_ListenAndServeHTTP3_NoServer(t *testing.T) {
 
 	// Should log debug message about skipping
 	found := false
-	for _, entry := range mockLogger.logs {
-		if entry.level == "debug" && strings.Contains(entry.message, "HTTP/3 server not configured") {
+	for _, message := range handler.Messages(slog.LevelDebug) {
+		if strings.Contains(message, "HTTP/3 server not configured") {
 			found = true
 			break
 		}

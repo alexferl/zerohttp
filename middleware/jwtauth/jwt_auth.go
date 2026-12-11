@@ -195,7 +195,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			if revoker != nil {
 				revoked, err := revoker.IsRevoked(r.Context(), deepCopyMap(normalizedClaims))
 				if err != nil {
-					log.GetGlobalLogger().Error("JWT revocation check failed", log.E(err))
+					log.FromContext(r.Context()).Error("JWT revocation check failed", "error", err)
 					reg.Counter("jwt_auth_requests_total", "result").WithLabelValues("invalid").Inc()
 					handleJWTError(w, r, &AuthError{
 						Title:  "Token Revocation Check Failed",

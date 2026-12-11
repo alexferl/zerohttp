@@ -66,10 +66,10 @@ func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
 
 	// Load certificates if provided
 	if certFile != "" && keyFile != "" {
-		s.logger.Debug("Loading TLS certificates", log.F("cert", certFile), log.F("key", keyFile))
+		s.logger.Debug("Loading TLS certificates", "cert", certFile, "key", keyFile)
 		if err := s.loadTLSCertificate(certFile, keyFile); err != nil {
 			s.mu.Unlock()
-			s.logger.Error("Failed to load TLS certificates", log.E(err))
+			s.logger.Error("Failed to load TLS certificates", "error", err)
 			return fmt.Errorf("failed to load certificates: %w", err)
 		}
 	}
@@ -82,23 +82,23 @@ func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
 
 	ln, _, err := s.ensureTLSListener()
 	if err != nil {
-		s.logger.Error("Failed to create TLS listener", log.E(err))
+		s.logger.Error("Failed to create TLS listener", "error", err)
 		return err
 	}
 
 	s.logger.Info("Starting HTTPS server",
-		log.F("addr", fmtHTTPSAddr(ln.Addr().String())),
-		log.F("cert_file", certFile),
-		log.F("key_file", keyFile))
+		"addr", fmtHTTPSAddr(ln.Addr().String()),
+		"cert_file", certFile,
+		"key_file", keyFile)
 
 	// Start HTTP/3 server in background if configured
 	if s.http3Server != nil {
 		go func() {
 			s.logger.Info("Starting HTTP/3 server",
-				log.F("cert_file", certFile),
-				log.F("key_file", keyFile))
+				"cert_file", certFile,
+				"key_file", keyFile)
 			if err := s.http3Server.ListenAndServeTLS(certFile, keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				s.logger.Error("HTTP/3 server error", log.E(err))
+				s.logger.Error("HTTP/3 server error", "error", err)
 			}
 		}()
 	}
@@ -107,10 +107,10 @@ func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
 	if s.webTransportServer != nil {
 		go func() {
 			s.logger.Info("Starting WebTransport server",
-				log.F("cert_file", certFile),
-				log.F("key_file", keyFile))
+				"cert_file", certFile,
+				"key_file", keyFile)
 			if err := s.webTransportServer.ListenAndServeTLS(certFile, keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				s.logger.Error("WebTransport server error", log.E(err))
+				s.logger.Error("WebTransport server error", "error", err)
 			}
 		}()
 	}
@@ -183,14 +183,14 @@ func (s *Server) StartAutoTLS() error {
 		wg.Go(func() {
 			ln, _, err := s.ensureHTTPListener()
 			if err != nil {
-				s.logger.Error("Failed to bind HTTP listener", log.E(err))
+				s.logger.Error("Failed to bind HTTP listener", "error", err)
 				close(httpReady)
 				errCh <- err
 				return
 			}
 
 			s.logger.Info("Starting HTTP server for ACME challenges and redirects",
-				log.F("addr", fmtHTTPAddr(ln.Addr().String())))
+				"addr", fmtHTTPAddr(ln.Addr().String()))
 			close(httpReady)
 			errCh <- acmeServer.Serve(ln)
 		})
@@ -253,12 +253,12 @@ func (s *Server) StartAutoTLS() error {
 		wg.Go(func() {
 			ln, _, err := s.ensureTLSListener()
 			if err != nil {
-				s.logger.Error("Failed to bind HTTPS listener", log.E(err))
+				s.logger.Error("Failed to bind HTTPS listener", "error", err)
 				errCh <- err
 				return
 			}
 			s.logger.Info("Starting HTTPS server with AutoTLS",
-				log.F("addr", fmtHTTPSAddr(ln.Addr().String())))
+				"addr", fmtHTTPSAddr(ln.Addr().String()))
 			errCh <- s.tlsServer.Serve(ln)
 		})
 	}
@@ -288,7 +288,7 @@ func (s *Server) StartAutoTLS() error {
 				signalCertReady()
 				return
 			}
-			s.logger.Debug("Certificate not yet ready on first attempt, starting poll loop...", log.E(err))
+			s.logger.Debug("Certificate not yet ready on first attempt, starting poll loop...", "error", err)
 
 			ticker := time.NewTicker(2 * time.Second)
 			defer ticker.Stop()
@@ -299,7 +299,7 @@ func (s *Server) StartAutoTLS() error {
 				case <-ticker.C:
 					cert, err := s.autocertManager.GetCertificate(hello)
 					if err != nil {
-						s.logger.Debug("Certificate not yet ready, retrying...", log.E(err))
+						s.logger.Debug("Certificate not yet ready, retrying...", "error", err)
 						continue
 					}
 					if cert != nil {
@@ -645,8 +645,8 @@ func (s *Server) createHTTPSRedirectHandler() http.Handler {
 
 		httpsURL := target.String()
 		s.logger.Debug("Redirecting HTTP to HTTPS",
-			log.F("from", r.URL.String()),
-			log.F("to", httpsURL))
+			"from", r.URL.String(),
+			"to", httpsURL)
 		http.Redirect(w, r, httpsURL, http.StatusMovedPermanently)
 	})
 }

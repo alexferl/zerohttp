@@ -2,16 +2,16 @@ package zerohttp
 
 import (
 	"bytes"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestHEAD_PanicReturns500(t *testing.T) {
-	app := New(Config{Logger: &log.NoopLogger{}})
+	app := New(Config{Logger: slog.New(slog.DiscardHandler)})
 	app.GET("/panic", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		panic("boom")
 	}))

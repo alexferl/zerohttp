@@ -1,13 +1,14 @@
 # zerolog Integration Example
 
-This example demonstrates how to integrate [zerolog](https://github.com/rs/zerolog) (a high-performance structured logging library) with zerohttp.
+This example demonstrates how to use [zerolog](https://github.com/rs/zerolog)
+(a high-performance structured logging library) with zerohttp.
 
 ## Features
 
-- Structured JSON logging with zerolog
+- Structured logging with zerolog
 - Console output with pretty formatting
-- Adapter pattern for zerohttp's Logger interface
-- Field type handling (string, int, error, bool, etc.)
+- A `slog.Handler` implementation that forwards slog records to zerolog
+- Attribute handling for errors, groups, and structured values
 
 ## Running the Example
 
@@ -32,27 +33,19 @@ The server starts on `http://localhost:8080`.
 When you visit `http://localhost:8080`, you'll see structured log output:
 
 ```
-2026-03-14T10:30:00Z |INFO| main.go:27 > I'm a log! method=GET path=/ status=200
+2026-03-14T10:30:00Z |INFO| main.go:26 > I'm a log!
 ```
 
 ## Project Structure
 
-- `main.go` - Server setup with zerolog logger injection
-- `adapter.go` - zerolog adapter implementing zerohttp's Logger interface
+- `main.go` - Server setup with a slog logger backed by zerolog
+- `adapter.go` - `slog.Handler` that writes records through zerolog
 
 ## How It Works
 
-The `zerologAdapter` wraps a `zerolog.Logger` and implements zerohttp's `log.Logger` interface:
-
-```go
-type zerologAdapter struct {
-    logger zerolog.Logger
-}
-```
-
-It implements methods like `Debug()`, `Info()`, `Warn()`, `Error()`, etc., mapping them to zerolog's equivalent methods.
-
-The adapter is passed to zerohttp via config:
+zerohttp accepts any `*slog.Logger` in `Config.Logger`. The adapter implements
+`slog.Handler`, so `slog.New` turns it into a logger that zerohttp and your
+handlers can use:
 
 ```go
 zl := zerolog.New(zerolog.ConsoleWriter{Out: os.Stdout}).
@@ -61,11 +54,17 @@ zl := zerolog.New(zerolog.ConsoleWriter{Out: os.Stdout}).
     Timestamp().
     Caller().
     Logger()
-logger := NewZerologAdapter(zl)
+
+logger := slog.New(NewZerologAdapter(zl))
 
 app := zh.New(zh.Config{
     Logger: logger,
 })
 ```
 
-Now all zerohttp logging (request logging, errors, etc.) uses zerolog for output.
+The handler maps slog levels to zerolog levels, forwards attributes, and passes
+the request context to zerolog's `Ctx` method. Now all zerohttp logging (request
+logging, errors, and your own messages) is written through zerolog.
+
+The same pattern works for other logging libraries: implement `slog.Handler`,
+wrap it with `slog.New`, and pass the result to `Config.Logger`.

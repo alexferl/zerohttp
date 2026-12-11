@@ -33,11 +33,11 @@ must be marked as deferred here and scheduled for `v2.1`.
   - Done when: `hmacauth.RequiredHeaders`, `csrf.ExcludedMethods`, `cors.AllowedOrigins`, `nocache.Headers`, and digest skip lists can be cleared, and tests cover both explicit zero and empty collections.
   - Completed in:
 
-- [ ] **CFG2. Reject extra variadic configs**
-  - Findings: `C-04`
-  - Scope: keep `New(cfg ...Config)` so `New()` needs no argument, but accept at most one config and panic with a clear message on more. Apply the same zero-or-one rule to middleware constructors.
+- [ ] **CFG2. Uniform variadic constructors**
+  - Findings: `C-04`, V2_PLAN section 5.6 action 1
+  - Scope: keep `New(cfg ...Config)` so `New()` needs no argument, but accept at most one config and panic with a clear message on more. Apply the same zero-or-one rule to middleware constructors. Move remaining positional dependencies such as `trace.Tracer` into `Config` so middleware constructors take only configuration. The reverse proxy keeps the shape defined by RPR1.
   - Depends on: none.
-  - Done when: passing two configs fails at construction instead of silently dropping the second, and zero and one config still work.
+  - Done when: passing two configs fails at construction instead of silently dropping the second, zero and one config still work, and `tracer.New` takes only config with the tracer in `Config`.
   - Completed in:
 
 - [ ] **CFG3. Defaults are copies, not shared state**
@@ -251,7 +251,7 @@ must be marked as deferred here and scheduled for `v2.1`.
 
 ## Track E: Logging, testing, and extensions
 
-- [ ] **LOG1. Adopt slog as the only logger**
+- [x] **LOG1. Adopt slog as the only logger**
   - Findings: logging report `L1`, `L2`, `L3`, `L8`
   - Scope: use `*slog.Logger` in `Config` and request context. Remove the custom `Logger` interface, `Field` helpers, global logger, and every level or color setter.
   - Depends on: none.

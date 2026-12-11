@@ -3,8 +3,6 @@ package log
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -12,140 +10,70 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
-func newTestSlogLogger(buf *bytes.Buffer) *SlogLogger {
-	return NewSlogLogger(slog.New(slog.NewJSONHandler(buf, &slog.HandlerOptions{
-		Level: slog.LevelDebug,
-	})))
+func TestNewDefaultLogger(t *testing.T) {
+	logger := NewDefaultLogger()
+	zhtest.AssertNotNil(t, logger)
+	logger.Info("hello")
 }
 
-func decodeSlogEntry(t *testing.T, buf *bytes.Buffer) map[string]any {
-	t.Helper()
-	var entry map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
-		t.Fatalf("failed to decode slog output %q: %v", buf.String(), err)
-	}
-	return entry
+func TestFromContextFallback(t *testing.T) {
+	logger := FromContext(context.Background())
+	zhtest.AssertEqual(t, slog.Default(), logger)
+
+	var nilCtx context.Context
+	logger = FromContext(nilCtx)
+	zhtest.AssertEqual(t, slog.Default(), logger)
 }
 
-func TestNewSlogLogger(t *testing.T) {
-	t.Run("nil logger uses slog.Default", func(t *testing.T) {
-		logger := NewSlogLogger(nil)
-		zhtest.AssertNotNil(t, logger)
-		zhtest.AssertNotNil(t, logger.logger)
-	})
-
-	t.Run("custom logger", func(t *testing.T) {
-		buf := &bytes.Buffer{}
-		logger := newTestSlogLogger(buf)
-		logger.Info("hello")
-		zhtest.AssertContains(t, buf.String(), "hello")
-	})
+func TestWithLoggerRoundTrip(t *testing.T) {
+	custom := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
+	ctx := WithLogger(context.Background(), custom)
+	zhtest.AssertEqual(t, custom, FromContext(ctx))
 }
 
-func TestSlogLoggerLevels(t *testing.T) {
-	tests := []struct {
-		name     string
-		log      func(*SlogLogger, string)
-		expected string
-	}{
-		{"Debug", func(l *SlogLogger, msg string) { l.Debug(msg) }, "DEBUG"},
-		{"Info", func(l *SlogLogger, msg string) { l.Info(msg) }, "INFO"},
-		{"Warn", func(l *SlogLogger, msg string) { l.Warn(msg) }, "WARN"},
-		{"Error", func(l *SlogLogger, msg string) { l.Error(msg) }, "ERROR"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			buf := &bytes.Buffer{}
-			tt.log(newTestSlogLogger(buf), "message")
-
-			entry := decodeSlogEntry(t, buf)
-			zhtest.AssertEqual(t, tt.expected, entry["level"])
-			zhtest.AssertEqual(t, "message", entry["msg"])
-		})
-	}
+func TestWithLoggerNilUsesDefault(t *testing.T) {
+	ctx := WithLogger(context.Background(), nil)
+	zhtest.AssertEqual(t, slog.Default(), FromContext(ctx))
 }
 
-func TestSlogLoggerFields(t *testing.T) {
+func TestWithLoggerNilContext(t *testing.T) {
+	custom := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
+	ctx := WithLogger(nil, custom)
+	zhtest.AssertEqual(t, custom, FromContext(ctx))
+}
+
+func TestStdLogger(t *testing.T) {
 	buf := &bytes.Buffer{}
-	logger := newTestSlogLogger(buf)
-	logger.Info("request", F("method", "GET"), F("status", 200), E(errors.New("boom")))
+	logger := slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	entry := decodeSlogEntry(t, buf)
-	zhtest.AssertEqual(t, "GET", entry["method"])
-	zhtest.AssertEqual(t, float64(200), entry["status"])
-	zhtest.AssertEqual(t, "boom", entry["error"])
-}
-
-func TestSlogLoggerWithFields(t *testing.T) {
-	buf := &bytes.Buffer{}
-	logger := newTestSlogLogger(buf).WithFields(F("service", "api"))
-	logger.Info("request", F("method", "GET"))
-
-	entry := decodeSlogEntry(t, buf)
-	zhtest.AssertEqual(t, "api", entry["service"])
-	zhtest.AssertEqual(t, "GET", entry["method"])
-}
-
-type contextKey struct{}
-
-type contextCapturingHandler struct {
-	slog.Handler
-	ctx context.Context
-}
-
-func (h *contextCapturingHandler) Handle(ctx context.Context, record slog.Record) error {
-	h.ctx = ctx
-	return h.Handler.Handle(ctx, record)
-}
-
-func (h *contextCapturingHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return &contextCapturingHandler{Handler: h.Handler.WithAttrs(attrs), ctx: h.ctx}
-}
-
-func (h *contextCapturingHandler) WithGroup(name string) slog.Handler {
-	return &contextCapturingHandler{Handler: h.Handler.WithGroup(name), ctx: h.ctx}
-}
-
-func TestSlogLoggerWithContext(t *testing.T) {
-	buf := &bytes.Buffer{}
-	handler := &contextCapturingHandler{Handler: slog.NewJSONHandler(buf, nil)}
-	logger := NewSlogLogger(slog.New(handler))
-
-	ctx := context.WithValue(context.Background(), contextKey{}, "request-id")
-	logger.WithContext(ctx).Info("message")
-
-	zhtest.AssertNotNil(t, handler.ctx)
-	zhtest.AssertEqual(t, "request-id", handler.ctx.Value(contextKey{}))
-}
-
-func TestSlogLoggerPanic(t *testing.T) {
-	buf := &bytes.Buffer{}
-	logger := newTestSlogLogger(buf)
-
-	zhtest.AssertPanic(t, func() {
-		logger.Panic("panic message", F("key", "value"))
-	})
+	std := StdLogger(logger)
+	std.Print("standard message")
 
 	output := buf.String()
-	zhtest.AssertContains(t, output, "panic message")
-	zhtest.AssertContains(t, output, `"level":"ERROR"`)
-	zhtest.AssertContains(t, output, `"key":"value"`)
+	zhtest.AssertContains(t, output, "standard message")
+	zhtest.AssertContains(t, output, "level=ERROR")
 }
 
-func TestSlogLoggerLevelFiltering(t *testing.T) {
+func TestStdLoggerNil(t *testing.T) {
 	buf := &bytes.Buffer{}
-	logger := NewSlogLogger(slog.New(slog.NewJSONHandler(buf, &slog.HandlerOptions{
-		Level: slog.LevelWarn,
-	})))
+	original := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(original) })
 
-	logger.Debug("debug message")
-	logger.Info("info message")
-	logger.Warn("warn message")
+	std := StdLogger(nil)
+	std.Print("fallback message")
+	zhtest.AssertContains(t, buf.String(), "fallback message")
+}
+
+func TestFromContextLoggerHandlesAttrs(t *testing.T) {
+	buf := &bytes.Buffer{}
+	logger := slog.New(slog.NewJSONHandler(buf, nil))
+	ctx := WithLogger(context.Background(), logger)
+
+	FromContext(ctx).Info("request", "method", "GET", "status", 200)
 
 	output := buf.String()
-	zhtest.AssertNotContains(t, output, "debug message")
-	zhtest.AssertNotContains(t, output, "info message")
-	zhtest.AssertContains(t, output, "warn message")
-	zhtest.AssertEqual(t, 1, strings.Count(output, "\n"))
+	zhtest.AssertContains(t, output, `"method":"GET"`)
+	zhtest.AssertContains(t, output, `"status":200`)
+	zhtest.AssertTrue(t, strings.Contains(output, `"msg":"request"`))
 }

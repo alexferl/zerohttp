@@ -6,7 +6,6 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/extensions/autocert"
 	"go.zerohttp.dev/zerohttp/v2/extensions/http3"
 	"go.zerohttp.dev/zerohttp/v2/extensions/webtransport"
-	"go.zerohttp.dev/zerohttp/v2/log"
 )
 
 // applyHTTP3TLSConfig copies the TLS options from the server's TLSConfig to
@@ -58,8 +57,8 @@ func (s *Server) ListenAndServeHTTP3(certFile, keyFile string) error {
 	s.mu.RUnlock()
 
 	s.logger.Info("Starting HTTP/3 server",
-		log.F("cert_file", certFile),
-		log.F("key_file", keyFile))
+		"cert_file", certFile,
+		"key_file", keyFile)
 
 	// The lock must not be held across the blocking serve call, or Close
 	// cannot take the write lock to stop the server.

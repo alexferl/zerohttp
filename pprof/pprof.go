@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	stdpprof "net/http/pprof"
@@ -13,7 +14,6 @@ import (
 	zh "go.zerohttp.dev/zerohttp/v2"
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
-	"go.zerohttp.dev/zerohttp/v2/log"
 )
 
 // PProf holds the pprof configuration and runtime information
@@ -161,7 +161,7 @@ func New(app *zh.Server, cfg ...Config) *PProf {
 	} else if auth.Username == "" && auth.Password == "" {
 		auth = nil
 		logger.Warn("pprof endpoints enabled without authentication",
-			log.F("endpoint", prefix),
+			"endpoint", prefix,
 		)
 	} else if auth.Username == "" || auth.Password == "" {
 		panic("pprof: AuthConfig requires both Username and Password, or both empty to disable authentication")
@@ -179,7 +179,7 @@ func New(app *zh.Server, cfg ...Config) *PProf {
 		allowedNets, err = parseAllowedIPs(allowedIPs)
 		if err != nil {
 			logger.Error("failed to parse allowed IPs, falling back to localhost only",
-				log.F("error", err),
+				"error", err,
 			)
 			allowedNets, _ = parseAllowedIPs([]string{"127.0.0.1/8", "::1/128"})
 		}
@@ -347,14 +347,14 @@ func basicAuthMatches(auth *AuthConfig, r *http.Request) bool {
 }
 
 // ipCheckHandler wraps a handler with IP allowlist checking
-func ipCheckHandler(next zh.HandlerFunc, allowedNets []*net.IPNet, logger log.Logger, prefix string) zh.HandlerFunc {
+func ipCheckHandler(next zh.HandlerFunc, allowedNets []*net.IPNet, logger *slog.Logger, prefix string) zh.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		clientIP := extractClientIP(r, false)
 
 		if !isIPAllowed(clientIP, allowedNets) {
 			logger.Warn("pprof access denied: IP not in allowlist",
-				log.F("client_ip", clientIP),
-				log.F("endpoint", prefix),
+				"client_ip", clientIP,
+				"endpoint", prefix,
 			)
 			w.WriteHeader(http.StatusForbidden)
 			return nil

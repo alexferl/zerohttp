@@ -84,7 +84,7 @@ app := zh.New(zh.Config{
 
 ```go
 app := zh.New(zh.Config{
-    Logger:    log.NewSlogLogger(slog.Default()),
+    Logger:    slog.Default(),
     Validator: myValidator,
 })
 ```

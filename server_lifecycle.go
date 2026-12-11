@@ -6,8 +6,6 @@ import (
 	"context"
 	"fmt"
 	"sync"
-
-	"go.zerohttp.dev/zerohttp/v2/log"
 )
 
 // RegisterPreStartupHook registers a hook to run before servers start and before startup hooks.
@@ -75,19 +73,19 @@ func (s *Server) runPreStartupHooks(ctx context.Context) error {
 		return nil
 	}
 
-	s.logger.Info("Running pre-startup hooks", log.F("count", len(hooks)))
+	s.logger.Info("Running pre-startup hooks", "count", len(hooks))
 
 	for _, hook := range hooks {
 		select {
 		case <-ctx.Done():
-			s.logger.Warn("Pre-startup hook aborted due to context cancellation", log.F("hook", hook.Name))
+			s.logger.Warn("Pre-startup hook aborted due to context cancellation", "hook", hook.Name)
 			return ctx.Err()
 		default:
 		}
 
-		s.logger.Info("Running pre-startup hook", log.F("hook", hook.Name))
+		s.logger.Info("Running pre-startup hook", "hook", hook.Name)
 		if err := hook.Hook(ctx); err != nil {
-			s.logger.Error("Pre-startup hook failed", log.F("hook", hook.Name), log.E(err))
+			s.logger.Error("Pre-startup hook failed", "hook", hook.Name, "error", err)
 			return fmt.Errorf("pre-startup hook %q failed: %w", hook.Name, err)
 		}
 	}
@@ -107,19 +105,19 @@ func (s *Server) runStartupHooks(ctx context.Context) error {
 		return nil
 	}
 
-	s.logger.Info("Running startup hooks", log.F("count", len(hooks)))
+	s.logger.Info("Running startup hooks", "count", len(hooks))
 
 	for _, hook := range hooks {
 		select {
 		case <-ctx.Done():
-			s.logger.Warn("Startup hook aborted due to context cancellation", log.F("hook", hook.Name))
+			s.logger.Warn("Startup hook aborted due to context cancellation", "hook", hook.Name)
 			return ctx.Err()
 		default:
 		}
 
-		s.logger.Info("Running startup hook", log.F("hook", hook.Name))
+		s.logger.Info("Running startup hook", "hook", hook.Name)
 		if err := hook.Hook(ctx); err != nil {
-			s.logger.Error("Startup hook failed", log.F("hook", hook.Name), log.E(err))
+			s.logger.Error("Startup hook failed", "hook", hook.Name, "error", err)
 			return fmt.Errorf("startup hook %q failed: %w", hook.Name, err)
 		}
 	}
@@ -138,19 +136,19 @@ func (s *Server) runPostStartupHooks(ctx context.Context) error {
 		return nil
 	}
 
-	s.logger.Info("Running post-startup hooks", log.F("count", len(hooks)))
+	s.logger.Info("Running post-startup hooks", "count", len(hooks))
 
 	for _, hook := range hooks {
 		select {
 		case <-ctx.Done():
-			s.logger.Warn("Post-startup hook aborted due to context cancellation", log.F("hook", hook.Name))
+			s.logger.Warn("Post-startup hook aborted due to context cancellation", "hook", hook.Name)
 			return ctx.Err()
 		default:
 		}
 
-		s.logger.Info("Running post-startup hook", log.F("hook", hook.Name))
+		s.logger.Info("Running post-startup hook", "hook", hook.Name)
 		if err := hook.Hook(ctx); err != nil {
-			s.logger.Error("Post-startup hook failed", log.F("hook", hook.Name), log.E(err))
+			s.logger.Error("Post-startup hook failed", "hook", hook.Name, "error", err)
 			// Continue with other hooks despite error
 		}
 	}
@@ -224,19 +222,19 @@ func (s *Server) runPreShutdownHooks(ctx context.Context) error {
 		return nil
 	}
 
-	s.logger.Info("Running pre-shutdown hooks", log.F("count", len(hooks)))
+	s.logger.Info("Running pre-shutdown hooks", "count", len(hooks))
 
 	for _, hook := range hooks {
 		select {
 		case <-ctx.Done():
-			s.logger.Warn("Pre-shutdown hook aborted due to context cancellation", log.F("hook", hook.Name))
+			s.logger.Warn("Pre-shutdown hook aborted due to context cancellation", "hook", hook.Name)
 			return ctx.Err()
 		default:
 		}
 
-		s.logger.Info("Running pre-shutdown hook", log.F("hook", hook.Name))
+		s.logger.Info("Running pre-shutdown hook", "hook", hook.Name)
 		if err := hook.Hook(ctx); err != nil {
-			s.logger.Error("Pre-shutdown hook failed", log.F("hook", hook.Name), log.E(err))
+			s.logger.Error("Pre-shutdown hook failed", "hook", hook.Name, "error", err)
 			// Continue with other hooks despite error
 		}
 	}
@@ -258,16 +256,16 @@ func (s *Server) startShutdownHooks(ctx context.Context) (*sync.WaitGroup, chan 
 		return &wg, errCh
 	}
 
-	s.logger.Info("Starting shutdown hooks", log.F("count", len(hooks)))
+	s.logger.Info("Starting shutdown hooks", "count", len(hooks))
 
 	for _, hook := range hooks {
 		wg.Add(1)
 		go func(h ShutdownHookConfig) {
 			defer wg.Done()
 
-			s.logger.Info("Running shutdown hook", log.F("hook", h.Name))
+			s.logger.Info("Running shutdown hook", "hook", h.Name)
 			if err := h.Hook(ctx); err != nil {
-				s.logger.Error("Shutdown hook failed", log.F("hook", h.Name), log.E(err))
+				s.logger.Error("Shutdown hook failed", "hook", h.Name, "error", err)
 				errCh <- err
 			}
 		}(hook)
@@ -286,19 +284,19 @@ func (s *Server) runPostShutdownHooks(ctx context.Context) error {
 		return nil
 	}
 
-	s.logger.Info("Running post-shutdown hooks", log.F("count", len(hooks)))
+	s.logger.Info("Running post-shutdown hooks", "count", len(hooks))
 
 	for _, hook := range hooks {
 		select {
 		case <-ctx.Done():
-			s.logger.Warn("Post-shutdown hook aborted due to context cancellation", log.F("hook", hook.Name))
+			s.logger.Warn("Post-shutdown hook aborted due to context cancellation", "hook", hook.Name)
 			return ctx.Err()
 		default:
 		}
 
-		s.logger.Info("Running post-shutdown hook", log.F("hook", hook.Name))
+		s.logger.Info("Running post-shutdown hook", "hook", hook.Name)
 		if err := hook.Hook(ctx); err != nil {
-			s.logger.Error("Post-shutdown hook failed", log.F("hook", hook.Name), log.E(err))
+			s.logger.Error("Post-shutdown hook failed", "hook", hook.Name, "error", err)
 			// Continue with other hooks despite error
 		}
 	}

@@ -3,6 +3,7 @@ package zerohttp
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,7 +11,6 @@ import (
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
-	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/middleware/idempotency"
 	"go.zerohttp.dev/zerohttp/v2/middleware/requestbodysize"
 	"go.zerohttp.dev/zerohttp/v2/middleware/requestlogger"
@@ -22,7 +22,7 @@ func TestDefaultStack_OversizedBodyIsRejected(t *testing.T) {
 	var readBytes int
 
 	app := New(Config{
-		Logger:          &log.NoopLogger{},
+		Logger:          slog.New(slog.DiscardHandler),
 		RequestBodySize: requestbodysize.Config{MaxBytes: 8},
 		RequestLogger: requestlogger.Config{
 			LogRequestBody: true,
@@ -50,7 +50,7 @@ func TestDefaultStack_RequestLoggerDoesNotTruncateBody(t *testing.T) {
 	var got string
 
 	app := New(Config{
-		Logger:          &log.NoopLogger{},
+		Logger:          slog.New(slog.DiscardHandler),
 		RequestBodySize: requestbodysize.Config{MaxBytes: 1024},
 		RequestLogger: requestlogger.Config{
 			LogRequestBody: true,
@@ -82,7 +82,7 @@ func TestDefaultStack_IdempotencyOversizedBody(t *testing.T) {
 		var bodies []string
 
 		app := New(Config{
-			Logger:          &log.NoopLogger{},
+			Logger:          slog.New(slog.DiscardHandler),
 			RequestBodySize: requestbodysize.Config{MaxBytes: 1024},
 			RequestLogger: requestlogger.Config{
 				LogRequestBody: true,
@@ -119,7 +119,7 @@ func TestDefaultStack_IdempotencyOversizedBody(t *testing.T) {
 		called := false
 
 		app := New(Config{
-			Logger:          &log.NoopLogger{},
+			Logger:          slog.New(slog.DiscardHandler),
 			RequestBodySize: requestbodysize.Config{MaxBytes: 8},
 			RequestLogger: requestlogger.Config{
 				LogRequestBody: true,

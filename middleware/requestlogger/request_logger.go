@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -12,18 +13,23 @@ import (
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
-	"go.zerohttp.dev/zerohttp/v2/log"
 )
 
-// New creates a request logging middleware with the provided configuration
-func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
+// New creates a request logging middleware with the provided configuration.
+// The logger comes from [Config.Logger] and defaults to [slog.Default].
+func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
 	if len(cfg) > 0 {
 		zconfig.Merge(&c, cfg[0])
 	}
 
+	logger := c.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+
 	if len(c.ExcludedPaths) > 0 && len(c.IncludedPaths) > 0 {
-		logger.Panic("RequestLogger: cannot set both ExcludedPaths and IncludedPaths")
+		panic("RequestLogger: cannot set both ExcludedPaths and IncludedPaths")
 	}
 
 	if c.Enabled != nil && !*c.Enabled {
@@ -86,7 +92,11 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 
 // Log logs an HTTP request with consistent formatting.
 // If fieldMap is nil, it will be computed from cfg.Fields.
-func Log(logger log.Logger, cfg Config, fieldMap map[LogField]bool, r *http.Request, statusCode int, duration time.Duration, requestBody, responseBody string) {
+func Log(logger *slog.Logger, cfg Config, fieldMap map[LogField]bool, r *http.Request, statusCode int, duration time.Duration, requestBody, responseBody string) {
+	if logger == nil {
+		logger = slog.Default()
+	}
+
 	if fieldMap == nil {
 		fieldMap = make(map[LogField]bool)
 		for _, field := range cfg.Fields {
@@ -94,55 +104,55 @@ func Log(logger log.Logger, cfg Config, fieldMap map[LogField]bool, r *http.Requ
 		}
 	}
 
-	var logFields []log.Field
+	var logFields []any
 
 	if fieldMap[FieldMethod] {
-		logFields = append(logFields, log.F("method", r.Method))
+		logFields = append(logFields, "method", r.Method)
 	}
 	if fieldMap[FieldURI] {
-		logFields = append(logFields, log.F("uri", r.RequestURI))
+		logFields = append(logFields, "uri", r.RequestURI)
 	}
 	if fieldMap[FieldPath] {
 		path := mwutil.OriginalPath(r)
 		if path == "" {
 			path = "/"
 		}
-		logFields = append(logFields, log.F("path", path))
+		logFields = append(logFields, "path", path)
 	}
 	if fieldMap[FieldHost] {
-		logFields = append(logFields, log.F("host", r.Host))
+		logFields = append(logFields, "host", r.Host)
 	}
 	if fieldMap[FieldProtocol] {
-		logFields = append(logFields, log.F("protocol", r.Proto))
+		logFields = append(logFields, "protocol", r.Proto)
 	}
 	if fieldMap[FieldReferer] {
-		logFields = append(logFields, log.F("referer", r.Referer()))
+		logFields = append(logFields, "referer", r.Referer())
 	}
 	if fieldMap[FieldUserAgent] {
-		logFields = append(logFields, log.F("user_agent", r.UserAgent()))
+		logFields = append(logFields, "user_agent", r.UserAgent())
 	}
 	if fieldMap[FieldStatus] {
-		logFields = append(logFields, log.F("status", statusCode))
+		logFields = append(logFields, "status", statusCode)
 	}
 	if fieldMap[FieldDurationNS] {
-		logFields = append(logFields, log.F("duration_ns", duration.Nanoseconds()))
+		logFields = append(logFields, "duration_ns", duration.Nanoseconds())
 	}
 	if fieldMap[FieldDurationHuman] {
-		logFields = append(logFields, log.F("duration_human", duration.String()))
+		logFields = append(logFields, "duration_human", duration.String())
 	}
 	if fieldMap[FieldRemoteAddr] {
-		logFields = append(logFields, log.F("remote_addr", r.RemoteAddr))
+		logFields = append(logFields, "remote_addr", r.RemoteAddr)
 	}
 	if fieldMap[FieldRequestID] {
 		if requestID := r.Header.Get(httpx.HeaderXRequestId); requestID != "" {
-			logFields = append(logFields, log.F("request_id", requestID))
+			logFields = append(logFields, "request_id", requestID)
 		}
 	}
 	if fieldMap[FieldRequestBody] && cfg.LogRequestBody && requestBody != "" {
-		logFields = append(logFields, log.F("request_body", requestBody))
+		logFields = append(logFields, "request_body", requestBody)
 	}
 	if fieldMap[FieldResponseBody] && cfg.LogResponseBody && responseBody != "" {
-		logFields = append(logFields, log.F("response_body", responseBody))
+		logFields = append(logFields, "response_body", responseBody)
 	}
 
 	// Add custom fields from user-defined callback
@@ -155,14 +165,14 @@ func Log(logger log.Logger, cfg Config, fieldMap map[LogField]bool, r *http.Requ
 
 	if zconfig.OrDefault(cfg.LogErrors, true) {
 		if statusCode >= http.StatusInternalServerError {
-			logger.Error(msg, logFields...)
+			logger.ErrorContext(r.Context(), msg, logFields...)
 		} else if statusCode >= http.StatusBadRequest {
-			logger.Warn(msg, logFields...)
+			logger.WarnContext(r.Context(), msg, logFields...)
 		} else {
-			logger.Info(msg, logFields...)
+			logger.InfoContext(r.Context(), msg, logFields...)
 		}
 	} else {
-		logger.Info(msg, logFields...)
+		logger.InfoContext(r.Context(), msg, logFields...)
 	}
 }
 
