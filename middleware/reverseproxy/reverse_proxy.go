@@ -63,6 +63,7 @@ type backend struct {
 // It returns the middleware handler and a cleanup function to stop health checks.
 // The cleanup function should be called on server shutdown to prevent goroutine leaks.
 func New(cfg Config) (func(http.Handler) http.Handler, func()) {
+	cfg = cfg.clone()
 	rp := &reverseProxy{
 		cfg:       cfg,
 		transport: cfg.Transport,

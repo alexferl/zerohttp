@@ -1,8 +1,12 @@
 package reverseproxy
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"time"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // LoadBalancerAlgorithm defines the load balancing strategy
@@ -153,16 +157,35 @@ type Config struct {
 	IncludedPaths []string
 }
 
-// DefaultConfig contains sensible defaults
-var DefaultConfig = Config{
-	LoadBalancer:    RoundRobin,
-	HealthCheckPath: "/",
-	StripPrefix:     "",
-	AddPrefix:       "",
-	Rewrites:        []RewriteRule{},
-	SetHeaders:      map[string]string{},
-	RemoveHeaders:   []string{},
-	ForwardHeaders:  new(true),
-	ExcludedPaths:   []string{},
-	IncludedPaths:   []string{},
+// clone returns a copy of c that does not share the caller's slices, maps, or
+// pointer targets. Interface and function fields are dependencies and stay
+// shared.
+func (c Config) clone() Config {
+	c.Targets = slices.Clone(c.Targets)
+	for i := range c.Targets {
+		c.Targets[i].Healthy = zconfig.ClonePtr(c.Targets[i].Healthy)
+	}
+	c.Rewrites = slices.Clone(c.Rewrites)
+	c.SetHeaders = maps.Clone(c.SetHeaders)
+	c.RemoveHeaders = slices.Clone(c.RemoveHeaders)
+	c.ForwardHeaders = zconfig.ClonePtr(c.ForwardHeaders)
+	c.ExcludedPaths = slices.Clone(c.ExcludedPaths)
+	c.IncludedPaths = slices.Clone(c.IncludedPaths)
+	return c
+}
+
+// DefaultConfig returns sensible defaults
+func DefaultConfig() Config {
+	return Config{
+		LoadBalancer:    RoundRobin,
+		HealthCheckPath: "/",
+		StripPrefix:     "",
+		AddPrefix:       "",
+		Rewrites:        []RewriteRule{},
+		SetHeaders:      map[string]string{},
+		RemoveHeaders:   []string{},
+		ForwardHeaders:  new(true),
+		ExcludedPaths:   []string{},
+		IncludedPaths:   []string{},
+	}
 }

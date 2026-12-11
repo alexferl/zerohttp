@@ -7,7 +7,7 @@ import (
 )
 
 func TestContentCharsetConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, 2, len(cfg.Charsets))
 	expectedCharsets := []string{"utf-8", ""}
 	zhtest.AssertDeepEqual(t, expectedCharsets, cfg.Charsets)

@@ -2,8 +2,10 @@ package idempotency
 
 import (
 	"context"
+	"slices"
 	"time"
 
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/storage"
 )
 
@@ -126,27 +128,29 @@ type Config struct {
 	LockBackoffMultiplier float64
 }
 
-// DefaultConfig is the default configuration for the idempotency middleware.
-var DefaultConfig = Config{
-	HeaderName:            "Idempotency-Key",
-	TTL:                   24 * time.Hour,
-	MaxBodySize:           1024 * 1024,
-	MaxResponseSize:       new(int64(10 * 1024 * 1024)),
-	Required:              false,
-	ExcludedPaths:         []string{},
-	IncludedPaths:         []string{},
-	MaxKeys:               new(10000),
-	LockRetryInterval:     10 * time.Millisecond,
-	LockMaxRetries:        300,
-	LockMaxInterval:       500 * time.Millisecond,
-	LockBackoffMultiplier: 2.0,
+// DefaultConfig returns the default configuration for the idempotency middleware.
+func DefaultConfig() Config {
+	return Config{
+		HeaderName:            "Idempotency-Key",
+		TTL:                   24 * time.Hour,
+		MaxBodySize:           1024 * 1024,
+		MaxResponseSize:       new(int64(10 * 1024 * 1024)),
+		Required:              false,
+		ExcludedPaths:         []string{},
+		IncludedPaths:         []string{},
+		MaxKeys:               new(10000),
+		LockRetryInterval:     10 * time.Millisecond,
+		LockMaxRetries:        300,
+		LockMaxInterval:       500 * time.Millisecond,
+		LockBackoffMultiplier: 2.0,
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.HeaderName != "" {
 		d.HeaderName = c.HeaderName
 	}
@@ -157,7 +161,7 @@ func (c Config) withDefaults() Config {
 		d.MaxBodySize = c.MaxBodySize
 	}
 	if c.MaxResponseSize != nil {
-		d.MaxResponseSize = c.MaxResponseSize
+		d.MaxResponseSize = zconfig.ClonePtr(c.MaxResponseSize)
 	}
 	if c.Store != nil {
 		d.Store = c.Store
@@ -166,13 +170,13 @@ func (c Config) withDefaults() Config {
 		d.Required = true
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.MaxKeys != nil {
-		d.MaxKeys = c.MaxKeys
+		d.MaxKeys = zconfig.ClonePtr(c.MaxKeys)
 	}
 	if c.LockRetryInterval != 0 {
 		d.LockRetryInterval = c.LockRetryInterval

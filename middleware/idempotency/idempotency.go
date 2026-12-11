@@ -23,7 +23,7 @@ import (
 // idempotent requests. It caches responses for state-changing operations and replays
 // them for identical requests.
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("idempotency.New", cfg); ok {
 		c = user.withDefaults()
 	}

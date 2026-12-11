@@ -186,7 +186,7 @@ func TestSecurityHeaders_ContentSecurityPolicyNotSet(t *testing.T) {
 	)
 
 	zhtest.AssertWith(t, w).Status(http.StatusOK)
-	zhtest.AssertWith(t, w).Header(httpx.HeaderContentSecurityPolicy, DefaultConfig.ContentSecurityPolicy)
+	zhtest.AssertWith(t, w).Header(httpx.HeaderContentSecurityPolicy, DefaultConfig().ContentSecurityPolicy)
 }
 
 func TestSecurityHeaders_DefaultValueFill_All(t *testing.T) {
@@ -202,7 +202,7 @@ func TestSecurityHeaders_DefaultValueFill_All(t *testing.T) {
 				return New(Config{ContentSecurityPolicy: ""})(h)
 			},
 			"Content-Security-Policy",
-			DefaultConfig.ContentSecurityPolicy,
+			DefaultConfig().ContentSecurityPolicy,
 		},
 		{
 			"DefaultValueFill_CrossOriginEmbedderPolicy",
@@ -210,7 +210,7 @@ func TestSecurityHeaders_DefaultValueFill_All(t *testing.T) {
 				return New(Config{CrossOriginEmbedderPolicy: ""})(h)
 			},
 			"Cross-Origin-Embedder-Policy",
-			DefaultConfig.CrossOriginEmbedderPolicy,
+			DefaultConfig().CrossOriginEmbedderPolicy,
 		},
 		{
 			"DefaultValueFill_CrossOriginOpenerPolicy",
@@ -218,7 +218,7 @@ func TestSecurityHeaders_DefaultValueFill_All(t *testing.T) {
 				return New(Config{CrossOriginOpenerPolicy: ""})(h)
 			},
 			"Cross-Origin-Opener-Policy",
-			DefaultConfig.CrossOriginOpenerPolicy,
+			DefaultConfig().CrossOriginOpenerPolicy,
 		},
 		{
 			"DefaultValueFill_CrossOriginResourcePolicy",
@@ -226,7 +226,7 @@ func TestSecurityHeaders_DefaultValueFill_All(t *testing.T) {
 				return New(Config{CrossOriginResourcePolicy: ""})(h)
 			},
 			"Cross-Origin-Resource-Policy",
-			DefaultConfig.CrossOriginResourcePolicy,
+			DefaultConfig().CrossOriginResourcePolicy,
 		},
 		{
 			"DefaultValueFill_PermissionsPolicy",
@@ -234,7 +234,7 @@ func TestSecurityHeaders_DefaultValueFill_All(t *testing.T) {
 				return New(Config{PermissionsPolicy: ""})(h)
 			},
 			"Permissions-Policy",
-			DefaultConfig.PermissionsPolicy,
+			DefaultConfig().PermissionsPolicy,
 		},
 		{
 			"DefaultValueFill_ReferrerPolicy",
@@ -242,7 +242,7 @@ func TestSecurityHeaders_DefaultValueFill_All(t *testing.T) {
 				return New(Config{ReferrerPolicy: ""})(h)
 			},
 			"Referrer-Policy",
-			DefaultConfig.ReferrerPolicy,
+			DefaultConfig().ReferrerPolicy,
 		},
 		{
 			"DefaultValueFill_XContentTypeOptions",
@@ -250,7 +250,7 @@ func TestSecurityHeaders_DefaultValueFill_All(t *testing.T) {
 				return New(Config{XContentTypeOptions: ""})(h)
 			},
 			"X-Content-Type-Options",
-			DefaultConfig.XContentTypeOptions,
+			DefaultConfig().XContentTypeOptions,
 		},
 		{
 			"DefaultValueFill_XFrameOptions",
@@ -258,7 +258,7 @@ func TestSecurityHeaders_DefaultValueFill_All(t *testing.T) {
 				return New(Config{XFrameOptions: ""})(h)
 			},
 			"X-Frame-Options",
-			DefaultConfig.XFrameOptions,
+			DefaultConfig().XFrameOptions,
 		},
 	}
 

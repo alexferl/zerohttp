@@ -66,12 +66,14 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"slices"
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/extensions/autocert"
 	"go.zerohttp.dev/zerohttp/v2/extensions/http3"
 	"go.zerohttp.dev/zerohttp/v2/extensions/websocket"
 	"go.zerohttp.dev/zerohttp/v2/extensions/webtransport"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/middleware/recover"
 	"go.zerohttp.dev/zerohttp/v2/middleware/requestbodysize"
@@ -176,7 +178,7 @@ type Config struct {
 	// Tracer holds the configuration for the tracing middleware.
 	// The middleware is installed by New when TracerField is non-nil, so do
 	// not also add it with app.Use(tracer.New(...)).
-	// Default: tracer.DefaultConfig
+	// Default: tracer.DefaultConfig()
 	Tracer tracer.Config
 
 	// Validator is an optional struct validator for validating request data.
@@ -392,38 +394,40 @@ type ExtensionsConfig struct { // AutocertManager is an optional autocert manage
 	WebTransportServer webtransport.Server
 }
 
-// DefaultConfig contains all default values used by Config.
-// Update this file if you want to change system-wide defaults.
-var DefaultConfig = Config{
-	Addr: "localhost:8080",
-	TLS: TLSConfig{
-		Addr:         "localhost:8443",
-		Server:       nil,
-		RedirectHTTP: new(true),
-	},
-	DisableDefaultMiddlewares: false,
-	DefaultMiddlewares:        nil, // means use DefaultMiddlewares
-	Recover:                   recover.DefaultConfig,
-	RequestBodySize:           requestbodysize.DefaultConfig,
-	RequestID:                 requestid.DefaultConfig,
-	RequestLogger:             requestlogger.DefaultConfig,
-	SecurityHeaders:           securityheaders.DefaultConfig,
-	Metrics:                   metrics.DefaultConfig,
-	Logger:                    nil, // means use slog.Default()
-	Server:                    nil,
-	Extensions: ExtensionsConfig{
-		HTTP3AltSvc: HTTP3AltSvcConfig{
-			Enabled: new(true),
-			MaxAge:  defaultAltSvcMaxAge,
+// DefaultConfig returns all default values used by Config.
+// Change this function if you want to change system-wide defaults.
+func DefaultConfig() Config {
+	return Config{
+		Addr: "localhost:8080",
+		TLS: TLSConfig{
+			Addr:         "localhost:8443",
+			Server:       nil,
+			RedirectHTTP: new(true),
 		},
-	},
+		DisableDefaultMiddlewares: false,
+		DefaultMiddlewares:        nil, // means use DefaultMiddlewares
+		Recover:                   recover.DefaultConfig(),
+		RequestBodySize:           requestbodysize.DefaultConfig(),
+		RequestID:                 requestid.DefaultConfig(),
+		RequestLogger:             requestlogger.DefaultConfig(),
+		SecurityHeaders:           securityheaders.DefaultConfig(),
+		Metrics:                   metrics.DefaultConfig(),
+		Logger:                    nil, // means use slog.Default()
+		Server:                    nil,
+		Extensions: ExtensionsConfig{
+			HTTP3AltSvc: HTTP3AltSvcConfig{
+				Enabled: new(true),
+				MaxAge:  defaultAltSvcMaxAge,
+			},
+		},
+	}
 }
 
 // withDefaults returns c with unset fields filled from DefaultConfig. Non-nil
 // slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Addr != "" {
 		d.Addr = c.Addr
 	}
@@ -442,10 +446,10 @@ func (c Config) withDefaults() Config {
 		d.DisableDefaultMiddlewares = true
 	}
 	if c.DefaultMiddlewares != nil {
-		d.DefaultMiddlewares = c.DefaultMiddlewares
+		d.DefaultMiddlewares = slices.Clone(c.DefaultMiddlewares)
 	}
 	if c.ServerMiddleware != nil {
-		d.ServerMiddleware = c.ServerMiddleware
+		d.ServerMiddleware = slices.Clone(c.ServerMiddleware)
 	}
 	d.Recover = c.Recover.WithDefaults()
 	d.RequestBodySize = c.RequestBodySize.WithDefaults()
@@ -486,7 +490,7 @@ func (c TLSConfig) withDefaults(base TLSConfig) TLSConfig {
 		d.KeyFile = c.KeyFile
 	}
 	if c.RedirectHTTP != nil {
-		d.RedirectHTTP = c.RedirectHTTP
+		d.RedirectHTTP = zconfig.ClonePtr(c.RedirectHTTP)
 	}
 	if c.MinVersion != 0 {
 		d.MinVersion = c.MinVersion
@@ -495,16 +499,16 @@ func (c TLSConfig) withDefaults(base TLSConfig) TLSConfig {
 		d.MaxVersion = c.MaxVersion
 	}
 	if c.CipherSuites != nil {
-		d.CipherSuites = c.CipherSuites
+		d.CipherSuites = slices.Clone(c.CipherSuites)
 	}
 	if c.CurvePreferences != nil {
-		d.CurvePreferences = c.CurvePreferences
+		d.CurvePreferences = slices.Clone(c.CurvePreferences)
 	}
 	if c.SessionTicketsDisabled {
 		d.SessionTicketsDisabled = true
 	}
 	if c.NextProtos != nil {
-		d.NextProtos = c.NextProtos
+		d.NextProtos = slices.Clone(c.NextProtos)
 	}
 	if c.ClientAuth != 0 {
 		d.ClientAuth = c.ClientAuth
@@ -513,7 +517,7 @@ func (c TLSConfig) withDefaults(base TLSConfig) TLSConfig {
 		d.ClientCAs = c.ClientCAs
 	}
 	if c.ReloadCertificates != nil {
-		d.ReloadCertificates = c.ReloadCertificates
+		d.ReloadCertificates = zconfig.ClonePtr(c.ReloadCertificates)
 	}
 	return d
 }
@@ -522,22 +526,22 @@ func (c TLSConfig) withDefaults(base TLSConfig) TLSConfig {
 func (c LifecycleConfig) withDefaults(base LifecycleConfig) LifecycleConfig {
 	d := base
 	if c.PreStartupHooks != nil {
-		d.PreStartupHooks = c.PreStartupHooks
+		d.PreStartupHooks = slices.Clone(c.PreStartupHooks)
 	}
 	if c.StartupHooks != nil {
-		d.StartupHooks = c.StartupHooks
+		d.StartupHooks = slices.Clone(c.StartupHooks)
 	}
 	if c.PostStartupHooks != nil {
-		d.PostStartupHooks = c.PostStartupHooks
+		d.PostStartupHooks = slices.Clone(c.PostStartupHooks)
 	}
 	if c.PreShutdownHooks != nil {
-		d.PreShutdownHooks = c.PreShutdownHooks
+		d.PreShutdownHooks = slices.Clone(c.PreShutdownHooks)
 	}
 	if c.ShutdownHooks != nil {
-		d.ShutdownHooks = c.ShutdownHooks
+		d.ShutdownHooks = slices.Clone(c.ShutdownHooks)
 	}
 	if c.PostShutdownHooks != nil {
-		d.PostShutdownHooks = c.PostShutdownHooks
+		d.PostShutdownHooks = slices.Clone(c.PostShutdownHooks)
 	}
 	return d
 }
@@ -546,7 +550,7 @@ func (c LifecycleConfig) withDefaults(base LifecycleConfig) LifecycleConfig {
 func (c HTTP3AltSvcConfig) withDefaults(base HTTP3AltSvcConfig) HTTP3AltSvcConfig {
 	d := base
 	if c.Enabled != nil {
-		d.Enabled = c.Enabled
+		d.Enabled = zconfig.ClonePtr(c.Enabled)
 	}
 	if c.Port != "" {
 		d.Port = c.Port
@@ -564,7 +568,7 @@ func (c ExtensionsConfig) withDefaults(base ExtensionsConfig) ExtensionsConfig {
 		d.AutocertManager = c.AutocertManager
 	}
 	if c.AutocertRSALegacyFallback != nil {
-		d.AutocertRSALegacyFallback = c.AutocertRSALegacyFallback
+		d.AutocertRSALegacyFallback = zconfig.ClonePtr(c.AutocertRSALegacyFallback)
 	}
 	if c.HTTP3Server != nil {
 		d.HTTP3Server = c.HTTP3Server

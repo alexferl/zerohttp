@@ -110,7 +110,7 @@ func TestCircuitBreaker_HalfOpenTransitionCountsProbe(t *testing.T) {
 func TestCircuitBreaker_MaxKeysEviction(t *testing.T) {
 	cbm := &circuitBreakerMiddleware{
 		circuits: make(map[string]*circuit),
-		config:   DefaultConfig,
+		config:   DefaultConfig(),
 		maxKeys:  2,
 	}
 
@@ -169,7 +169,7 @@ func TestCircuitBreaker_AbortHandlerPanicIsNotFailure(t *testing.T) {
 func TestCircuitBreaker_EvictionPrefersClosedCircuits(t *testing.T) {
 	cbm := &circuitBreakerMiddleware{
 		circuits: make(map[string]*circuit),
-		config:   DefaultConfig,
+		config:   DefaultConfig(),
 		maxKeys:  2,
 	}
 
@@ -715,7 +715,7 @@ func TestCircuitBreaker_Metrics(t *testing.T) {
 func TestCircuitBreaker_ConcurrentReset(t *testing.T) {
 	cbm := &circuitBreakerMiddleware{
 		circuits: make(map[string]*circuit),
-		config:   DefaultConfig,
+		config:   DefaultConfig(),
 	}
 
 	// Create some circuits in open state

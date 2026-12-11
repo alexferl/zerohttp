@@ -9,7 +9,7 @@ import (
 )
 
 func TestHMACAuthConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 
 	zhtest.AssertEqual(t, SHA256, cfg.Algorithm)
 	zhtest.AssertEqual(t, 5*time.Minute, cfg.MaxSkew)
@@ -123,7 +123,7 @@ func TestHMACAuthConfig_ZeroDuration(t *testing.T) {
 func TestHMACAuthConfig_withDefaults_RequiredHeaders(t *testing.T) {
 	// nil keeps the default list.
 	cfg := Config{}.withDefaults()
-	zhtest.AssertEqual(t, DefaultConfig.RequiredHeaders, cfg.RequiredHeaders)
+	zhtest.AssertEqual(t, DefaultConfig().RequiredHeaders, cfg.RequiredHeaders)
 
 	// An empty non-nil slice clears it.
 	cfg = Config{RequiredHeaders: []string{}}.withDefaults()

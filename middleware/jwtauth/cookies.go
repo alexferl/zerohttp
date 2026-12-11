@@ -11,17 +11,17 @@ import (
 func SetCookie(w http.ResponseWriter, token string, cfg Config) {
 	cookieCfg := cfg.Cookie
 	if cookieCfg.Name == "" {
-		cookieCfg.Name = DefaultCookieConfig.Name
+		cookieCfg.Name = DefaultCookieConfig().Name
 	}
 	if cookieCfg.Path == "" {
-		cookieCfg.Path = DefaultCookieConfig.Path
+		cookieCfg.Path = DefaultCookieConfig().Path
 	}
 
 	maxAge := cookieCfg.MaxAge
 	if maxAge == 0 {
 		ttl := cfg.AccessTokenTTL
 		if ttl == 0 {
-			ttl = DefaultConfig.AccessTokenTTL
+			ttl = DefaultConfig().AccessTokenTTL
 		}
 		maxAge = int(ttl.Seconds())
 	}
@@ -46,10 +46,10 @@ func SetCookie(w http.ResponseWriter, token string, cfg Config) {
 func DeleteCookie(w http.ResponseWriter, cfg Config) {
 	cookieCfg := cfg.Cookie
 	if cookieCfg.Name == "" {
-		cookieCfg.Name = DefaultCookieConfig.Name
+		cookieCfg.Name = DefaultCookieConfig().Name
 	}
 	if cookieCfg.Path == "" {
-		cookieCfg.Path = DefaultCookieConfig.Path
+		cookieCfg.Path = DefaultCookieConfig().Path
 	}
 
 	cookie := &http.Cookie{
@@ -74,11 +74,11 @@ func DeleteRefreshCookie(w http.ResponseWriter, cfg Config) {
 	cookieCfg := cfg.Cookie
 	name := cookieCfg.RefreshName
 	if name == "" {
-		name = DefaultCookieConfig.RefreshName
+		name = DefaultCookieConfig().RefreshName
 	}
 	path := cookieCfg.RefreshPath
 	if path == "" {
-		path = DefaultCookieConfig.RefreshPath
+		path = DefaultCookieConfig().RefreshPath
 	}
 
 	cookie := &http.Cookie{
@@ -103,18 +103,18 @@ func SetRefreshCookie(w http.ResponseWriter, token string, cfg Config) {
 	cookieCfg := cfg.Cookie
 	name := cookieCfg.RefreshName
 	if name == "" {
-		name = DefaultCookieConfig.RefreshName
+		name = DefaultCookieConfig().RefreshName
 	}
 	path := cookieCfg.RefreshPath
 	if path == "" {
-		path = DefaultCookieConfig.RefreshPath
+		path = DefaultCookieConfig().RefreshPath
 	}
 
 	maxAge := cookieCfg.MaxAge
 	if maxAge == 0 {
 		ttl := cfg.RefreshTokenTTL
 		if ttl == 0 {
-			ttl = DefaultConfig.RefreshTokenTTL
+			ttl = DefaultConfig().RefreshTokenTTL
 		}
 		maxAge = int(ttl.Seconds())
 	}

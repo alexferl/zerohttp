@@ -1,5 +1,7 @@
 package mediatype
 
+import "slices"
+
 // Config allows customization of allowed media types
 type Config struct {
 	// AllowedTypes is a list of allowed media type patterns.
@@ -59,24 +61,26 @@ type Config struct {
 	IncludedPaths []string
 }
 
-// DefaultConfig contains the default values for media type configuration.
-var DefaultConfig = Config{
-	AllowedTypes:        []string{},
-	DefaultType:         "",
-	ValidateContentType: false,
-	ResponseTypeHeader:  "",
-	ResponseTypeFunc:    nil,
-	ExcludedPaths:       []string{},
-	IncludedPaths:       []string{},
+// DefaultConfig returns the default values for media type configuration.
+func DefaultConfig() Config {
+	return Config{
+		AllowedTypes:        []string{},
+		DefaultType:         "",
+		ValidateContentType: false,
+		ResponseTypeHeader:  "",
+		ResponseTypeFunc:    nil,
+		ExcludedPaths:       []string{},
+		IncludedPaths:       []string{},
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.AllowedTypes != nil {
-		d.AllowedTypes = c.AllowedTypes
+		d.AllowedTypes = slices.Clone(c.AllowedTypes)
 	}
 	if c.DefaultType != "" {
 		d.DefaultType = c.DefaultType
@@ -91,10 +95,10 @@ func (c Config) withDefaults() Config {
 		d.ResponseTypeFunc = c.ResponseTypeFunc
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	return d
 }

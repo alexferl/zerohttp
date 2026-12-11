@@ -23,6 +23,19 @@ csrf.New(csrf.Config{
 })
 ```
 
+Package defaults are functions that return a fresh copy instead of mutable
+variables. Replace `cors.DefaultConfig` with `cors.DefaultConfig()`:
+
+```go
+cfg := cors.DefaultConfig()
+cfg.AllowedOrigins = []string{"https://example.com"}
+app.Use(cors.New(cfg))
+```
+
+Constructors snapshot the values they are given. After `New` returns, changing
+the config value or mutating a slice, map, or pointer target it refers to does
+not change the running server.
+
 ## Uniform constructors
 
 `New(cfg ...Config)` accepts zero or one config. Passing more than one now
@@ -131,7 +144,7 @@ removed from the `Router` interface. The server owns both concerns:
   `Server.Logger()` returns the configured logger.
 - Routing options are fixed when the server or router is constructed.
   `zh.New` applies its `Config` to the router, and `NewRouter` uses
-  `DefaultConfig`. There is no runtime router configuration setter.
+  `DefaultConfig()`. There is no runtime router configuration setter.
 
 ### Router interface split
 

@@ -266,7 +266,7 @@ func TestRequestLogger_MultipleOptions(t *testing.T) {
 }
 
 func TestDefaultRequestLoggerConfig(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertTrue(t, *cfg.LogErrors)
 	zhtest.AssertEqual(t, 13, len(cfg.Fields))
 	zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))

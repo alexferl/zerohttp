@@ -8,7 +8,7 @@ import (
 )
 
 func TestDefaultReverseProxyConfig(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 
 	zhtest.AssertEqual(t, RoundRobin, cfg.LoadBalancer)
 	zhtest.AssertEqual(t, "/", cfg.HealthCheckPath)

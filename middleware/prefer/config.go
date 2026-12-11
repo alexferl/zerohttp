@@ -1,6 +1,9 @@
 package prefer
 
-import "net/http"
+import (
+	"net/http"
+	"slices"
+)
 
 // Config allows customization of Prefer middleware behavior.
 type Config struct {
@@ -21,23 +24,25 @@ type Config struct {
 	ExcludedFunc func(r *http.Request) bool
 }
 
-// DefaultConfig contains the default values for Prefer configuration.
-var DefaultConfig = Config{
-	ExcludedPaths: []string{},
-	IncludedPaths: []string{},
-	ExcludedFunc:  nil,
+// DefaultConfig returns the default values for Prefer configuration.
+func DefaultConfig() Config {
+	return Config{
+		ExcludedPaths: []string{},
+		IncludedPaths: []string{},
+		ExcludedFunc:  nil,
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.ExcludedFunc != nil {
 		d.ExcludedFunc = c.ExcludedFunc

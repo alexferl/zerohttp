@@ -227,8 +227,8 @@ func TestDeleteRefreshCookieDefaults(t *testing.T) {
 	DeleteRefreshCookie(rr, Config{})
 
 	cookie := rr.Result().Cookies()[0]
-	zhtest.AssertEqual(t, DefaultCookieConfig.RefreshName, cookie.Name)
-	zhtest.AssertEqual(t, DefaultCookieConfig.RefreshPath, cookie.Path)
+	zhtest.AssertEqual(t, DefaultCookieConfig().RefreshName, cookie.Name)
+	zhtest.AssertEqual(t, DefaultCookieConfig().RefreshPath, cookie.Path)
 	zhtest.AssertEqual(t, -1, cookie.MaxAge)
 }
 

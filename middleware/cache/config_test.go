@@ -10,7 +10,7 @@ import (
 
 func TestDefaultCacheConfig(t *testing.T) {
 	t.Run("default values are set", func(t *testing.T) {
-		cfg := DefaultConfig
+		cfg := DefaultConfig()
 
 		zhtest.AssertEqual(t, "private, max-age=60", cfg.CacheControl)
 		zhtest.AssertEqual(t, time.Minute, cfg.DefaultTTL)

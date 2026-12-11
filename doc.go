@@ -396,7 +396,7 @@
 // Apply middleware at application, group, or route level:
 //
 //	// Application-level
-//	app.Use(cors.New(cors.DefaultConfig))
+//	app.Use(cors.New(cors.DefaultConfig()))
 //	app.Use(requestid.New())
 //
 //	// Route-level

@@ -2,6 +2,9 @@ package csrf
 
 import (
 	"net/http"
+	"slices"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // Config holds configuration for CSRF protection
@@ -80,33 +83,35 @@ type Config struct {
 	TokenResponseHeader string
 }
 
-// DefaultConfig contains the default values for CSRF configuration
-var DefaultConfig = Config{
-	CookieName:          "csrf_token",
-	CookieMaxAge:        new(86400), // 24 hours
-	CookieDomain:        "",
-	CookiePath:          "/",
-	CookieSecure:        new(true),
-	CookieSameSite:      http.SameSiteStrictMode,
-	TokenLookup:         "header:X-CSRF-Token",
-	ErrorHandler:        nil,
-	ExcludedPaths:       []string{},
-	IncludedPaths:       []string{},
-	ExcludedMethods:     []string{http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace},
-	HMACKey:             nil,
-	TokenResponseHeader: "",
+// DefaultConfig returns the default values for CSRF configuration
+func DefaultConfig() Config {
+	return Config{
+		CookieName:          "csrf_token",
+		CookieMaxAge:        new(86400), // 24 hours
+		CookieDomain:        "",
+		CookiePath:          "/",
+		CookieSecure:        new(true),
+		CookieSameSite:      http.SameSiteStrictMode,
+		TokenLookup:         "header:X-CSRF-Token",
+		ErrorHandler:        nil,
+		ExcludedPaths:       []string{},
+		IncludedPaths:       []string{},
+		ExcludedMethods:     []string{http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace},
+		HMACKey:             nil,
+		TokenResponseHeader: "",
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.CookieName != "" {
 		d.CookieName = c.CookieName
 	}
 	if c.CookieMaxAge != nil {
-		d.CookieMaxAge = c.CookieMaxAge
+		d.CookieMaxAge = zconfig.ClonePtr(c.CookieMaxAge)
 	}
 	if c.CookieDomain != "" {
 		d.CookieDomain = c.CookieDomain
@@ -115,7 +120,7 @@ func (c Config) withDefaults() Config {
 		d.CookiePath = c.CookiePath
 	}
 	if c.CookieSecure != nil {
-		d.CookieSecure = c.CookieSecure
+		d.CookieSecure = zconfig.ClonePtr(c.CookieSecure)
 	}
 	if c.CookieSameSite != 0 {
 		d.CookieSameSite = c.CookieSameSite
@@ -127,16 +132,16 @@ func (c Config) withDefaults() Config {
 		d.ErrorHandler = c.ErrorHandler
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.ExcludedMethods != nil {
-		d.ExcludedMethods = c.ExcludedMethods
+		d.ExcludedMethods = slices.Clone(c.ExcludedMethods)
 	}
 	if c.HMACKey != nil {
-		d.HMACKey = c.HMACKey
+		d.HMACKey = slices.Clone(c.HMACKey)
 	}
 	if c.TokenGenerator != nil {
 		d.TokenGenerator = c.TokenGenerator

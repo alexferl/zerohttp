@@ -7,7 +7,7 @@ import (
 )
 
 func TestRecoverConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, int64(4<<10), cfg.StackSize)
 	zhtest.AssertTrue(t, *cfg.EnableStackTrace)
 
@@ -136,7 +136,7 @@ func TestRecoverConfig_StructAssignment(t *testing.T) {
 	})
 
 	t.Run("modify struct fields", func(t *testing.T) {
-		cfg := DefaultConfig
+		cfg := DefaultConfig()
 
 		// Modify fields directly
 		cfg.StackSize = 16384

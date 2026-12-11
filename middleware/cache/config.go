@@ -2,9 +2,11 @@ package cache
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // Store is the interface for cache storage backends.
@@ -205,34 +207,36 @@ const DefaultMaxEntries = 10000
 // DefaultRefreshTimeout bounds a background stale-while-revalidate refresh.
 const DefaultRefreshTimeout = 30 * time.Second
 
-// DefaultConfig is the default configuration for the cache middleware.
-var DefaultConfig = Config{
-	CacheControl:         "private, max-age=60",
-	DefaultTTL:           time.Minute,
-	StaleTTL:             0,
-	RefreshTimeout:       DefaultRefreshTimeout,
-	Singleflight:         new(true),
-	MaxBodySize:          10 * 1024 * 1024,
-	MaxEntries:           new(DefaultMaxEntries),
-	ETag:                 new(true),
-	LastModified:         new(true),
-	Vary:                 []string{httpx.HeaderAccept, httpx.HeaderAcceptEncoding, httpx.HeaderAcceptLanguage},
-	ExcludedPaths:        []string{},
-	IncludedPaths:        []string{},
-	StatusCodes:          []int{200, 201, 204, 301, 302, 304, 307, 308},
-	RespectOrigin:        new(true),
-	CachePrivate:         new(false),
-	CacheSetCookie:       new(false),
-	BypassRequestHeaders: []string{},
-	HeaderStyle:          HeaderStyleStandard,
-	CacheName:            DefaultCacheName,
+// DefaultConfig returns the default configuration for the cache middleware.
+func DefaultConfig() Config {
+	return Config{
+		CacheControl:         "private, max-age=60",
+		DefaultTTL:           time.Minute,
+		StaleTTL:             0,
+		RefreshTimeout:       DefaultRefreshTimeout,
+		Singleflight:         new(true),
+		MaxBodySize:          10 * 1024 * 1024,
+		MaxEntries:           new(DefaultMaxEntries),
+		ETag:                 new(true),
+		LastModified:         new(true),
+		Vary:                 []string{httpx.HeaderAccept, httpx.HeaderAcceptEncoding, httpx.HeaderAcceptLanguage},
+		ExcludedPaths:        []string{},
+		IncludedPaths:        []string{},
+		StatusCodes:          []int{200, 201, 204, 301, 302, 304, 307, 308},
+		RespectOrigin:        new(true),
+		CachePrivate:         new(false),
+		CacheSetCookie:       new(false),
+		BypassRequestHeaders: []string{},
+		HeaderStyle:          HeaderStyleStandard,
+		CacheName:            DefaultCacheName,
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.CacheControl != "" {
 		d.CacheControl = c.CacheControl
 	}
@@ -246,52 +250,52 @@ func (c Config) withDefaults() Config {
 		d.RefreshTimeout = c.RefreshTimeout
 	}
 	if c.Singleflight != nil {
-		d.Singleflight = c.Singleflight
+		d.Singleflight = zconfig.ClonePtr(c.Singleflight)
 	}
 	if c.MaxBodySize != 0 {
 		d.MaxBodySize = c.MaxBodySize
 	}
 	if c.MaxEntries != nil {
-		d.MaxEntries = c.MaxEntries
+		d.MaxEntries = zconfig.ClonePtr(c.MaxEntries)
 	}
 	if c.ETag != nil {
-		d.ETag = c.ETag
+		d.ETag = zconfig.ClonePtr(c.ETag)
 	}
 	if c.LastModified != nil {
-		d.LastModified = c.LastModified
+		d.LastModified = zconfig.ClonePtr(c.LastModified)
 	}
 	if c.Vary != nil {
-		d.Vary = c.Vary
+		d.Vary = slices.Clone(c.Vary)
 	}
 	if c.CacheAuthenticated != nil {
-		d.CacheAuthenticated = c.CacheAuthenticated
+		d.CacheAuthenticated = zconfig.ClonePtr(c.CacheAuthenticated)
 	}
 	if c.BypassRequestHeaders != nil {
-		d.BypassRequestHeaders = c.BypassRequestHeaders
+		d.BypassRequestHeaders = slices.Clone(c.BypassRequestHeaders)
 	}
 	if c.Store != nil {
 		d.Store = c.Store
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.StatusCodes != nil {
-		d.StatusCodes = c.StatusCodes
+		d.StatusCodes = slices.Clone(c.StatusCodes)
 	}
 	if c.RespectOrigin != nil {
-		d.RespectOrigin = c.RespectOrigin
+		d.RespectOrigin = zconfig.ClonePtr(c.RespectOrigin)
 	}
 	if c.CachePrivate != nil {
-		d.CachePrivate = c.CachePrivate
+		d.CachePrivate = zconfig.ClonePtr(c.CachePrivate)
 	}
 	if c.CacheSetCookie != nil {
-		d.CacheSetCookie = c.CacheSetCookie
+		d.CacheSetCookie = zconfig.ClonePtr(c.CacheSetCookie)
 	}
 	if c.CacheStatusHeader != nil {
-		d.CacheStatusHeader = c.CacheStatusHeader
+		d.CacheStatusHeader = zconfig.ClonePtr(c.CacheStatusHeader)
 	}
 	if c.HeaderStyle != "" {
 		d.HeaderStyle = c.HeaderStyle

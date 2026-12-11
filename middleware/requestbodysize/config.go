@@ -1,5 +1,7 @@
 package requestbodysize
 
+import "slices"
+
 // Config allows customization of request size limiting.
 type Config struct {
 	// MaxBytes is the maximum request body size in bytes.
@@ -21,26 +23,28 @@ type Config struct {
 	IncludedPaths []string
 }
 
-// DefaultConfig contains the default values for request body size limiting.
-var DefaultConfig = Config{
-	MaxBytes:      1 << 20, // 1MB default
-	ExcludedPaths: []string{},
-	IncludedPaths: []string{},
+// DefaultConfig returns the default values for request body size limiting.
+func DefaultConfig() Config {
+	return Config{
+		MaxBytes:      1 << 20, // 1MB default
+		ExcludedPaths: []string{},
+		IncludedPaths: []string{},
+	}
 }
 
 // WithDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) WithDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.MaxBytes != 0 {
 		d.MaxBytes = c.MaxBytes
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	return d
 }

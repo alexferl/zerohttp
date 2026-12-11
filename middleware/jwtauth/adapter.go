@@ -42,16 +42,18 @@ type StorageAdapterConfig struct {
 	KeyPrefix string
 }
 
-// DefaultStorageAdapterConfig is the default configuration for StorageAdapter.
-var DefaultStorageAdapterConfig = StorageAdapterConfig{
-	KeyPrefix: "jwt:revoke:",
+// DefaultStorageAdapterConfig returns the default configuration for StorageAdapter.
+func DefaultStorageAdapterConfig() StorageAdapterConfig {
+	return StorageAdapterConfig{
+		KeyPrefix: "jwt:revoke:",
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c StorageAdapterConfig) withDefaults() StorageAdapterConfig {
-	d := DefaultStorageAdapterConfig
+	d := DefaultStorageAdapterConfig()
 	if c.KeyPrefix != "" {
 		d.KeyPrefix = c.KeyPrefix
 	}
@@ -82,7 +84,7 @@ func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) Revocatio
 }
 
 func newStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) *StorageAdapter {
-	c := DefaultStorageAdapterConfig
+	c := DefaultStorageAdapterConfig()
 	if user, ok := zconfig.SingleConfig("jwtauth.NewStorageAdapter", cfg); ok {
 		c = user.withDefaults()
 	}

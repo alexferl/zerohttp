@@ -2,7 +2,10 @@ package signedurl
 
 import (
 	"net/http"
+	"slices"
 	"time"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // Config configures signed URL generation and validation.
@@ -57,24 +60,29 @@ type Config struct {
 	Now func() time.Time
 }
 
-// DefaultConfig contains the default values for signed URL configuration.
-var DefaultConfig = Config{
-	KeyIDParam:     "kid",
-	SignatureParam: "sig",
-	ExpiresParam:   "exp",
-	BindHost:       new(true),
+// DefaultConfig returns the default values for signed URL configuration.
+func DefaultConfig() Config {
+	return Config{
+		KeyIDParam:     "kid",
+		SignatureParam: "sig",
+		ExpiresParam:   "exp",
+		BindHost:       new(true),
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Secret != nil {
-		d.Secret = c.Secret
+		d.Secret = slices.Clone(c.Secret)
 	}
 	if c.Secrets != nil {
-		d.Secrets = c.Secrets
+		d.Secrets = make(map[string][]byte, len(c.Secrets))
+		for id, secret := range c.Secrets {
+			d.Secrets[id] = slices.Clone(secret)
+		}
 	}
 	if c.ActiveKeyID != "" {
 		d.ActiveKeyID = c.ActiveKeyID
@@ -89,7 +97,7 @@ func (c Config) withDefaults() Config {
 		d.ExpiresParam = c.ExpiresParam
 	}
 	if c.BindHost != nil {
-		d.BindHost = c.BindHost
+		d.BindHost = zconfig.ClonePtr(c.BindHost)
 	}
 	if c.Leeway != 0 {
 		d.Leeway = c.Leeway
@@ -105,13 +113,13 @@ func (c Config) withDefaults() Config {
 
 func normalizeConfig(c Config) Config {
 	if c.KeyIDParam == "" {
-		c.KeyIDParam = DefaultConfig.KeyIDParam
+		c.KeyIDParam = DefaultConfig().KeyIDParam
 	}
 	if c.SignatureParam == "" {
-		c.SignatureParam = DefaultConfig.SignatureParam
+		c.SignatureParam = DefaultConfig().SignatureParam
 	}
 	if c.ExpiresParam == "" {
-		c.ExpiresParam = DefaultConfig.ExpiresParam
+		c.ExpiresParam = DefaultConfig().ExpiresParam
 	}
 	if c.BindHost == nil {
 		c.BindHost = new(true)

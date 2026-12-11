@@ -60,7 +60,7 @@ type compiledKey struct {
 // New creates an API key authentication middleware with the provided
 // configuration.
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("apikeyauth.New", cfg); ok {
 		c = user.withDefaults()
 	}

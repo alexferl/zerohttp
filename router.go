@@ -452,7 +452,7 @@ func NewRouter(mw ...MiddlewareFunc) Router {
 
 // newRouter creates a router with the default configuration.
 func newRouter(logger *slog.Logger, mw ...MiddlewareFunc) Router {
-	return newRouterWithConfig(logger, DefaultConfig, mw...)
+	return newRouterWithConfig(logger, DefaultConfig(), mw...)
 }
 
 // newRouterWithConfig creates a router with the provided logger and

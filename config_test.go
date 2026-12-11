@@ -20,7 +20,7 @@ import (
 )
 
 func TestDefaultConfigValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, cfg.Addr, "localhost:8080")
 	zhtest.AssertEqual(t, cfg.TLS.Addr, "localhost:8443")
 	zhtest.AssertFalse(t, cfg.DisableDefaultMiddlewares)
@@ -37,9 +37,86 @@ func TestDefaultConfigValues(t *testing.T) {
 	zhtest.AssertNil(t, cfg.TLS.Listener)
 
 	// Test middleware configs are initialized with defaults
-	zhtest.AssertEqual(t, cfg.Recover.StackSize, recover.DefaultConfig.StackSize)
-	zhtest.AssertEqual(t, cfg.RequestBodySize.MaxBytes, requestbodysize.DefaultConfig.MaxBytes)
-	zhtest.AssertEqual(t, cfg.RequestID.Header, requestid.DefaultConfig.Header)
+	zhtest.AssertEqual(t, cfg.Recover.StackSize, recover.DefaultConfig().StackSize)
+	zhtest.AssertEqual(t, cfg.RequestBodySize.MaxBytes, requestbodysize.DefaultConfig().MaxBytes)
+	zhtest.AssertEqual(t, cfg.RequestID.Header, requestid.DefaultConfig().Header)
+}
+
+func TestDefaultConfig_ReturnsIndependentCopies(t *testing.T) {
+	first := DefaultConfig()
+	second := DefaultConfig()
+
+	first.Addr = ":9999"
+	first.TLS.Addr = ":9443"
+	*first.TLS.RedirectHTTP = false
+	*first.Extensions.HTTP3AltSvc.Enabled = false
+	first.Extensions.HTTP3AltSvc.Port = "443"
+	*first.Recover.EnableStackTrace = false
+	first.DefaultMiddlewares = append(first.DefaultMiddlewares, func(next http.Handler) http.Handler {
+		return next
+	})
+	first.ServerMiddleware = append(first.ServerMiddleware, func(next http.Handler) http.Handler {
+		return next
+	})
+	first.Lifecycle.StartupHooks = append(first.Lifecycle.StartupHooks, StartupHookConfig{Name: "test"})
+
+	if second.Addr != "localhost:8080" {
+		t.Fatalf("second default Addr = %q, want localhost:8080", second.Addr)
+	}
+	if second.TLS.Addr != "localhost:8443" {
+		t.Fatalf("second default TLS.Addr = %q, want localhost:8443", second.TLS.Addr)
+	}
+	if second.TLS.RedirectHTTP == first.TLS.RedirectHTTP {
+		t.Fatal("DefaultConfig calls share the RedirectHTTP pointer")
+	}
+	if !*second.TLS.RedirectHTTP {
+		t.Fatal("second default RedirectHTTP was changed")
+	}
+	if second.Extensions.HTTP3AltSvc.Enabled == first.Extensions.HTTP3AltSvc.Enabled {
+		t.Fatal("DefaultConfig calls share the HTTP3AltSvc.Enabled pointer")
+	}
+	if !*second.Extensions.HTTP3AltSvc.Enabled {
+		t.Fatal("second default HTTP3AltSvc.Enabled was changed")
+	}
+	if second.Extensions.HTTP3AltSvc.Port != "" {
+		t.Fatalf("second default HTTP3AltSvc.Port = %q, want empty", second.Extensions.HTTP3AltSvc.Port)
+	}
+	if second.Recover.EnableStackTrace == first.Recover.EnableStackTrace {
+		t.Fatal("DefaultConfig calls share the Recover.EnableStackTrace pointer")
+	}
+	if len(second.DefaultMiddlewares) != 0 || len(second.ServerMiddleware) != 0 {
+		t.Fatal("DefaultConfig calls share middleware slices")
+	}
+	if len(second.Lifecycle.StartupHooks) != 0 {
+		t.Fatal("DefaultConfig calls share lifecycle hook slices")
+	}
+}
+
+func TestConfigWithDefaults_ClonesCallerReferences(t *testing.T) {
+	startupHooks := []StartupHookConfig{{Name: "before"}}
+	redirectHTTP := true
+	user := Config{
+		DefaultMiddlewares: []MiddlewareFunc{func(next http.Handler) http.Handler { return next }},
+		ServerMiddleware:   []MiddlewareFunc{func(next http.Handler) http.Handler { return next }},
+		TLS:                TLSConfig{RedirectHTTP: &redirectHTTP},
+		Lifecycle:          LifecycleConfig{StartupHooks: startupHooks},
+	}
+
+	got := user.withDefaults()
+
+	*user.TLS.RedirectHTTP = false
+	startupHooks[0].Name = "after"
+	user.DefaultMiddlewares[0] = nil
+
+	if !*got.TLS.RedirectHTTP {
+		t.Fatal("withDefaults retained the caller RedirectHTTP pointer")
+	}
+	if got.Lifecycle.StartupHooks[0].Name != "before" {
+		t.Fatalf("withDefaults retained the caller startup hook slice: %q", got.Lifecycle.StartupHooks[0].Name)
+	}
+	if got.DefaultMiddlewares[0] == nil {
+		t.Fatal("withDefaults retained the caller middleware slice")
+	}
 }
 
 func TestConfigZeroValues(t *testing.T) {
@@ -60,7 +137,7 @@ func TestConfigZeroValues(t *testing.T) {
 }
 
 func TestWithWebTransportServer(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	mockServer := &mockWebTransportServer{}
 	cfg.Extensions.WebTransportServer = mockServer
 
@@ -73,7 +150,7 @@ func TestShutdownHookWithError(t *testing.T) {
 		return expectedErr
 	}
 
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	cfg.Lifecycle.ShutdownHooks = []ShutdownHookConfig{{Name: "error-hook", Hook: hook}}
 
 	err := cfg.Lifecycle.ShutdownHooks[0].Hook(context.Background())
@@ -90,7 +167,7 @@ func TestShutdownHookContextCancellation(t *testing.T) {
 		}
 	}
 
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	cfg.Lifecycle.ShutdownHooks = []ShutdownHookConfig{{Name: "ctx-hook", Hook: hook}}
 
 	// Test with cancelled context
@@ -102,7 +179,7 @@ func TestShutdownHookContextCancellation(t *testing.T) {
 }
 
 func TestValidator(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	mockVal := &mockValidator{}
 	cfg.Validator = mockVal
 
@@ -123,7 +200,7 @@ func TestValidator(t *testing.T) {
 }
 
 func TestWebSocketUpgrader(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	mockUpgrader := &mockWebSocketUpgrader{}
 	cfg.Extensions.WebSocketUpgrader = mockUpgrader
 
@@ -147,7 +224,7 @@ func (m *mockSSEProvider) New(w http.ResponseWriter, r *http.Request) (sse.Conne
 }
 
 func TestSSEProvider(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	mockProvider := &mockSSEProvider{}
 	cfg.Extensions.SSEProvider = mockProvider
 
@@ -220,12 +297,12 @@ func TestConfig_WithDefaults_PartialNestedConfigs(t *testing.T) {
 
 	// Nested middleware configs combine user fields with package defaults.
 	zhtest.AssertEqual(t, int64(1024), cfg.Recover.StackSize)
-	zhtest.AssertEqual(t, recover.DefaultConfig.RequestIDHeader, cfg.Recover.RequestIDHeader)
+	zhtest.AssertEqual(t, recover.DefaultConfig().RequestIDHeader, cfg.Recover.RequestIDHeader)
 	zhtest.AssertNotNil(t, cfg.RequestLogger.Enabled)
 	zhtest.AssertFalse(t, *cfg.RequestLogger.Enabled)
-	zhtest.AssertEqual(t, requestlogger.DefaultConfig.MaxBodySize, cfg.RequestLogger.MaxBodySize)
+	zhtest.AssertEqual(t, requestlogger.DefaultConfig().MaxBodySize, cfg.RequestLogger.MaxBodySize)
 	zhtest.AssertEqual(t, "/custom-metrics", cfg.Metrics.Endpoint)
-	zhtest.AssertEqual(t, metrics.DefaultConfig.DurationBuckets, cfg.Metrics.DurationBuckets)
+	zhtest.AssertEqual(t, metrics.DefaultConfig().DurationBuckets, cfg.Metrics.DurationBuckets)
 }
 
 func TestConfig_WithDefaults_ExplicitZeroPointers(t *testing.T) {

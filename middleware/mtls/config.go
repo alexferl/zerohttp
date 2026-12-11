@@ -2,6 +2,7 @@ package mtls
 
 import (
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -61,26 +62,28 @@ type Config struct {
 	ExcludedFunc func(r *http.Request) bool
 }
 
-// DefaultConfig contains the default values for mTLS configuration.
-var DefaultConfig = Config{
-	CRLReloadInterval: time.Minute,
-	StatusCode:        http.StatusForbidden,
-	Message:           "client certificate required",
-	ExcludedPaths:     []string{},
-	IncludedPaths:     []string{},
-	ExcludedFunc:      nil,
+// DefaultConfig returns the default values for mTLS configuration.
+func DefaultConfig() Config {
+	return Config{
+		CRLReloadInterval: time.Minute,
+		StatusCode:        http.StatusForbidden,
+		Message:           "client certificate required",
+		ExcludedPaths:     []string{},
+		IncludedPaths:     []string{},
+		ExcludedFunc:      nil,
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.CRLFile != "" {
 		d.CRLFile = c.CRLFile
 	}
 	if c.CRL != nil {
-		d.CRL = c.CRL
+		d.CRL = slices.Clone(c.CRL)
 	}
 	if c.CRLReloadInterval != 0 {
 		d.CRLReloadInterval = c.CRLReloadInterval
@@ -98,10 +101,10 @@ func (c Config) withDefaults() Config {
 		d.Message = c.Message
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.ExcludedFunc != nil {
 		d.ExcludedFunc = c.ExcludedFunc

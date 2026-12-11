@@ -704,7 +704,7 @@ func TestRefreshTokenHandler_GenerateErrorDoesNotConsume(t *testing.T) {
 
 func TestRefreshTokenFromRequest_DefaultRefreshName(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
-	req.AddCookie(&http.Cookie{Name: DefaultCookieConfig.RefreshName, Value: "cookie-token"})
+	req.AddCookie(&http.Cookie{Name: DefaultCookieConfig().RefreshName, Value: "cookie-token"})
 
 	got := refreshTokenFromRequest(req, Config{Cookie: CookieConfig{Enabled: true}})
 

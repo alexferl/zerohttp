@@ -7,13 +7,13 @@ import (
 )
 
 func TestDefaultConfig(t *testing.T) {
-	zhtest.AssertEqual(t, 0, len(DefaultConfig.AllowedTypes))
-	zhtest.AssertEqual(t, "", DefaultConfig.DefaultType)
-	zhtest.AssertEqual(t, false, DefaultConfig.ValidateContentType)
-	zhtest.AssertEqual(t, "", DefaultConfig.ResponseTypeHeader)
-	zhtest.AssertNil(t, DefaultConfig.ResponseTypeFunc)
-	zhtest.AssertEqual(t, 0, len(DefaultConfig.ExcludedPaths))
-	zhtest.AssertEqual(t, 0, len(DefaultConfig.IncludedPaths))
+	zhtest.AssertEqual(t, 0, len(DefaultConfig().AllowedTypes))
+	zhtest.AssertEqual(t, "", DefaultConfig().DefaultType)
+	zhtest.AssertEqual(t, false, DefaultConfig().ValidateContentType)
+	zhtest.AssertEqual(t, "", DefaultConfig().ResponseTypeHeader)
+	zhtest.AssertNil(t, DefaultConfig().ResponseTypeFunc)
+	zhtest.AssertEqual(t, 0, len(DefaultConfig().ExcludedPaths))
+	zhtest.AssertEqual(t, 0, len(DefaultConfig().IncludedPaths))
 }
 
 func TestConfigMerge(t *testing.T) {

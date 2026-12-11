@@ -2,7 +2,10 @@ package bulkhead
 
 import (
 	"net/http"
+	"slices"
 	"time"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // Config allows customization of bulkhead behavior.
@@ -64,24 +67,26 @@ type Config struct {
 	IncludedPaths []string
 }
 
-// DefaultConfig contains the default values for bulkhead configuration.
-var DefaultConfig = Config{
-	Limit:         10,
-	QueueSize:     0,
-	WaitTimeout:   0,
-	MaxKeys:       1000,
-	StatusCode:    http.StatusServiceUnavailable,
-	Message:       "Service unavailable",
-	RetryAfter:    new(time.Second),
-	ExcludedPaths: []string{},
-	IncludedPaths: []string{},
+// DefaultConfig returns the default values for bulkhead configuration.
+func DefaultConfig() Config {
+	return Config{
+		Limit:         10,
+		QueueSize:     0,
+		WaitTimeout:   0,
+		MaxKeys:       1000,
+		StatusCode:    http.StatusServiceUnavailable,
+		Message:       "Service unavailable",
+		RetryAfter:    new(time.Second),
+		ExcludedPaths: []string{},
+		IncludedPaths: []string{},
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Limit != 0 {
 		d.Limit = c.Limit
 	}
@@ -104,13 +109,13 @@ func (c Config) withDefaults() Config {
 		d.Message = c.Message
 	}
 	if c.RetryAfter != nil {
-		d.RetryAfter = c.RetryAfter
+		d.RetryAfter = zconfig.ClonePtr(c.RetryAfter)
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	return d
 }
@@ -118,7 +123,7 @@ func (c Config) withDefaults() Config {
 // normalizeConfig clamps values to safe ranges and fills in defaults.
 func normalizeConfig(c Config) Config {
 	if c.Limit <= 0 {
-		c.Limit = DefaultConfig.Limit
+		c.Limit = DefaultConfig().Limit
 	}
 	if c.QueueSize < 0 {
 		c.QueueSize = 0
@@ -127,13 +132,13 @@ func normalizeConfig(c Config) Config {
 		c.WaitTimeout = 0
 	}
 	if c.MaxKeys <= 0 {
-		c.MaxKeys = DefaultConfig.MaxKeys
+		c.MaxKeys = DefaultConfig().MaxKeys
 	}
 	if c.StatusCode <= 0 {
-		c.StatusCode = DefaultConfig.StatusCode
+		c.StatusCode = DefaultConfig().StatusCode
 	}
 	if c.Message == "" {
-		c.Message = DefaultConfig.Message
+		c.Message = DefaultConfig().Message
 	}
 	return c
 }

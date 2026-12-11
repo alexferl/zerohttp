@@ -2,6 +2,9 @@ package cors
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"sync"
 	"testing"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
@@ -9,7 +12,7 @@ import (
 )
 
 func TestCORSConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, 1, len(cfg.AllowedOrigins))
 	zhtest.AssertEqual(t, "*", cfg.AllowedOrigins[0])
 	zhtest.AssertEqual(t, 7, len(cfg.AllowedMethods))
@@ -46,8 +49,8 @@ func TestCORSConfig_StructAssignment(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				cfg := Config{
 					AllowedOrigins: tt.input,
-					AllowedMethods: DefaultConfig.AllowedMethods,
-					AllowedHeaders: DefaultConfig.AllowedHeaders,
+					AllowedMethods: DefaultConfig().AllowedMethods,
+					AllowedHeaders: DefaultConfig().AllowedHeaders,
 				}
 				zhtest.AssertEqual(t, len(tt.expected), len(cfg.AllowedOrigins))
 				zhtest.AssertEqual(t, tt.expected, cfg.AllowedOrigins)
@@ -58,9 +61,9 @@ func TestCORSConfig_StructAssignment(t *testing.T) {
 	t.Run("allowed methods", func(t *testing.T) {
 		methods := []string{http.MethodGet, http.MethodPost, http.MethodPost, http.MethodDelete}
 		cfg := Config{
-			AllowedOrigins: DefaultConfig.AllowedOrigins,
+			AllowedOrigins: DefaultConfig().AllowedOrigins,
 			AllowedMethods: methods,
-			AllowedHeaders: DefaultConfig.AllowedHeaders,
+			AllowedHeaders: DefaultConfig().AllowedHeaders,
 		}
 		zhtest.AssertEqual(t, 4, len(cfg.AllowedMethods))
 		zhtest.AssertEqual(t, methods, cfg.AllowedMethods)
@@ -69,9 +72,9 @@ func TestCORSConfig_StructAssignment(t *testing.T) {
 	t.Run("all HTTP methods", func(t *testing.T) {
 		methods := []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions, http.MethodConnect, http.MethodTrace}
 		cfg := Config{
-			AllowedOrigins: DefaultConfig.AllowedOrigins,
+			AllowedOrigins: DefaultConfig().AllowedOrigins,
 			AllowedMethods: methods,
-			AllowedHeaders: DefaultConfig.AllowedHeaders,
+			AllowedHeaders: DefaultConfig().AllowedHeaders,
 		}
 		zhtest.AssertEqual(t, 9, len(cfg.AllowedMethods))
 		zhtest.AssertEqual(t, methods, cfg.AllowedMethods)
@@ -80,8 +83,8 @@ func TestCORSConfig_StructAssignment(t *testing.T) {
 	t.Run("allowed headers", func(t *testing.T) {
 		headers := []string{"Content-Type", "Authorization", "X-API-Key", "X-Client-Version"}
 		cfg := Config{
-			AllowedOrigins: DefaultConfig.AllowedOrigins,
-			AllowedMethods: DefaultConfig.AllowedMethods,
+			AllowedOrigins: DefaultConfig().AllowedOrigins,
+			AllowedMethods: DefaultConfig().AllowedMethods,
 			AllowedHeaders: headers,
 		}
 		zhtest.AssertEqual(t, 4, len(cfg.AllowedHeaders))
@@ -91,8 +94,8 @@ func TestCORSConfig_StructAssignment(t *testing.T) {
 	t.Run("common headers", func(t *testing.T) {
 		headers := []string{"Accept", "Accept-Language", "Authorization", "Cache-Control", "Content-Language", "Content-Type", "X-CSRF-Token", "X-Requested-With", "X-API-Key", "X-Client-Version"}
 		cfg := Config{
-			AllowedOrigins: DefaultConfig.AllowedOrigins,
-			AllowedMethods: DefaultConfig.AllowedMethods,
+			AllowedOrigins: DefaultConfig().AllowedOrigins,
+			AllowedMethods: DefaultConfig().AllowedMethods,
 			AllowedHeaders: headers,
 		}
 		zhtest.AssertEqual(t, 10, len(cfg.AllowedHeaders))
@@ -102,9 +105,9 @@ func TestCORSConfig_StructAssignment(t *testing.T) {
 	t.Run("exposed headers", func(t *testing.T) {
 		headers := []string{"X-Total-Count", "X-Rate-Limit", "Link", "ETag"}
 		cfg := Config{
-			AllowedOrigins: DefaultConfig.AllowedOrigins,
-			AllowedMethods: DefaultConfig.AllowedMethods,
-			AllowedHeaders: DefaultConfig.AllowedHeaders,
+			AllowedOrigins: DefaultConfig().AllowedOrigins,
+			AllowedMethods: DefaultConfig().AllowedMethods,
+			AllowedHeaders: DefaultConfig().AllowedHeaders,
 			ExposedHeaders: headers,
 		}
 		zhtest.AssertEqual(t, 4, len(cfg.ExposedHeaders))
@@ -113,9 +116,9 @@ func TestCORSConfig_StructAssignment(t *testing.T) {
 
 	t.Run("boolean options", func(t *testing.T) {
 		cfg := Config{
-			AllowedOrigins:     DefaultConfig.AllowedOrigins,
-			AllowedMethods:     DefaultConfig.AllowedMethods,
-			AllowedHeaders:     DefaultConfig.AllowedHeaders,
+			AllowedOrigins:     DefaultConfig().AllowedOrigins,
+			AllowedMethods:     DefaultConfig().AllowedMethods,
+			AllowedHeaders:     DefaultConfig().AllowedHeaders,
 			AllowCredentials:   true,
 			OptionsPassthrough: true,
 		}
@@ -125,9 +128,9 @@ func TestCORSConfig_StructAssignment(t *testing.T) {
 
 	t.Run("max age", func(t *testing.T) {
 		cfg := Config{
-			AllowedOrigins: DefaultConfig.AllowedOrigins,
-			AllowedMethods: DefaultConfig.AllowedMethods,
-			AllowedHeaders: DefaultConfig.AllowedHeaders,
+			AllowedOrigins: DefaultConfig().AllowedOrigins,
+			AllowedMethods: DefaultConfig().AllowedMethods,
+			AllowedHeaders: DefaultConfig().AllowedHeaders,
 			MaxAge:         new(3600),
 		}
 		zhtest.AssertEqual(t, 3600, *cfg.MaxAge)
@@ -136,9 +139,9 @@ func TestCORSConfig_StructAssignment(t *testing.T) {
 	t.Run("excluded paths", func(t *testing.T) {
 		excludedPaths := []string{"/health", "/metrics", "/internal", "/debug"}
 		cfg := Config{
-			AllowedOrigins: DefaultConfig.AllowedOrigins,
-			AllowedMethods: DefaultConfig.AllowedMethods,
-			AllowedHeaders: DefaultConfig.AllowedHeaders,
+			AllowedOrigins: DefaultConfig().AllowedOrigins,
+			AllowedMethods: DefaultConfig().AllowedMethods,
+			AllowedHeaders: DefaultConfig().AllowedHeaders,
 			ExcludedPaths:  excludedPaths,
 		}
 		zhtest.AssertEqual(t, 4, len(cfg.ExcludedPaths))
@@ -148,9 +151,9 @@ func TestCORSConfig_StructAssignment(t *testing.T) {
 	t.Run("included paths", func(t *testing.T) {
 		includedPaths := []string{"/api/public", "/health"}
 		cfg := Config{
-			AllowedOrigins: DefaultConfig.AllowedOrigins,
-			AllowedMethods: DefaultConfig.AllowedMethods,
-			AllowedHeaders: DefaultConfig.AllowedHeaders,
+			AllowedOrigins: DefaultConfig().AllowedOrigins,
+			AllowedMethods: DefaultConfig().AllowedMethods,
+			AllowedHeaders: DefaultConfig().AllowedHeaders,
 			IncludedPaths:  includedPaths,
 		}
 		zhtest.AssertEqual(t, 2, len(cfg.IncludedPaths))
@@ -235,9 +238,9 @@ func TestCORSConfig_EdgeCases(t *testing.T) {
 		testCases := []int{0, 1, 3600, 86400, 604800, -1}
 		for _, maxAge := range testCases {
 			cfg := Config{
-				AllowedOrigins: DefaultConfig.AllowedOrigins,
-				AllowedMethods: DefaultConfig.AllowedMethods,
-				AllowedHeaders: DefaultConfig.AllowedHeaders,
+				AllowedOrigins: DefaultConfig().AllowedOrigins,
+				AllowedMethods: DefaultConfig().AllowedMethods,
+				AllowedHeaders: DefaultConfig().AllowedHeaders,
 				MaxAge:         new(maxAge),
 			}
 			zhtest.AssertEqual(t, maxAge, *cfg.MaxAge)
@@ -247,8 +250,8 @@ func TestCORSConfig_EdgeCases(t *testing.T) {
 	t.Run("case sensitive headers", func(t *testing.T) {
 		headers := []string{"Content-Type", "content-type", "CONTENT-TYPE", "Content-type"}
 		cfg := Config{
-			AllowedOrigins: DefaultConfig.AllowedOrigins,
-			AllowedMethods: DefaultConfig.AllowedMethods,
+			AllowedOrigins: DefaultConfig().AllowedOrigins,
+			AllowedMethods: DefaultConfig().AllowedMethods,
 			AllowedHeaders: headers,
 		}
 		zhtest.AssertEqual(t, 4, len(cfg.AllowedHeaders))
@@ -261,12 +264,89 @@ func TestCORSConfig_EdgeCases(t *testing.T) {
 func TestCORSConfig_withDefaults_AllowedOrigins(t *testing.T) {
 	// nil keeps the wildcard default.
 	cfg := Config{}.withDefaults()
-	zhtest.AssertEqual(t, DefaultConfig.AllowedOrigins, cfg.AllowedOrigins)
+	zhtest.AssertEqual(t, DefaultConfig().AllowedOrigins, cfg.AllowedOrigins)
 
 	// An empty non-nil slice clears it, so no origin is allowed.
 	cfg = Config{AllowedOrigins: []string{}}.withDefaults()
 	zhtest.AssertNotNil(t, cfg.AllowedOrigins)
 	zhtest.AssertEmpty(t, cfg.AllowedOrigins)
+}
+
+func TestCORSConfig_ReturnsIndependentCopies(t *testing.T) {
+	first := DefaultConfig()
+	second := DefaultConfig()
+
+	first.AllowedOrigins[0] = "https://example.com"
+	*first.MaxAge = 60
+	first.AllowedMethods = append(first.AllowedMethods, http.MethodConnect)
+
+	if second.AllowedOrigins[0] != "*" {
+		t.Fatalf("second default origin = %q, want *", second.AllowedOrigins[0])
+	}
+	if *second.MaxAge != 86400 {
+		t.Fatalf("second default MaxAge = %d, want 86400", *second.MaxAge)
+	}
+	if len(second.AllowedMethods) != 7 {
+		t.Fatalf("second default method count = %d, want 7", len(second.AllowedMethods))
+	}
+	if first.MaxAge == second.MaxAge {
+		t.Fatal("DefaultConfig calls share the MaxAge pointer")
+	}
+}
+
+func TestCORSNew_ClonesCallerConfig(t *testing.T) {
+	exposed := []string{"X-Total-Count"}
+	excluded := []string{"/health"}
+	mw := New(Config{
+		ExposedHeaders: exposed,
+		ExcludedPaths:  excluded,
+	})
+	exposed[0] = "X-Rate-Limit"
+	excluded[0] = "/metrics"
+
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(httpx.HeaderOrigin, "https://example.com")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, "X-Total-Count", rr.Header().Get(httpx.HeaderAccessControlExposeHeaders))
+
+	req = httptest.NewRequest(http.MethodGet, "/health", nil)
+	req.Header.Set(httpx.HeaderOrigin, "https://example.com")
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, "", rr.Header().Get(httpx.HeaderAccessControlAllowOrigin))
+}
+
+func TestCORSNew_ClonesCallerConfigRace(t *testing.T) {
+	exposed := []string{"X-Total-Count"}
+	mw := New(Config{ExposedHeaders: exposed})
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := range 1000 {
+			exposed[0] = "X-Race-" + strconv.Itoa(i)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range 1000 {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set(httpx.HeaderOrigin, "https://example.com")
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+		}
+	}()
+	wg.Wait()
 }
 
 func TestCORSNew_RejectsMultipleConfigs(t *testing.T) {

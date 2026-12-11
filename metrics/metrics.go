@@ -184,7 +184,7 @@ func (nopHistogram) WithLabelValues(...string) Histogram { return nopHistogram{}
 // Default max cardinality is 1000 unique label combinations per metric.
 // Pass RegistryConfig{MaxCardinality: N} to customize.
 func NewRegistry(cfg ...RegistryConfig) Registry {
-	c := DefaultRegistryConfig
+	c := DefaultRegistryConfig()
 	if user, ok := zconfig.SingleConfig("metrics.NewRegistry", cfg); ok {
 		c = user.withDefaults()
 	}
@@ -211,18 +211,20 @@ type RegistryConfig struct {
 // combinations per metric.
 const DefaultMaxCardinality = 1000
 
-// DefaultRegistryConfig is the default registry configuration.
-var DefaultRegistryConfig = RegistryConfig{
-	MaxCardinality: new(DefaultMaxCardinality),
+// DefaultRegistryConfig returns the default registry configuration.
+func DefaultRegistryConfig() RegistryConfig {
+	return RegistryConfig{
+		MaxCardinality: new(DefaultMaxCardinality),
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c RegistryConfig) withDefaults() RegistryConfig {
-	d := DefaultRegistryConfig
+	d := DefaultRegistryConfig()
 	if c.MaxCardinality != nil {
-		d.MaxCardinality = c.MaxCardinality
+		d.MaxCardinality = zconfig.ClonePtr(c.MaxCardinality)
 	}
 	return d
 }

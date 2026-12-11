@@ -3,6 +3,8 @@ package circuitbreaker
 import (
 	"net/http"
 	"time"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // Config allows customization of circuit breaker behavior
@@ -52,28 +54,30 @@ type Config struct {
 // DefaultMaxKeys is the default maximum number of per-key circuits.
 const DefaultMaxKeys = 1000
 
-// DefaultConfig contains the default values for circuit breaker configuration.
-var DefaultConfig = Config{
-	FailureThreshold:    5,
-	RecoveryTimeout:     30 * time.Second,
-	SuccessThreshold:    3,
-	MaxHalfOpenRequests: 1,
-	IsFailure: func(r *http.Request, statusCode int) bool {
-		return statusCode >= http.StatusInternalServerError // Consider 5xx as failures
-	},
-	KeyExtractor: func(r *http.Request) string {
-		return r.URL.Path // Per-endpoint circuit breaker
-	},
-	OpenStatusCode: http.StatusServiceUnavailable,
-	OpenMessage:    "Service temporarily unavailable",
-	MaxKeys:        new(DefaultMaxKeys),
+// DefaultConfig returns the default values for circuit breaker configuration.
+func DefaultConfig() Config {
+	return Config{
+		FailureThreshold:    5,
+		RecoveryTimeout:     30 * time.Second,
+		SuccessThreshold:    3,
+		MaxHalfOpenRequests: 1,
+		IsFailure: func(r *http.Request, statusCode int) bool {
+			return statusCode >= http.StatusInternalServerError // Consider 5xx as failures
+		},
+		KeyExtractor: func(r *http.Request) string {
+			return r.URL.Path // Per-endpoint circuit breaker
+		},
+		OpenStatusCode: http.StatusServiceUnavailable,
+		OpenMessage:    "Service temporarily unavailable",
+		MaxKeys:        new(DefaultMaxKeys),
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.FailureThreshold != 0 {
 		d.FailureThreshold = c.FailureThreshold
 	}
@@ -99,7 +103,7 @@ func (c Config) withDefaults() Config {
 		d.OpenMessage = c.OpenMessage
 	}
 	if c.MaxKeys != nil {
-		d.MaxKeys = c.MaxKeys
+		d.MaxKeys = zconfig.ClonePtr(c.MaxKeys)
 	}
 	return d
 }

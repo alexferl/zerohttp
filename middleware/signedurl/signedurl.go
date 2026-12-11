@@ -62,7 +62,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 // any secret is shorter than 32 bytes, or when Secrets is set without a valid
 // ActiveKeyID.
 func NewSigner(cfg ...Config) *Signer {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("signedurl.NewSigner", cfg); ok {
 		c = user.withDefaults()
 	}

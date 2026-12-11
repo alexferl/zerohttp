@@ -122,13 +122,13 @@ func TestGetRequestID_EdgeCases(t *testing.T) {
 	})
 
 	t.Run("wrong type", func(t *testing.T) {
-		ctx := context.WithValue(context.Background(), DefaultConfig.ContextKey, 123)
+		ctx := context.WithValue(context.Background(), DefaultConfig().ContextKey, 123)
 		zhtest.AssertEmpty(t, Get(ctx))
 	})
 }
 
 func TestDefaultRequestIDConfig(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, httpx.HeaderXRequestId, cfg.Header)
 	zhtest.AssertNotNil(t, cfg.Generator)
 	zhtest.AssertEqual(t, ContextKey, cfg.ContextKey)

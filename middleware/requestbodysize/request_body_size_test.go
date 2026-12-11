@@ -160,7 +160,7 @@ func TestRequestBodySize_MultipleOptions(t *testing.T) {
 }
 
 func TestDefaultRequestBodySizeConfig(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	expectedMaxBytes := int64(1 << 20)
 	zhtest.AssertEqual(t, expectedMaxBytes, cfg.MaxBytes)
 	zhtest.AssertNotNil(t, cfg.ExcludedPaths)

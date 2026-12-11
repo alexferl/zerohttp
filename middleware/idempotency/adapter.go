@@ -36,18 +36,20 @@ type StorageAdapterConfig struct {
 	Codec Codec
 }
 
-// DefaultStorageAdapterConfig is the default configuration for StorageAdapter.
-var DefaultStorageAdapterConfig = StorageAdapterConfig{
-	KeyPrefix: "idemp:",
-	LockTTL:   30 * time.Second,
-	Codec:     JSONCodec{},
+// DefaultStorageAdapterConfig returns the default configuration for StorageAdapter.
+func DefaultStorageAdapterConfig() StorageAdapterConfig {
+	return StorageAdapterConfig{
+		KeyPrefix: "idemp:",
+		LockTTL:   30 * time.Second,
+		Codec:     JSONCodec{},
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c StorageAdapterConfig) withDefaults() StorageAdapterConfig {
-	d := DefaultStorageAdapterConfig
+	d := DefaultStorageAdapterConfig()
 	if c.KeyPrefix != "" {
 		d.KeyPrefix = c.KeyPrefix
 	}
@@ -77,7 +79,7 @@ func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) (Store, e
 		return nil, storage.ErrLockNotSupported
 	}
 
-	c := DefaultStorageAdapterConfig
+	c := DefaultStorageAdapterConfig()
 	if user, ok := zconfig.SingleConfig("idempotency.NewStorageAdapter", cfg); ok {
 		c = user.withDefaults()
 	}

@@ -13,7 +13,7 @@ func main() {
 	app := zh.New()
 
 	// Using custom configuration
-	cfg := healthcheck.DefaultConfig
+	cfg := healthcheck.DefaultConfig()
 	cfg.LivenessEndpoint = "/health/live"
 	cfg.ReadinessEndpoint = "/health/ready"
 	cfg.ReadinessHandler = customReadinessHandler

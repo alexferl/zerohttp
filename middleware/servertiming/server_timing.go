@@ -81,7 +81,7 @@ func Start(ctx context.Context, name string) func() {
 // can include metrics recorded during the handler. Responses that exceed the
 // buffer, or that call Flush, are sent with the metrics collected so far.
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("servertiming.New", cfg); ok {
 		c = user.withDefaults()
 	}

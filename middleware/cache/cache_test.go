@@ -462,7 +462,7 @@ func TestCache_CacheStatusHeader(t *testing.T) {
 			Body:     []byte("stale"),
 			StoredAt: time.Now().Add(-90 * time.Second),
 		}
-		seedCache(t, store, req, DefaultConfig.Vary, stale, 2*time.Minute)
+		seedCache(t, store, req, DefaultConfig().Vary, stale, 2*time.Minute)
 
 		w := httptest.NewRecorder()
 		cacheMiddleware(handler).ServeHTTP(w, req)
@@ -567,7 +567,7 @@ func TestCache_CacheStatusNotStored(t *testing.T) {
 			w := httptest.NewRecorder()
 			cacheMiddleware(handler).ServeHTTP(w, req)
 
-			record, found, err := store.Get(context.Background(), testCacheKey(req, DefaultConfig.Vary))
+			record, found, err := store.Get(context.Background(), testCacheKey(req, DefaultConfig().Vary))
 			zhtest.AssertNoError(t, err)
 			zhtest.AssertTrue(t, found)
 			for name := range record.Headers {

@@ -587,9 +587,8 @@ func TestJWTAuth_WithHeaderOrCookieExtractor(t *testing.T) {
 }
 
 func TestNew_SetsDefaultExtractor(t *testing.T) {
-	old := DefaultConfig.Extractor
-	DefaultConfig.Extractor = nil
-	t.Cleanup(func() { DefaultConfig.Extractor = old })
-
-	zhtest.AssertNotNil(t, New())
+	cfg := Config{}.withDefaults()
+	if cfg.Extractor == nil {
+		t.Fatal("default extractor is nil")
+	}
 }

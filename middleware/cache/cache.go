@@ -27,7 +27,7 @@ import (
 // stale-while-revalidate and stale-if-error, invalidates entries after unsafe
 // methods, and coalesces concurrent misses.
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("cache.New", cfg); ok {
 		c = user.withDefaults()
 	}

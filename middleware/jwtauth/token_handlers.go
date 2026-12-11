@@ -26,7 +26,7 @@ func refreshTokenFromRequest(r *http.Request, cfg Config) string {
 	if cfg.Cookie.Enabled {
 		name := cfg.Cookie.RefreshName
 		if name == "" {
-			name = DefaultCookieConfig.RefreshName
+			name = DefaultCookieConfig().RefreshName
 		}
 		if cookie, err := r.Cookie(name); err == nil && cookie.Value != "" {
 			return cookie.Value
@@ -270,24 +270,24 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 
 		expiresIn := cfg.AccessTokenTTL
 		if expiresIn == 0 {
-			expiresIn = DefaultConfig.AccessTokenTTL
+			expiresIn = DefaultConfig().AccessTokenTTL
 		}
 
 		// Set both cookies if enabled (access token with Path: /, refresh token with RefreshPath)
 		if cfg.Cookie.Enabled {
 			cookieCfg := cfg.Cookie
 			if cookieCfg.Name == "" {
-				cookieCfg.Name = DefaultCookieConfig.Name
+				cookieCfg.Name = DefaultCookieConfig().Name
 			}
 
 			// Access token cookie with Path: /
 			accessTTL := cfg.AccessTokenTTL
 			if accessTTL == 0 {
-				accessTTL = DefaultConfig.AccessTokenTTL
+				accessTTL = DefaultConfig().AccessTokenTTL
 			}
 			accessPath := cookieCfg.Path
 			if accessPath == "" {
-				accessPath = DefaultCookieConfig.Path
+				accessPath = DefaultCookieConfig().Path
 			}
 			accessCookie := &http.Cookie{
 				Name:     cookieCfg.Name,
@@ -308,15 +308,15 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 			// Refresh token cookie with RefreshPath
 			refreshTTL := cfg.RefreshTokenTTL
 			if refreshTTL == 0 {
-				refreshTTL = DefaultConfig.RefreshTokenTTL
+				refreshTTL = DefaultConfig().RefreshTokenTTL
 			}
 			refreshPath := cookieCfg.RefreshPath
 			if refreshPath == "" {
-				refreshPath = DefaultCookieConfig.RefreshPath
+				refreshPath = DefaultCookieConfig().RefreshPath
 			}
 			refreshName := cookieCfg.RefreshName
 			if refreshName == "" {
-				refreshName = DefaultCookieConfig.RefreshName
+				refreshName = DefaultCookieConfig().RefreshName
 			}
 			refreshCookie := &http.Cookie{
 				Name:     refreshName,

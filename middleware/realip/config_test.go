@@ -9,7 +9,7 @@ import (
 )
 
 func TestRealIPConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertNil(t, cfg.IPExtractor)
 	zhtest.AssertEqual(t, 0, len(cfg.TrustedProxies))
 }
@@ -322,7 +322,7 @@ func TestRealIPConfig_CustomExtractors(t *testing.T) {
 	})
 
 	t.Run("default extractor through config", func(t *testing.T) {
-		cfg := DefaultConfig
+		cfg := DefaultConfig()
 		req, _ := http.NewRequest(http.MethodGet, "/test", nil)
 		req.RemoteAddr = "192.168.1.1:8080"
 		req.Header.Set(httpx.HeaderXForwardedFor, "203.0.113.200")

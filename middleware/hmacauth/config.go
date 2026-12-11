@@ -2,6 +2,7 @@ package hmacauth
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
@@ -102,28 +103,30 @@ type Config struct {
 // The errType parameter describes the type of failure (empty string on success).
 type AuditLogger func(accessKeyID string, timestamp time.Time, success bool, errType string)
 
-// DefaultConfig provides sensible defaults
-var DefaultConfig = Config{
-	CredentialStore:      nil, // Must be set by user
-	Algorithm:            SHA256,
-	MaxSkew:              5 * time.Minute,
-	ClockSkewGrace:       1 * time.Minute,
-	RequiredHeaders:      []string{"host", "x-timestamp"},
-	OptionalHeaders:      []string{"content-type"},
-	ExcludedPaths:        []string{},
-	IncludedPaths:        []string{},
-	ErrorHandler:         nil,
-	AuthHeaderName:       httpx.HeaderAuthorization,
-	TimestampHeader:      httpx.HeaderXTimestamp,
-	AllowUnsignedPayload: false,
-	MaxBodySize:          10 * 1024 * 1024, // 10MB default
+// DefaultConfig returns sensible defaults
+func DefaultConfig() Config {
+	return Config{
+		CredentialStore:      nil, // Must be set by user
+		Algorithm:            SHA256,
+		MaxSkew:              5 * time.Minute,
+		ClockSkewGrace:       1 * time.Minute,
+		RequiredHeaders:      []string{"host", "x-timestamp"},
+		OptionalHeaders:      []string{"content-type"},
+		ExcludedPaths:        []string{},
+		IncludedPaths:        []string{},
+		ErrorHandler:         nil,
+		AuthHeaderName:       httpx.HeaderAuthorization,
+		TimestampHeader:      httpx.HeaderXTimestamp,
+		AllowUnsignedPayload: false,
+		MaxBodySize:          10 * 1024 * 1024, // 10MB default
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.CredentialStore != nil {
 		d.CredentialStore = c.CredentialStore
 	}
@@ -137,16 +140,16 @@ func (c Config) withDefaults() Config {
 		d.ClockSkewGrace = c.ClockSkewGrace
 	}
 	if c.RequiredHeaders != nil {
-		d.RequiredHeaders = c.RequiredHeaders
+		d.RequiredHeaders = slices.Clone(c.RequiredHeaders)
 	}
 	if c.OptionalHeaders != nil {
-		d.OptionalHeaders = c.OptionalHeaders
+		d.OptionalHeaders = slices.Clone(c.OptionalHeaders)
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.ErrorHandler != nil {
 		d.ErrorHandler = c.ErrorHandler

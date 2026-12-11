@@ -223,7 +223,7 @@ func TestTrailingSlash_ComplexPaths(t *testing.T) {
 }
 
 func TestDefaultTrailingSlashConfig(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, RedirectAction, cfg.Action)
 	zhtest.AssertFalse(t, cfg.PreferTrailingSlash)
 	zhtest.AssertEqual(t, http.StatusMovedPermanently, cfg.RedirectCode)

@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 )
 
@@ -15,11 +17,11 @@ import (
 func validateTokenTTLs(c Config) {
 	accessTTL := c.AccessTokenTTL
 	if accessTTL == 0 {
-		accessTTL = DefaultConfig.AccessTokenTTL
+		accessTTL = DefaultConfig().AccessTokenTTL
 	}
 	refreshTTL := c.RefreshTokenTTL
 	if refreshTTL == 0 {
-		refreshTTL = DefaultConfig.RefreshTokenTTL
+		refreshTTL = DefaultConfig().RefreshTokenTTL
 	}
 	if refreshTTL < accessTTL {
 		panic(fmt.Sprintf(
@@ -282,22 +284,24 @@ type CookieConfig struct {
 	RefreshName string
 }
 
-// DefaultCookieConfig provides sensible defaults for cookies
-var DefaultCookieConfig = CookieConfig{
-	Name:        "access_token",
-	Path:        "/",
-	Secure:      new(true),
-	HttpOnly:    new(true),
-	SameSite:    http.SameSiteStrictMode,
-	RefreshPath: "/auth",
-	RefreshName: "refresh_token",
+// DefaultCookieConfig returns sensible defaults for cookies
+func DefaultCookieConfig() CookieConfig {
+	return CookieConfig{
+		Name:        "access_token",
+		Path:        "/",
+		Secure:      new(true),
+		HttpOnly:    new(true),
+		SameSite:    http.SameSiteStrictMode,
+		RefreshPath: "/auth",
+		RefreshName: "refresh_token",
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c CookieConfig) withDefaults() CookieConfig {
-	d := DefaultCookieConfig
+	d := DefaultCookieConfig()
 	if c.Enabled {
 		d.Enabled = true
 	}
@@ -314,10 +318,10 @@ func (c CookieConfig) withDefaults() CookieConfig {
 		d.MaxAge = c.MaxAge
 	}
 	if c.Secure != nil {
-		d.Secure = c.Secure
+		d.Secure = zconfig.ClonePtr(c.Secure)
 	}
 	if c.HttpOnly != nil {
-		d.HttpOnly = c.HttpOnly
+		d.HttpOnly = zconfig.ClonePtr(c.HttpOnly)
 	}
 	if c.SameSite != 0 {
 		d.SameSite = c.SameSite
@@ -331,23 +335,25 @@ func (c CookieConfig) withDefaults() CookieConfig {
 	return d
 }
 
-// DefaultConfig provides sensible defaults
-var DefaultConfig = Config{
-	Extractor:       extractBearerToken,
-	Cookie:          DefaultCookieConfig,
-	ExcludedPaths:   []string{},
-	IncludedPaths:   []string{},
-	ExcludedMethods: []string{},
-	RequiredClaims:  []string{},
-	AccessTokenTTL:  15 * time.Minute,
-	RefreshTokenTTL: 7 * 24 * time.Hour,
+// DefaultConfig returns sensible defaults
+func DefaultConfig() Config {
+	return Config{
+		Extractor:       extractBearerToken,
+		Cookie:          DefaultCookieConfig(),
+		ExcludedPaths:   []string{},
+		IncludedPaths:   []string{},
+		ExcludedMethods: []string{},
+		RequiredClaims:  []string{},
+		AccessTokenTTL:  15 * time.Minute,
+		RefreshTokenTTL: 7 * 24 * time.Hour,
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Extractor != nil {
 		d.Extractor = c.Extractor
 	}
@@ -371,16 +377,16 @@ func (c Config) withDefaults() Config {
 		d.AllowMissingExpiration = true
 	}
 	if c.RequiredClaims != nil {
-		d.RequiredClaims = c.RequiredClaims
+		d.RequiredClaims = slices.Clone(c.RequiredClaims)
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.ExcludedMethods != nil {
-		d.ExcludedMethods = c.ExcludedMethods
+		d.ExcludedMethods = slices.Clone(c.ExcludedMethods)
 	}
 	if c.ErrorHandler != nil {
 		d.ErrorHandler = c.ErrorHandler

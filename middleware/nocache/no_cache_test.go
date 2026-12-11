@@ -206,7 +206,7 @@ func TestNoCacheIncludedPaths(t *testing.T) {
 
 	included := zhtest.Serve(middleware(next),
 		zhtest.NewRequest(http.MethodGet, "/api/notes").Build())
-	zhtest.AssertEqual(t, DefaultHeaders[httpx.HeaderCacheControl],
+	zhtest.AssertEqual(t, DefaultHeaders()[httpx.HeaderCacheControl],
 		included.Header().Get(httpx.HeaderCacheControl))
 
 	excluded := zhtest.Serve(middleware(next),

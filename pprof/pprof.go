@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	stdpprof "net/http/pprof"
+	"slices"
 	"strings"
 
 	zh "go.zerohttp.dev/zerohttp/v2"
@@ -114,71 +115,73 @@ type AuthConfig struct {
 	Password string
 }
 
-// DefaultConfig is the default pprof configuration.
-// Modify this to change system-wide defaults.
-var DefaultConfig = Config{
-	Prefix:             "/debug/pprof",
-	EnableIndex:        new(true),
-	EnableCmdline:      new(true),
-	EnableProfile:      new(true),
-	EnableSymbol:       new(true),
-	EnableTrace:        new(true),
-	EnableHeap:         new(true),
-	EnableAllocs:       new(true),
-	EnableGoroutine:    new(true),
-	EnableThreadCreate: new(true),
-	EnableBlock:        new(true),
-	EnableMutex:        new(true),
-	Auth:               nil,
-	AllowedIPs:         []string{"127.0.0.1/8", "::1/128"}, // localhost only by default
+// DefaultConfig returns the default pprof configuration.
+// Change this function to change system-wide defaults.
+func DefaultConfig() Config {
+	return Config{
+		Prefix:             "/debug/pprof",
+		EnableIndex:        new(true),
+		EnableCmdline:      new(true),
+		EnableProfile:      new(true),
+		EnableSymbol:       new(true),
+		EnableTrace:        new(true),
+		EnableHeap:         new(true),
+		EnableAllocs:       new(true),
+		EnableGoroutine:    new(true),
+		EnableThreadCreate: new(true),
+		EnableBlock:        new(true),
+		EnableMutex:        new(true),
+		Auth:               nil,
+		AllowedIPs:         []string{"127.0.0.1/8", "::1/128"}, // localhost only by default
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Prefix != "" {
 		d.Prefix = c.Prefix
 	}
 	if c.EnableIndex != nil {
-		d.EnableIndex = c.EnableIndex
+		d.EnableIndex = zconfig.ClonePtr(c.EnableIndex)
 	}
 	if c.EnableCmdline != nil {
-		d.EnableCmdline = c.EnableCmdline
+		d.EnableCmdline = zconfig.ClonePtr(c.EnableCmdline)
 	}
 	if c.EnableProfile != nil {
-		d.EnableProfile = c.EnableProfile
+		d.EnableProfile = zconfig.ClonePtr(c.EnableProfile)
 	}
 	if c.EnableSymbol != nil {
-		d.EnableSymbol = c.EnableSymbol
+		d.EnableSymbol = zconfig.ClonePtr(c.EnableSymbol)
 	}
 	if c.EnableTrace != nil {
-		d.EnableTrace = c.EnableTrace
+		d.EnableTrace = zconfig.ClonePtr(c.EnableTrace)
 	}
 	if c.EnableHeap != nil {
-		d.EnableHeap = c.EnableHeap
+		d.EnableHeap = zconfig.ClonePtr(c.EnableHeap)
 	}
 	if c.EnableAllocs != nil {
-		d.EnableAllocs = c.EnableAllocs
+		d.EnableAllocs = zconfig.ClonePtr(c.EnableAllocs)
 	}
 	if c.EnableGoroutine != nil {
-		d.EnableGoroutine = c.EnableGoroutine
+		d.EnableGoroutine = zconfig.ClonePtr(c.EnableGoroutine)
 	}
 	if c.EnableThreadCreate != nil {
-		d.EnableThreadCreate = c.EnableThreadCreate
+		d.EnableThreadCreate = zconfig.ClonePtr(c.EnableThreadCreate)
 	}
 	if c.EnableBlock != nil {
-		d.EnableBlock = c.EnableBlock
+		d.EnableBlock = zconfig.ClonePtr(c.EnableBlock)
 	}
 	if c.EnableMutex != nil {
-		d.EnableMutex = c.EnableMutex
+		d.EnableMutex = zconfig.ClonePtr(c.EnableMutex)
 	}
 	if c.Auth != nil {
-		d.Auth = c.Auth
+		d.Auth = zconfig.ClonePtr(c.Auth)
 	}
 	if c.AllowedIPs != nil {
-		d.AllowedIPs = c.AllowedIPs
+		d.AllowedIPs = slices.Clone(c.AllowedIPs)
 	}
 	return d
 }
@@ -189,7 +192,7 @@ func (c Config) withDefaults() Config {
 //
 // See package documentation for usage examples.
 func New(app *zh.Server, cfg ...Config) *PProf {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("pprof.New", cfg); ok {
 		c = user.withDefaults()
 	}

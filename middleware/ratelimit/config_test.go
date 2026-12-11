@@ -10,7 +10,7 @@ import (
 )
 
 func TestRateLimitConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, 100, cfg.Rate)
 	zhtest.AssertEqual(t, time.Minute, cfg.Window)
 	zhtest.AssertEqual(t, TokenBucket, cfg.Algorithm)

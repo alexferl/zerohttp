@@ -12,7 +12,7 @@ import (
 
 // New creates a content encoding middleware with the provided configuration that enforces a whitelist of request Content-Encoding
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("contentencoding.New", cfg); ok {
 		c = user.withDefaults()
 	}

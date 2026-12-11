@@ -1,6 +1,11 @@
 package servertiming
 
-import "net/http"
+import (
+	"net/http"
+	"slices"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+)
 
 // Config allows customization of Server-Timing middleware behavior.
 type Config struct {
@@ -34,31 +39,33 @@ type Config struct {
 	ExcludedFunc func(r *http.Request) bool
 }
 
-// DefaultConfig contains the default values for Server-Timing configuration.
-var DefaultConfig = Config{
-	IncludeTotal:  new(true),
-	MaxBufferSize: 1024 * 1024, // 1MB
-	ExcludedPaths: []string{},
-	IncludedPaths: []string{},
-	ExcludedFunc:  nil,
+// DefaultConfig returns the default values for Server-Timing configuration.
+func DefaultConfig() Config {
+	return Config{
+		IncludeTotal:  new(true),
+		MaxBufferSize: 1024 * 1024, // 1MB
+		ExcludedPaths: []string{},
+		IncludedPaths: []string{},
+		ExcludedFunc:  nil,
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.IncludeTotal != nil {
-		d.IncludeTotal = c.IncludeTotal
+		d.IncludeTotal = zconfig.ClonePtr(c.IncludeTotal)
 	}
 	if c.MaxBufferSize != 0 {
 		d.MaxBufferSize = c.MaxBufferSize
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.ExcludedFunc != nil {
 		d.ExcludedFunc = c.ExcludedFunc

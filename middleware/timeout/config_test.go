@@ -9,7 +9,7 @@ import (
 )
 
 func TestTimeoutConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, 30*time.Second, cfg.Duration)
 	zhtest.AssertEqual(t, http.StatusGatewayTimeout, cfg.StatusCode)
 	zhtest.AssertEqual(t, "", cfg.Message)
@@ -32,7 +32,7 @@ func TestTimeoutConfig_StructAssignment(t *testing.T) {
 
 	t.Run("status code assignment", func(t *testing.T) {
 		cfg := Config{
-			Duration:   DefaultConfig.Duration,
+			Duration:   DefaultConfig().Duration,
 			StatusCode: http.StatusRequestTimeout,
 		}
 		zhtest.AssertEqual(t, http.StatusRequestTimeout, cfg.StatusCode)
@@ -41,7 +41,7 @@ func TestTimeoutConfig_StructAssignment(t *testing.T) {
 	t.Run("message assignment", func(t *testing.T) {
 		message := "Request timed out, please try again later"
 		cfg := Config{
-			Duration: DefaultConfig.Duration,
+			Duration: DefaultConfig().Duration,
 			Message:  message,
 		}
 		zhtest.AssertEqual(t, message, cfg.Message)
@@ -50,7 +50,7 @@ func TestTimeoutConfig_StructAssignment(t *testing.T) {
 	t.Run("excluded paths assignment", func(t *testing.T) {
 		excludedPaths := []string{"/api/long-running", "/upload", "/stream", "/websocket"}
 		cfg := Config{
-			Duration:      DefaultConfig.Duration,
+			Duration:      DefaultConfig().Duration,
 			ExcludedPaths: excludedPaths,
 		}
 		zhtest.AssertEqual(t, 4, len(cfg.ExcludedPaths))
@@ -60,7 +60,7 @@ func TestTimeoutConfig_StructAssignment(t *testing.T) {
 	t.Run("included paths assignment", func(t *testing.T) {
 		includedPaths := []string{"/api/public", "/health"}
 		cfg := Config{
-			Duration:      DefaultConfig.Duration,
+			Duration:      DefaultConfig().Duration,
 			IncludedPaths: includedPaths,
 		}
 		zhtest.AssertEqual(t, 2, len(cfg.IncludedPaths))
@@ -136,7 +136,7 @@ func TestTimeoutConfig_StatusCodeVariations(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := Config{
-				Duration:   DefaultConfig.Duration,
+				Duration:   DefaultConfig().Duration,
 				StatusCode: tt.statusCode,
 			}
 			zhtest.AssertEqual(t, tt.expected, cfg.StatusCode)
@@ -162,7 +162,7 @@ func TestTimeoutConfig_MessageVariations(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := Config{
-				Duration: DefaultConfig.Duration,
+				Duration: DefaultConfig().Duration,
 				Message:  tt.message,
 			}
 			zhtest.AssertEqual(t, tt.message, cfg.Message)
@@ -173,7 +173,7 @@ func TestTimeoutConfig_MessageVariations(t *testing.T) {
 func TestTimeoutConfig_EdgeCases(t *testing.T) {
 	t.Run("empty excluded paths", func(t *testing.T) {
 		cfg := Config{
-			Duration:      DefaultConfig.Duration,
+			Duration:      DefaultConfig().Duration,
 			ExcludedPaths: []string{},
 		}
 		zhtest.AssertNotNil(t, cfg.ExcludedPaths)
@@ -182,7 +182,7 @@ func TestTimeoutConfig_EdgeCases(t *testing.T) {
 
 	t.Run("nil excluded paths", func(t *testing.T) {
 		cfg := Config{
-			Duration:      DefaultConfig.Duration,
+			Duration:      DefaultConfig().Duration,
 			ExcludedPaths: nil,
 		}
 		zhtest.AssertNil(t, cfg.ExcludedPaths)
@@ -191,7 +191,7 @@ func TestTimeoutConfig_EdgeCases(t *testing.T) {
 	t.Run("empty string paths", func(t *testing.T) {
 		excludedPaths := []string{"", "/upload", ""}
 		cfg := Config{
-			Duration:      DefaultConfig.Duration,
+			Duration:      DefaultConfig().Duration,
 			ExcludedPaths: excludedPaths,
 		}
 		zhtest.AssertEqual(t, 3, len(cfg.ExcludedPaths))
@@ -200,7 +200,7 @@ func TestTimeoutConfig_EdgeCases(t *testing.T) {
 
 	t.Run("empty included paths", func(t *testing.T) {
 		cfg := Config{
-			Duration:      DefaultConfig.Duration,
+			Duration:      DefaultConfig().Duration,
 			IncludedPaths: []string{},
 		}
 		zhtest.AssertNotNil(t, cfg.IncludedPaths)
@@ -209,7 +209,7 @@ func TestTimeoutConfig_EdgeCases(t *testing.T) {
 
 	t.Run("nil included paths", func(t *testing.T) {
 		cfg := Config{
-			Duration:      DefaultConfig.Duration,
+			Duration:      DefaultConfig().Duration,
 			IncludedPaths: nil,
 		}
 		zhtest.AssertNil(t, cfg.IncludedPaths)
@@ -218,7 +218,7 @@ func TestTimeoutConfig_EdgeCases(t *testing.T) {
 	t.Run("custom included paths", func(t *testing.T) {
 		includedPaths := []string{"/api/public", "/health"}
 		cfg := Config{
-			Duration:      DefaultConfig.Duration,
+			Duration:      DefaultConfig().Duration,
 			IncludedPaths: includedPaths,
 		}
 		zhtest.AssertEqual(t, 2, len(cfg.IncludedPaths))
@@ -233,7 +233,7 @@ func TestTimeoutConfig_PathPatterns(t *testing.T) {
 			"*.upload", "/admin/backup/*", "/reports/generate", "/sse/*",
 		}
 		cfg := Config{
-			Duration:      DefaultConfig.Duration,
+			Duration:      DefaultConfig().Duration,
 			ExcludedPaths: excludedPaths,
 		}
 		zhtest.AssertEqual(t, len(excludedPaths), len(cfg.ExcludedPaths))
@@ -246,7 +246,7 @@ func TestTimeoutConfig_PathPatterns(t *testing.T) {
 			"/process (background)", "/path with spaces", "/path/with/unicode-\xc3\xb1", "/files/test@example.com",
 		}
 		cfg := Config{
-			Duration:      DefaultConfig.Duration,
+			Duration:      DefaultConfig().Duration,
 			ExcludedPaths: excludedPaths,
 		}
 		zhtest.AssertEqual(t, len(excludedPaths), len(cfg.ExcludedPaths))

@@ -2,7 +2,10 @@ package loadshed
 
 import (
 	"net/http"
+	"slices"
 	"time"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // Config allows customization of adaptive load shedding behavior.
@@ -146,33 +149,35 @@ type Config struct {
 	IncludedPaths []string
 }
 
-// DefaultConfig contains the default values for load shedding configuration.
-var DefaultConfig = Config{
-	MinLimit:          1,
-	MaxLimit:          1000,
-	InitialLimit:      10,
-	Window:            time.Second,
-	LongWindow:        10 * time.Second,
-	IncreaseThreshold: 1,
-	DecreaseThreshold: 2,
-	MinSamples:        10,
-	MaxSamples:        1024,
-	IncreaseStep:      1,
-	DecreaseFactor:    0.9,
-	ProbeProbability:  0.1,
-	FailureThreshold:  0.5,
-	WarmupFactor:      2,
-	MaxKeys:           1000,
-	StatusCode:        http.StatusServiceUnavailable,
-	Message:           "Service overloaded",
-	RetryAfter:        new(time.Second),
+// DefaultConfig returns the default values for load shedding configuration.
+func DefaultConfig() Config {
+	return Config{
+		MinLimit:          1,
+		MaxLimit:          1000,
+		InitialLimit:      10,
+		Window:            time.Second,
+		LongWindow:        10 * time.Second,
+		IncreaseThreshold: 1,
+		DecreaseThreshold: 2,
+		MinSamples:        10,
+		MaxSamples:        1024,
+		IncreaseStep:      1,
+		DecreaseFactor:    0.9,
+		ProbeProbability:  0.1,
+		FailureThreshold:  0.5,
+		WarmupFactor:      2,
+		MaxKeys:           1000,
+		StatusCode:        http.StatusServiceUnavailable,
+		Message:           "Service overloaded",
+		RetryAfter:        new(time.Second),
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.MinLimit != 0 {
 		d.MinLimit = c.MinLimit
 	}
@@ -246,13 +251,13 @@ func (c Config) withDefaults() Config {
 		d.Message = c.Message
 	}
 	if c.RetryAfter != nil {
-		d.RetryAfter = c.RetryAfter
+		d.RetryAfter = zconfig.ClonePtr(c.RetryAfter)
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	return d
 }
@@ -260,16 +265,16 @@ func (c Config) withDefaults() Config {
 // normalizeConfig clamps values to safe ranges and fills in defaults.
 func normalizeConfig(c Config) Config {
 	if c.MinLimit <= 0 {
-		c.MinLimit = DefaultConfig.MinLimit
+		c.MinLimit = DefaultConfig().MinLimit
 	}
 	if c.MaxLimit <= 0 {
-		c.MaxLimit = DefaultConfig.MaxLimit
+		c.MaxLimit = DefaultConfig().MaxLimit
 	}
 	if c.MaxLimit < c.MinLimit {
 		c.MaxLimit = c.MinLimit
 	}
 	if c.InitialLimit <= 0 {
-		c.InitialLimit = DefaultConfig.InitialLimit
+		c.InitialLimit = DefaultConfig().InitialLimit
 	}
 	if c.InitialLimit < c.MinLimit {
 		c.InitialLimit = c.MinLimit
@@ -281,55 +286,55 @@ func normalizeConfig(c Config) Config {
 		c.TargetLatency = 0
 	}
 	if c.Window <= 0 {
-		c.Window = DefaultConfig.Window
+		c.Window = DefaultConfig().Window
 	}
 	if c.LongWindow <= 0 {
-		c.LongWindow = DefaultConfig.LongWindow
+		c.LongWindow = DefaultConfig().LongWindow
 	}
 	if c.LongWindow < c.Window {
 		c.LongWindow = c.Window
 	}
 	if c.IncreaseThreshold <= 0 {
-		c.IncreaseThreshold = DefaultConfig.IncreaseThreshold
+		c.IncreaseThreshold = DefaultConfig().IncreaseThreshold
 	}
 	if c.DecreaseThreshold <= c.IncreaseThreshold {
 		c.DecreaseThreshold = c.IncreaseThreshold + 1
 	}
 	if c.MinSamples < 1 {
-		c.MinSamples = DefaultConfig.MinSamples
+		c.MinSamples = DefaultConfig().MinSamples
 	}
 	if c.MaxSamples <= 0 {
-		c.MaxSamples = DefaultConfig.MaxSamples
+		c.MaxSamples = DefaultConfig().MaxSamples
 	}
 	if c.MaxSamples < c.MinSamples {
 		c.MaxSamples = c.MinSamples
 	}
 	if c.IncreaseStep <= 0 {
-		c.IncreaseStep = DefaultConfig.IncreaseStep
+		c.IncreaseStep = DefaultConfig().IncreaseStep
 	}
 	if c.DecreaseFactor <= 0 || c.DecreaseFactor >= 1 {
-		c.DecreaseFactor = DefaultConfig.DecreaseFactor
+		c.DecreaseFactor = DefaultConfig().DecreaseFactor
 	}
 	if c.MaxProbes < 0 {
 		c.MaxProbes = 0
 	}
 	if c.ProbeProbability <= 0 || c.ProbeProbability > 1 {
-		c.ProbeProbability = DefaultConfig.ProbeProbability
+		c.ProbeProbability = DefaultConfig().ProbeProbability
 	}
 	if c.FailureThreshold <= 0 || c.FailureThreshold > 1 {
-		c.FailureThreshold = DefaultConfig.FailureThreshold
+		c.FailureThreshold = DefaultConfig().FailureThreshold
 	}
 	if c.Warmup < 0 {
 		c.Warmup = 0
 	}
 	if c.WarmupFactor <= 1 {
-		c.WarmupFactor = DefaultConfig.WarmupFactor
+		c.WarmupFactor = DefaultConfig().WarmupFactor
 	}
 	if c.Jitter < 0 || c.Jitter >= 1 {
 		c.Jitter = 0
 	}
 	if c.MaxKeys <= 0 {
-		c.MaxKeys = DefaultConfig.MaxKeys
+		c.MaxKeys = DefaultConfig().MaxKeys
 	}
 	if c.ReservedSlots < 0 {
 		c.ReservedSlots = 0
@@ -338,13 +343,13 @@ func normalizeConfig(c Config) Config {
 		c.ReservedSlots = c.MaxLimit - 1
 	}
 	if c.StatusCode < 400 || c.StatusCode > 599 {
-		c.StatusCode = DefaultConfig.StatusCode
+		c.StatusCode = DefaultConfig().StatusCode
 	}
 	if c.Message == "" {
-		c.Message = DefaultConfig.Message
+		c.Message = DefaultConfig().Message
 	}
 	if c.RetryAfter == nil {
-		c.RetryAfter = new(*DefaultConfig.RetryAfter)
+		c.RetryAfter = new(*DefaultConfig().RetryAfter)
 	}
 	if *c.RetryAfter < 0 {
 		c.RetryAfter = new(time.Duration(0))

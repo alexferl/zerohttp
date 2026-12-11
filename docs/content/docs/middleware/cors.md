@@ -9,7 +9,7 @@ Cross-Origin Resource Sharing middleware, as defined by the [WHATWG Fetch Standa
 
 ```go
 // Allow all origins (development only)
-app.Use(cors.New(cors.DefaultConfig))
+app.Use(cors.New(cors.DefaultConfig()))
 ```
 
 ## Configuration

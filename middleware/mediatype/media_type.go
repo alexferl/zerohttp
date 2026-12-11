@@ -16,7 +16,7 @@ import (
 // When ValidateContentType is true, it also validates the Content-Type header
 // and responds with 415 Unsupported Media Type on mismatch.
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("mediatype.New", cfg); ok {
 		c = user.withDefaults()
 	}

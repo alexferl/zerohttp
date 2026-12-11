@@ -99,7 +99,7 @@ func TestCache_LegacyModeIgnoresOrigin(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/legacy", nil))
 	assertCacheStatus(t, w.Header(), "hit")
 	zhtest.AssertEqual(t, int32(1), calls.Load())
-	zhtest.AssertEqual(t, DefaultConfig.CacheControl, w.Header().Get(httpx.HeaderCacheControl))
+	zhtest.AssertEqual(t, DefaultConfig().CacheControl, w.Header().Get(httpx.HeaderCacheControl))
 
 	// Request no-cache still bypasses in legacy mode.
 	req.Header.Set(httpx.HeaderCacheControl, httpx.CacheControlNoCache)
@@ -345,7 +345,7 @@ func TestCache_RequestDirectives(t *testing.T) {
 			Body:     []byte("stale"),
 			StoredAt: time.Now().Add(-10 * time.Second),
 		}
-		seedCache(t, store, req, DefaultConfig.Vary, record, time.Minute)
+		seedCache(t, store, req, DefaultConfig().Vary, record, time.Minute)
 
 		h := New(Config{DefaultTTL: time.Minute, Store: store})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			t.Fatal("handler must not be called")
@@ -373,7 +373,7 @@ func TestCache_OriginHeadersPreserved(t *testing.T) {
 		StoredAt: time.Now().Add(-5 * time.Second),
 		ETag:     `"v1"`,
 	}
-	seedCache(t, store, req, DefaultConfig.Vary, record, time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, time.Minute)
 
 	h := New(Config{
 		DefaultTTL:   time.Minute,
@@ -458,7 +458,7 @@ func TestCache_KeyFormat(t *testing.T) {
 	_, found, err := store.Get(context.Background(), metaCacheKey(base))
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, found)
-	_, found, err = store.Get(context.Background(), testCacheKey(req, DefaultConfig.Vary))
+	_, found, err = store.Get(context.Background(), testCacheKey(req, DefaultConfig().Vary))
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, found)
 }

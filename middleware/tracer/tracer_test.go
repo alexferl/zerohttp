@@ -22,7 +22,7 @@ type mockTracer struct {
 }
 
 func newTracerMiddleware(t trace.Tracer, cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if len(cfg) > 0 {
 		c = cfg[0]
 	}

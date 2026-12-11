@@ -21,7 +21,7 @@ func main() {
 
 	// API group with common middleware
 	app.Group(func(api zh.Router) {
-		api.Use(requestid.New(zh.DefaultConfig.RequestID))
+		api.Use(requestid.New(zh.DefaultConfig().RequestID))
 
 		// Users endpoints
 		api.GET("/users", zh.HandlerFunc(listUsers))

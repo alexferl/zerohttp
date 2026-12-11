@@ -9,16 +9,16 @@ import (
 )
 
 func TestNoCacheConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, 4, len(cfg.Headers))
 	zhtest.AssertEqual(t, 6, len(cfg.ETagHeaders))
-	zhtest.AssertEqual(t, DefaultHeaders, cfg.Headers)
-	zhtest.AssertEqual(t, DefaultETagHeaders, cfg.ETagHeaders)
+	zhtest.AssertEqual(t, DefaultHeaders(), cfg.Headers)
+	zhtest.AssertEqual(t, DefaultETagHeaders(), cfg.ETagHeaders)
 
 	// Test Epoch constant
 	expectedEpoch := time.Unix(0, 0).UTC().Format(http.TimeFormat)
 	zhtest.AssertEqual(t, expectedEpoch, Epoch)
-	zhtest.AssertEqual(t, Epoch, DefaultHeaders["Expires"])
+	zhtest.AssertEqual(t, Epoch, DefaultHeaders()["Expires"])
 
 	expectedNoCacheHeaders := map[string]string{
 		"Expires":         Epoch,
@@ -31,6 +31,40 @@ func TestNoCacheConfig_DefaultValues(t *testing.T) {
 	// Test default ETag headers
 	expectedETagHeaders := []string{"ETag", "If-Modified-Since", "If-Match", "If-None-Match", "If-Range", "If-Unmodified-Since"}
 	zhtest.AssertEqual(t, expectedETagHeaders, cfg.ETagHeaders)
+}
+
+func TestNoCacheConfig_ReturnsIndependentCopies(t *testing.T) {
+	first := DefaultConfig()
+	second := DefaultConfig()
+
+	first.Headers["X-Test"] = "one"
+	first.ETagHeaders[0] = "X-Test"
+
+	if _, ok := second.Headers["X-Test"]; ok {
+		t.Fatal("DefaultConfig calls share the Headers map")
+	}
+	if second.ETagHeaders[0] != "ETag" {
+		t.Fatalf("second default ETag header = %q, want ETag", second.ETagHeaders[0])
+	}
+}
+
+func TestNoCacheConfig_ClonesCallerReferences(t *testing.T) {
+	headers := map[string]string{"X-Test": "one"}
+	etagHeaders := []string{"X-Test"}
+	cfg := Config{
+		Headers:     headers,
+		ETagHeaders: etagHeaders,
+	}.withDefaults()
+
+	headers["X-Other"] = "two"
+	etagHeaders[0] = "X-Other"
+
+	if _, ok := cfg.Headers["X-Other"]; ok {
+		t.Fatal("withDefaults retained the caller Headers map")
+	}
+	if cfg.ETagHeaders[0] != "X-Test" {
+		t.Fatalf("withDefaults retained the caller ETagHeaders slice: %v", cfg.ETagHeaders)
+	}
 }
 
 func TestNoCacheConfig_StructAssignment(t *testing.T) {
@@ -223,7 +257,7 @@ func TestNoCacheConfig_ExpiresValues(t *testing.T) {
 func TestNoCacheConfig_withDefaults_Headers(t *testing.T) {
 	// nil keeps the default headers.
 	cfg := Config{}.withDefaults()
-	zhtest.AssertEqual(t, DefaultConfig.Headers, cfg.Headers)
+	zhtest.AssertEqual(t, DefaultConfig().Headers, cfg.Headers)
 
 	// An empty non-nil map clears them.
 	cfg = Config{Headers: map[string]string{}}.withDefaults()

@@ -10,7 +10,7 @@ import (
 )
 
 func TestDefaultMiddlewares(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	logger := slogtest.New().Logger()
 
 	middlewares := DefaultMiddlewares(cfg, logger)

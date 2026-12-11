@@ -101,7 +101,7 @@ func TestRouter_StaticDirectoryListings(t *testing.T) {
 	})
 
 	t.Run("Files - enabled with config", func(t *testing.T) {
-		cfg := DefaultConfig
+		cfg := DefaultConfig()
 		cfg.StaticDirectoryListings = true
 		router := newRouterWithConfig(slog.Default(), cfg)
 		router.Files("/static/", testFilesFS, "testdata/files")
@@ -152,7 +152,7 @@ func TestRouter_StaticDirectoryListings(t *testing.T) {
 		zhtest.AssertNoError(t, os.Mkdir(filepath.Join(dir, "listing"), 0o755))
 		zhtest.AssertNoError(t, os.WriteFile(filepath.Join(dir, "listing", "child.txt"), []byte("child"), 0o644))
 
-		cfg := DefaultConfig
+		cfg := DefaultConfig()
 		cfg.StaticDirectoryListings = true
 		router := newRouterWithConfig(slog.Default(), cfg)
 		router.FilesDir("/files/", dir)

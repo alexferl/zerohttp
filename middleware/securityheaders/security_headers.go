@@ -16,7 +16,7 @@ import (
 // New creates a security headers middleware with the provided configuration
 // that adds various security-related HTTP headers to responses
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("securityheaders.New", cfg); ok {
 		c = user.WithDefaults()
 	}
