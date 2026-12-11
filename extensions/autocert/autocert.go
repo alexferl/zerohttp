@@ -6,7 +6,7 @@ import (
 )
 
 // Manager is the interface for automatic TLS certificate management.
-// Users can implement this interface or use golang.org/x/crypto/acme/autocert.Manager.
+// golang.org/x/crypto/acme/autocert.Manager satisfies it without an adapter.
 type Manager interface {
 	// GetCertificate returns a TLS certificate for the given client hello.
 	// This is called by the TLS server during the handshake.
@@ -15,9 +15,15 @@ type Manager interface {
 	// HTTPHandler wraps the given handler to handle ACME HTTP-01 challenges.
 	// Non-challenge requests are passed through to the wrapped handler.
 	HTTPHandler(fallback http.Handler) http.Handler
+}
 
-	// Hostnames returns the list of hostnames configured for this manager.
-	// This is used to proactively fetch certificates before starting HTTP/3.
-	// Must return at least one hostname.
+// HostnamesProvider is an optional interface for Manager implementations that
+// can report their configured hostnames. StartAutoTLS uses it to warm up the
+// certificate before starting HTTP/3 and WebTransport. Managers without it, or
+// that return no hostnames, fetch the certificate on the first QUIC handshake
+// instead.
+type HostnamesProvider interface {
+	// Hostnames returns the hostnames configured for this manager. Returning
+	// an empty list skips the warm-up.
 	Hostnames() []string
 }

@@ -18,26 +18,8 @@ import (
 var (
 	_ zhttp3.Server             = (*http3AutocertServer)(nil)
 	_ zhttp3.ServerWithAutocert = (*http3AutocertServer)(nil)
-	_ zautocert.Manager         = (*autocertManagerWrapper)(nil)
+	_ zautocert.Manager         = (*autocert.Manager)(nil)
 )
-
-// autocertManagerWrapper wraps autocert.Manager to implement zautocert.Manager
-type autocertManagerWrapper struct {
-	mgr       *autocert.Manager
-	hostnames []string
-}
-
-func (a *autocertManagerWrapper) Hostnames() []string {
-	return a.hostnames
-}
-
-func (a *autocertManagerWrapper) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	return a.mgr.GetCertificate(hello)
-}
-
-func (a *autocertManagerWrapper) HTTPHandler(fallback http.Handler) http.Handler {
-	return a.mgr.HTTPHandler(fallback)
-}
 
 // http3AutocertServer wraps quic-go's http3.Server to implement
 // zhttp3.ServerWithAutocert interface
@@ -86,13 +68,7 @@ func main() {
 		HostPolicy: autocert.HostWhitelist(*domain),
 	}
 
-	// Wrap the manager to implement zautocert.Manager
-	wrappedManager := &autocertManagerWrapper{
-		mgr:       manager,
-		hostnames: []string{*domain},
-	}
-
-	// Create zerohttp server with autocert manager
+	// Create zerohttp server with the x/crypto autocert manager directly.
 	app := zh.New(
 		zh.Config{
 			Addr: ":80",
@@ -100,7 +76,7 @@ func main() {
 				Addr: ":443",
 			},
 			Extensions: zh.ExtensionsConfig{
-				AutocertManager: wrappedManager,
+				AutocertManager: manager,
 			},
 		},
 	)
