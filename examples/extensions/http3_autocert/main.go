@@ -75,7 +75,7 @@ func main() {
 	// Create zerohttp server with the x/crypto autocert manager directly.
 	app := zh.New(
 		zh.Config{
-			Addr: ":80",
+			HTTP: zh.HTTPConfig{Addr: ":80"},
 			TLS: zh.TLSConfig{
 				Addr: ":443",
 			},

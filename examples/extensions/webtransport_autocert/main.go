@@ -86,7 +86,7 @@ func main() {
 	app := zh.New(
 		zh.Config{
 			DisableDefaultMiddlewares: true,
-			Addr:                      ":80", // HTTP port for ACME challenges
+			HTTP:                      zh.HTTPConfig{Addr: ":80"}, // HTTP port for ACME challenges
 			TLS: zh.TLSConfig{
 				Addr: ":443", // HTTPS port
 			},

@@ -36,6 +36,27 @@ Constructors snapshot the values they are given. After `New` returns, changing
 the config value or mutating a slice, map, or pointer target it refers to does
 not change the running server.
 
+## HTTP and TLS configuration
+
+The plain HTTP settings moved from the top level into `Config.HTTP`:
+
+```go
+// v2
+app := zh.New(zh.Config{
+    HTTP: zh.HTTPConfig{Addr: ":8080"},
+    TLS: zh.TLSConfig{
+        CertFile: "cert.pem",
+        KeyFile:  "key.pem",
+    },
+})
+```
+
+`HTTP.Enabled` and `TLS.Enabled` can disable either server explicitly.
+`TLS.Enabled` is auto-detected when nil. A conflicting `HTTP.Addr` and
+`HTTP.Server.Addr` (or `TLS.Addr` and `TLS.Server.Addr`) panics instead of
+ignoring one. An empty `Server.Addr` is filled from the matching `Addr` field,
+so a custom server no longer falls back to `net/http`'s port 80 default.
+
 ## Uniform constructors
 
 `New(cfg ...Config)` accepts zero or one config. Passing more than one now

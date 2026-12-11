@@ -6,7 +6,7 @@
 // # Basic Usage
 //
 //	app := zerohttp.New(zerohttp.Config{
-//	    Addr: ":8080",
+//	    HTTP: zerohttp.HTTPConfig{Addr: ":8080"},
 //	})
 //
 // # TLS Configuration
@@ -84,22 +84,45 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/sse"
 )
 
-// Config holds server and middleware configuration options for zerohttp.
-type Config struct {
+// HTTPConfig holds the configuration for the plain HTTP server.
+type HTTPConfig struct {
+	// Enabled controls whether the HTTP server runs.
+	// Use a pointer to distinguish "not set" from an explicit false.
+	// Setting it to false while Server or Listener is set is a contradiction
+	// and panics at construction.
+	// Default: true
+	Enabled *bool
+
 	// Addr is the address for the HTTP server to listen on.
+	//
+	// When Server is set and its Addr is non-empty, Server.Addr takes
+	// precedence. Setting both Addr and a different Server.Addr panics.
+	// When Server.Addr is empty, this Addr is applied to that server.
+	// When Listener is set, it is adopted and Addr is not used for binding.
 	// Default: "localhost:8080"
 	Addr string
 
 	// Server is the HTTP server instance for plain (non-TLS) traffic.
-	// Default: preconfigured server listening on "localhost:8080"
+	//
+	// A non-empty Server.Addr takes precedence over Addr. When Server.Addr is
+	// empty, Addr is applied to it. The framework fills in timeouts, TLS
+	// settings, and the error logger only for servers it creates; a supplied
+	// server is used as given apart from the error log and address.
+	// Default: nil (a server listening on Addr is created)
 	Server *http.Server
 
-	// Listener allows specifying a custom net.Listener for HTTP traffic (optional).
+	// Listener allows specifying a custom net.Listener for HTTP traffic.
 	// The server adopts it and serves HTTP on it instead of binding Addr.
 	// Use [Server.ListenerAddr] to get the actual bound address, including
 	// ephemeral ports.
-	// Default: nil (system default listener will be created)
+	// Default: nil (a listener is created for the selected address)
 	Listener net.Listener
+}
+
+// Config holds server and middleware configuration options for zerohttp.
+type Config struct {
+	// HTTP holds the configuration for the plain HTTP server.
+	HTTP HTTPConfig
 
 	// TLS holds the configuration for the HTTPS server.
 	TLS TLSConfig
@@ -195,7 +218,24 @@ type Config struct {
 }
 
 type TLSConfig struct {
+	// Enabled controls whether HTTPS and TLS-dependent extensions run.
+	// Use a pointer to distinguish "not set" from an explicit value.
+	//
+	// When nil, TLS is enabled automatically when a certificate source,
+	// TLS.Listener, or a QUIC server is configured. When true, a certificate
+	// source is required and TLS is started even if the source is only visible
+	// at Start. When false, TLS, HTTP/3, WebTransport, and automatic
+	// redirects are disabled. Combining false with Server, Listener,
+	// AutocertManager, HTTP3Server, or WebTransportServer panics.
+	// Default: nil (auto-detect)
+	Enabled *bool
+
 	// Addr is the address for the HTTPS server to listen on.
+	//
+	// When Server is set and its Addr is non-empty, Server.Addr takes
+	// precedence. Setting both Addr and a different Server.Addr panics.
+	// When Server.Addr is empty, this Addr is applied to that server.
+	// When Listener is set, it is adopted and Addr is not used for binding.
 	// Default: "localhost:8443"
 	Addr string
 	// Server is the HTTPS server instance for encrypted traffic.
@@ -398,7 +438,9 @@ type ExtensionsConfig struct { // AutocertManager is an optional autocert manage
 // Change this function if you want to change system-wide defaults.
 func DefaultConfig() Config {
 	return Config{
-		Addr: "localhost:8080",
+		HTTP: HTTPConfig{
+			Addr: "localhost:8080",
+		},
 		TLS: TLSConfig{
 			Addr:         "localhost:8443",
 			Server:       nil,
@@ -413,7 +455,6 @@ func DefaultConfig() Config {
 		SecurityHeaders:           securityheaders.DefaultConfig(),
 		Metrics:                   metrics.DefaultConfig(),
 		Logger:                    nil, // means use slog.Default()
-		Server:                    nil,
 		Extensions: ExtensionsConfig{
 			HTTP3AltSvc: HTTP3AltSvcConfig{
 				Enabled: new(true),
@@ -428,15 +469,7 @@ func DefaultConfig() Config {
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
 	d := DefaultConfig()
-	if c.Addr != "" {
-		d.Addr = c.Addr
-	}
-	if c.Server != nil {
-		d.Server = c.Server
-	}
-	if c.Listener != nil {
-		d.Listener = c.Listener
-	}
+	d.HTTP = c.HTTP.withDefaults(d.HTTP)
 	d.TLS = c.TLS.withDefaults(d.TLS)
 	d.Lifecycle = c.Lifecycle.withDefaults(d.Lifecycle)
 	if c.Logger != nil {
@@ -472,8 +505,29 @@ func (c Config) withDefaults() Config {
 }
 
 // withDefaults returns c with unset fields filled from base.
+func (c HTTPConfig) withDefaults(base HTTPConfig) HTTPConfig {
+	d := base
+	if c.Enabled != nil {
+		d.Enabled = zconfig.ClonePtr(c.Enabled)
+	}
+	if c.Addr != "" {
+		d.Addr = c.Addr
+	}
+	if c.Server != nil {
+		d.Server = c.Server
+	}
+	if c.Listener != nil {
+		d.Listener = c.Listener
+	}
+	return d
+}
+
+// withDefaults returns c with unset fields filled from base.
 func (c TLSConfig) withDefaults(base TLSConfig) TLSConfig {
 	d := base
+	if c.Enabled != nil {
+		d.Enabled = zconfig.ClonePtr(c.Enabled)
+	}
 	if c.Addr != "" {
 		d.Addr = c.Addr
 	}

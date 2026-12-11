@@ -11,9 +11,11 @@ import (
 func main() {
 	app := zh.New(
 		zh.Config{
-			// Use :8080 (all interfaces) not localhost:8080
-			// Required for Docker or the container won't be accessible
-			Addr: ":8080",
+			HTTP: zh.HTTPConfig{
+				// Use :8080 (all interfaces) not localhost:8080
+				// Required for Docker or the container won't be accessible
+				Addr: ":8080",
+			},
 		},
 	)
 

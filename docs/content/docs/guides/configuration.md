@@ -10,7 +10,7 @@ only set what you want to change.
 
 ```go
 app := zh.New(zh.Config{
-    Addr: "localhost:8080",
+    HTTP: zh.HTTPConfig{Addr: "localhost:8080"},
     RequestBodySize: requestbodysize.Config{
         MaxBytes: 5 * 1024 * 1024, // 5 MiB
     },
@@ -24,7 +24,7 @@ on `localhost:8443` and starts when a certificate is configured.
 
 ```go
 app := zh.New(zh.Config{
-    Addr: ":80",
+    HTTP: zh.HTTPConfig{Addr: ":80"},
     TLS: zh.TLSConfig{
         Addr:     ":443",
         CertFile: "cert.pem",
@@ -38,6 +38,36 @@ app := zh.New(zh.Config{
 servers run. It is a pointer field so a partial config keeps the secure default:
 set `RedirectHTTP: new(false)` to disable it explicitly. `MinVersion` defaults
 to TLS 1.3.
+
+## Address precedence and disabling servers
+
+The selected HTTP address is, in order: `HTTP.Listener`, a non-empty
+`HTTP.Server.Addr`, then `HTTP.Addr`. A custom listener wins over both address
+fields. Setting `HTTP.Addr` and a different `HTTP.Server.Addr` panics at
+construction instead of silently ignoring one. When `HTTP.Server.Addr` is
+empty, `HTTP.Addr` is applied to it, so a custom server never falls back to
+`net/http`'s port 80 default. The HTTPS address follows the same rules with the
+`TLS` fields.
+
+Plain HTTP can be disabled explicitly:
+
+```go
+app := zh.New(zh.Config{
+    HTTP: zh.HTTPConfig{Enabled: new(false)},
+    TLS: zh.TLSConfig{
+        CertFile: "cert.pem",
+        KeyFile:  "key.pem",
+    },
+})
+```
+
+`TLS.Enabled` is auto-detected when nil. Set it to `new(true)` to require TLS, or
+`new(false)` to disable HTTPS, HTTP/3, WebTransport, and automatic redirects.
+Combining `Enabled: new(false)` with an explicit server, listener, autocert
+manager, or QUIC server panics.
+
+Disabling HTTP also disables the HTTP-01 ACME challenge listener used by
+AutoTLS. Certificate issuance can still use TLS-ALPN-01.
 
 ## Default middleware
 

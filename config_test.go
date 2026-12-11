@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"net"
 	"net/http"
 	"reflect"
 	"testing"
@@ -21,7 +22,7 @@ import (
 
 func TestDefaultConfigValues(t *testing.T) {
 	cfg := DefaultConfig()
-	zhtest.AssertEqual(t, cfg.Addr, "localhost:8080")
+	zhtest.AssertEqual(t, cfg.HTTP.Addr, "localhost:8080")
 	zhtest.AssertEqual(t, cfg.TLS.Addr, "localhost:8443")
 	zhtest.AssertFalse(t, cfg.DisableDefaultMiddlewares)
 	zhtest.AssertNil(t, cfg.DefaultMiddlewares)
@@ -31,9 +32,9 @@ func TestDefaultConfigValues(t *testing.T) {
 	zhtest.AssertNotNil(t, cfg.TLS.RedirectHTTP)
 	zhtest.AssertTrue(t, *cfg.TLS.RedirectHTTP)
 	zhtest.AssertNil(t, cfg.Extensions.AutocertManager)
-	zhtest.AssertNil(t, cfg.Server)
+	zhtest.AssertNil(t, cfg.HTTP.Server)
 	zhtest.AssertNil(t, cfg.TLS.Server)
-	zhtest.AssertNil(t, cfg.Listener)
+	zhtest.AssertNil(t, cfg.HTTP.Listener)
 	zhtest.AssertNil(t, cfg.TLS.Listener)
 
 	// Test middleware configs are initialized with defaults
@@ -46,7 +47,7 @@ func TestDefaultConfig_ReturnsIndependentCopies(t *testing.T) {
 	first := DefaultConfig()
 	second := DefaultConfig()
 
-	first.Addr = ":9999"
+	first.HTTP.Addr = ":9999"
 	first.TLS.Addr = ":9443"
 	*first.TLS.RedirectHTTP = false
 	*first.Extensions.HTTP3AltSvc.Enabled = false
@@ -60,8 +61,8 @@ func TestDefaultConfig_ReturnsIndependentCopies(t *testing.T) {
 	})
 	first.Lifecycle.StartupHooks = append(first.Lifecycle.StartupHooks, StartupHookConfig{Name: "test"})
 
-	if second.Addr != "localhost:8080" {
-		t.Fatalf("second default Addr = %q, want localhost:8080", second.Addr)
+	if second.HTTP.Addr != "localhost:8080" {
+		t.Fatalf("second default Addr = %q, want localhost:8080", second.HTTP.Addr)
 	}
 	if second.TLS.Addr != "localhost:8443" {
 		t.Fatalf("second default TLS.Addr = %q, want localhost:8443", second.TLS.Addr)
@@ -119,16 +120,159 @@ func TestConfigWithDefaults_ClonesCallerReferences(t *testing.T) {
 	}
 }
 
+func TestNew_AppliesAddrToCustomServers(t *testing.T) {
+	app := New(Config{
+		HTTP: HTTPConfig{
+			Addr:   ":9090",
+			Server: &http.Server{},
+		},
+	})
+	if app.server == nil {
+		t.Fatal("HTTP server is nil")
+	}
+	if app.server.Addr != ":9090" {
+		t.Fatalf("HTTP server address = %q, want :9090", app.server.Addr)
+	}
+
+	app = New(Config{HTTP: HTTPConfig{Server: DefaultHTTPServer()}})
+	if app.server.Addr != "localhost:8080" {
+		t.Fatalf("default custom server address = %q, want localhost:8080", app.server.Addr)
+	}
+
+	app = New(Config{TLS: TLSConfig{Server: &http.Server{}}})
+	if app.tlsServer == nil {
+		t.Fatal("TLS server is nil")
+	}
+	if app.tlsServer.Addr != "localhost:8443" {
+		t.Fatalf("TLS server address = %q, want localhost:8443", app.tlsServer.Addr)
+	}
+}
+
+func TestNew_RejectsConflictingServerAddrs(t *testing.T) {
+	zhtest.AssertPanicContains(t, func() {
+		New(Config{
+			HTTP: HTTPConfig{
+				Addr:   ":8080",
+				Server: &http.Server{Addr: ":9090"},
+			},
+		})
+	}, "HTTP.Addr \":8080\" conflicts with HTTP.Server.Addr \":9090\"")
+
+	zhtest.AssertPanicContains(t, func() {
+		New(Config{
+			TLS: TLSConfig{
+				Addr:   ":8443",
+				Server: &http.Server{Addr: ":9443"},
+			},
+		})
+	}, "TLS.Addr \":8443\" conflicts with TLS.Server.Addr \":9443\"")
+
+	if app := New(Config{
+		HTTP: HTTPConfig{
+			Addr:   ":8080",
+			Server: &http.Server{Addr: ":8080"},
+		},
+	}); app.server.Addr != ":8080" {
+		t.Fatalf("matching addresses produced %q, want :8080", app.server.Addr)
+	}
+}
+
+func newTestListener(t *testing.T) net.Listener {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	return ln
+}
+
+func TestNew_HTTPDisabled(t *testing.T) {
+	app := New(Config{HTTP: HTTPConfig{Enabled: new(false)}})
+	if app.server != nil {
+		t.Fatal("HTTP server was created while HTTP.Enabled is false")
+	}
+	if app.listener != nil {
+		t.Fatal("HTTP listener was retained while HTTP.Enabled is false")
+	}
+
+	app = New(Config{
+		HTTP: HTTPConfig{Enabled: new(false)},
+		TLS: TLSConfig{
+			CertFile: "cert.pem",
+			KeyFile:  "key.pem",
+		},
+	})
+	if app.server != nil {
+		t.Fatal("HTTP server was created with HTTP.Enabled false and TLS configured")
+	}
+	if app.tlsServer == nil {
+		t.Fatal("TLS server was not created with HTTP.Enabled false")
+	}
+
+	zhtest.AssertPanicContains(t, func() {
+		New(Config{HTTP: HTTPConfig{Enabled: new(false), Server: &http.Server{}}})
+	}, "HTTP.Enabled is false but HTTP.Server is set")
+
+	zhtest.AssertPanicContains(t, func() {
+		New(Config{HTTP: HTTPConfig{Enabled: new(false), Listener: newTestListener(t)}})
+	}, "HTTP.Enabled is false but HTTP.Listener is set")
+}
+
+func TestNew_TLSDisabled(t *testing.T) {
+	app := New(Config{TLS: TLSConfig{
+		Enabled:  new(false),
+		CertFile: "cert.pem",
+		KeyFile:  "key.pem",
+	}})
+	if app.tlsServer != nil {
+		t.Fatal("TLS server was created while TLS.Enabled is false")
+	}
+	if app.tlsListener != nil {
+		t.Fatal("TLS listener was retained while TLS.Enabled is false")
+	}
+
+	zhtest.AssertPanicContains(t, func() {
+		New(Config{TLS: TLSConfig{Enabled: new(false), Server: &http.Server{}}})
+	}, "TLS.Enabled is false but TLS.Server is set")
+
+	zhtest.AssertPanicContains(t, func() {
+		New(Config{TLS: TLSConfig{Enabled: new(false), Listener: newTestListener(t)}})
+	}, "TLS.Enabled is false but TLS.Listener is set")
+
+	zhtest.AssertPanicContains(t, func() {
+		New(Config{
+			TLS:        TLSConfig{Enabled: new(false), CertFile: "cert.pem", KeyFile: "key.pem"},
+			Extensions: ExtensionsConfig{AutocertManager: &mockAutocertManager{}},
+		})
+	}, "TLS.Enabled is false but Extensions.AutocertManager is set")
+}
+
+func TestNew_TLSEnabledRequiresCertificateSource(t *testing.T) {
+	zhtest.AssertPanicContains(t, func() {
+		New(Config{TLS: TLSConfig{Enabled: new(true)}})
+	}, "no certificate source is configured")
+
+	app := New(Config{TLS: TLSConfig{
+		Enabled:  new(true),
+		CertFile: "cert.pem",
+		KeyFile:  "key.pem",
+	}})
+	if app.tlsServer == nil {
+		t.Fatal("TLS server was not created")
+	}
+}
+
 func TestConfigZeroValues(t *testing.T) {
 	var cfg Config
-	zhtest.AssertEqual(t, cfg.Addr, "")
+	zhtest.AssertEqual(t, cfg.HTTP.Addr, "")
 	zhtest.AssertEqual(t, cfg.TLS.Addr, "")
 	zhtest.AssertFalse(t, cfg.DisableDefaultMiddlewares)
 	zhtest.AssertNil(t, cfg.DefaultMiddlewares)
 	zhtest.AssertNil(t, cfg.Logger)
-	zhtest.AssertNil(t, cfg.Server)
+	zhtest.AssertNil(t, cfg.HTTP.Server)
 	zhtest.AssertNil(t, cfg.TLS.Server)
-	zhtest.AssertNil(t, cfg.Listener)
+	zhtest.AssertNil(t, cfg.HTTP.Listener)
 	zhtest.AssertNil(t, cfg.TLS.Listener)
 	zhtest.AssertEqual(t, cfg.TLS.CertFile, "")
 	zhtest.AssertEqual(t, cfg.TLS.KeyFile, "")
@@ -273,7 +417,9 @@ func TestApplyTLSConfig_NoOptions(t *testing.T) {
 
 func TestConfig_WithDefaults_PartialNestedConfigs(t *testing.T) {
 	cfg := Config{
-		Addr: "127.0.0.1:8080",
+		HTTP: HTTPConfig{
+			Addr: "127.0.0.1:8080",
+		},
 		TLS: TLSConfig{
 			CertFile: "cert.pem",
 		},
@@ -289,7 +435,7 @@ func TestConfig_WithDefaults_PartialNestedConfigs(t *testing.T) {
 	}.withDefaults()
 
 	// The nested TLS config keeps its defaults for unset fields.
-	zhtest.AssertEqual(t, "127.0.0.1:8080", cfg.Addr)
+	zhtest.AssertEqual(t, "127.0.0.1:8080", cfg.HTTP.Addr)
 	zhtest.AssertEqual(t, "localhost:8443", cfg.TLS.Addr)
 	zhtest.AssertEqual(t, "cert.pem", cfg.TLS.CertFile)
 	zhtest.AssertNotNil(t, cfg.TLS.RedirectHTTP)

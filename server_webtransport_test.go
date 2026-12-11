@@ -124,7 +124,9 @@ func TestServer_Start_WithWebTransport(t *testing.T) {
 
 	mockWT := &mockWebTransportServer{}
 	server := New(Config{
-		Addr: "127.0.0.1:0",
+		HTTP: HTTPConfig{
+			Addr: "127.0.0.1:0",
+		},
 		TLS: TLSConfig{
 			Addr:     "127.0.0.1:0",
 			CertFile: certFile,

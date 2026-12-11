@@ -75,7 +75,7 @@ func (s serverState) String() string {
 //	srv := zerohttp.DefaultHTTPServer()
 //	srv.ReadTimeout = 30 * time.Second
 //	app := zerohttp.New(zerohttp.Config{
-//	    Server: srv,
+//	    HTTP: zerohttp.HTTPConfig{Server: srv},
 //	})
 func DefaultHTTPServer() *http.Server {
 	return &http.Server{
@@ -315,10 +315,12 @@ var _ Router = (*Server)(nil)
 // Example - With custom configuration:
 //
 //	app := zh.New(Config{
-//	    Addr: ":8080",
-//	    Server: &http.Server{
-//	        ReadTimeout:  10 * time.Second,
-//	        WriteTimeout: 15 * time.Second,
+//	    HTTP: HTTPConfig{
+//	        Addr: ":8080",
+//	        Server: &http.Server{
+//	            ReadTimeout:  10 * time.Second,
+//	            WriteTimeout: 15 * time.Second,
+//	        },
 //	    },
 //	    Logger: myLogger,
 //	    Metrics: metrics.Config{
@@ -331,8 +333,10 @@ var _ Router = (*Server)(nil)
 //	srv := zh.DefaultHTTPServer()
 //	srv.ReadTimeout = 30 * time.Second
 //	app := zh.New(Config{
-//	    Addr:   ":8080",
-//	    Server: srv,
+//	    HTTP: HTTPConfig{
+//	        Addr:   ":8080",
+//	        Server: srv,
+//	    },
 //	})
 //
 // Example - With pluggable validator:
@@ -357,7 +361,7 @@ func New(cfg ...Config) *Server {
 		serverRouter:     routerImpl,
 		serverMiddleware: c.ServerMiddleware,
 		server:           server,
-		listener:         c.Listener,
+		listener:         c.HTTP.Listener,
 		tlsServer:        tlsServer,
 		tlsListener:      c.TLS.Listener,
 		certFile:         c.TLS.CertFile,
@@ -369,7 +373,7 @@ func New(cfg ...Config) *Server {
 		tlsOptions:         c.TLS,
 		http3Server:        c.Extensions.HTTP3Server,
 		altSvc:             c.Extensions.HTTP3AltSvc,
-		altSvcHeader:       buildAltSvcHeader(c.Extensions.HTTP3Server, c.Extensions.HTTP3AltSvc, c.TLS.Addr),
+		altSvcHeader:       buildAltSvcHeader(c.Extensions.HTTP3Server, c.Extensions.HTTP3AltSvc, resolvedTLSAddr(c)),
 		webTransportServer: c.Extensions.WebTransportServer,
 		webSocketUpgrader:  c.Extensions.WebSocketUpgrader,
 		sseProvider:        c.Extensions.SSEProvider,
@@ -463,7 +467,8 @@ func (s *Server) ListenAndServe() error {
 // If Extensions.AutocertManager is configured, Start manages certificates
 // automatically and serves ACME challenges on the configured HTTP address.
 // Otherwise HTTPS starts when certificates are loaded in TLS.Server or when
-// TLS.CertFile and TLS.KeyFile are configured.
+// TLS.CertFile and TLS.KeyFile are configured. Set HTTP.Enabled or TLS.Enabled
+// to false to disable a server explicitly.
 //
 // Pre-startup and startup hooks run before any listener accepts traffic, and
 // post-startup hooks run after the listeners are active. If any server
@@ -522,6 +527,7 @@ func (s *Server) Start(ctx context.Context) error {
 	// at handshake time, so configured certificate files are not required.
 	shouldStartTLS := s.tlsServer != nil &&
 		(autoTLS ||
+			s.tlsListener != nil ||
 			(s.tlsServer.TLSConfig != nil &&
 				(len(s.tlsServer.TLSConfig.Certificates) > 0 || s.tlsServer.TLSConfig.GetCertificate != nil)) ||
 			(s.certFile != "" && s.keyFile != ""))
@@ -1181,9 +1187,112 @@ func (s *Server) Close() error {
 func mergeConfig(cfg ...Config) Config {
 	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("zerohttp.New", cfg); ok {
+		validateServerConfig(user)
 		c = user.withDefaults()
 	}
+	applyServerAddresses(&c)
 	return c
+}
+
+// validateServerConfig rejects contradictory server settings.
+func validateServerConfig(c Config) {
+	if c.HTTP.Enabled != nil && !*c.HTTP.Enabled {
+		if c.HTTP.Server != nil {
+			panic("zerohttp: HTTP.Enabled is false but HTTP.Server is set")
+		}
+		if c.HTTP.Listener != nil {
+			panic("zerohttp: HTTP.Enabled is false but HTTP.Listener is set")
+		}
+	}
+	if c.HTTP.Server != nil && c.HTTP.Server.Addr != "" &&
+		c.HTTP.Addr != "" && c.HTTP.Addr != c.HTTP.Server.Addr {
+		panic(fmt.Sprintf("zerohttp: HTTP.Addr %q conflicts with HTTP.Server.Addr %q",
+			c.HTTP.Addr, c.HTTP.Server.Addr))
+	}
+	if c.TLS.Server != nil && c.TLS.Server.Addr != "" &&
+		c.TLS.Addr != "" && c.TLS.Addr != c.TLS.Server.Addr {
+		panic(fmt.Sprintf("zerohttp: TLS.Addr %q conflicts with TLS.Server.Addr %q",
+			c.TLS.Addr, c.TLS.Server.Addr))
+	}
+
+	if c.TLS.Enabled == nil {
+		return
+	}
+	if !*c.TLS.Enabled {
+		switch {
+		case c.TLS.Server != nil:
+			panic("zerohttp: TLS.Enabled is false but TLS.Server is set")
+		case c.TLS.Listener != nil:
+			panic("zerohttp: TLS.Enabled is false but TLS.Listener is set")
+		case c.Extensions.AutocertManager != nil:
+			panic("zerohttp: TLS.Enabled is false but Extensions.AutocertManager is set")
+		case c.Extensions.HTTP3Server != nil:
+			panic("zerohttp: TLS.Enabled is false but Extensions.HTTP3Server is set")
+		case c.Extensions.WebTransportServer != nil:
+			panic("zerohttp: TLS.Enabled is false but Extensions.WebTransportServer is set")
+		}
+		return
+	}
+	if !hasTLSCertificateSource(c) {
+		panic("zerohttp: TLS.Enabled is true but no certificate source is configured; " +
+			"set TLS.CertFile and TLS.KeyFile, configure TLS.Server with certificates, " +
+			"or set Extensions.AutocertManager")
+	}
+}
+
+// applyServerAddresses fills an empty custom server address from the
+// corresponding Addr field. An explicit, differing Server.Addr is rejected by
+// validateServerConfig, so the selected address is never silently ignored.
+func applyServerAddresses(c *Config) {
+	if c.HTTP.Server != nil && c.HTTP.Server.Addr == "" {
+		c.HTTP.Server.Addr = c.HTTP.Addr
+	}
+	if c.TLS.Server != nil && c.TLS.Server.Addr == "" && resolveTLSEnabled(*c) {
+		c.TLS.Server.Addr = c.TLS.Addr
+	}
+}
+
+// resolvedTLSAddr returns the address the HTTPS server binds or reports.
+func resolvedTLSAddr(c Config) string {
+	if c.TLS.Server != nil && c.TLS.Server.Addr != "" {
+		return c.TLS.Server.Addr
+	}
+	return c.TLS.Addr
+}
+
+// hasTLSCertificateSource reports whether TLS has a way to obtain a
+// certificate. A TLS listener provides its own TLS configuration.
+func hasTLSCertificateSource(c Config) bool {
+	if c.Extensions.AutocertManager != nil {
+		return true
+	}
+	if c.TLS.CertFile != "" && c.TLS.KeyFile != "" {
+		return true
+	}
+	if c.TLS.Listener != nil {
+		return true
+	}
+	if c.TLS.Server != nil && c.TLS.Server.TLSConfig != nil {
+		if len(c.TLS.Server.TLSConfig.Certificates) > 0 ||
+			c.TLS.Server.TLSConfig.GetCertificate != nil {
+			return true
+		}
+	}
+	return c.Extensions.HTTP3Server != nil || c.Extensions.WebTransportServer != nil
+}
+
+// resolveHTTPEnabled reports whether the plain HTTP server should run.
+func resolveHTTPEnabled(c Config) bool {
+	return zconfig.OrDefault(c.HTTP.Enabled, true)
+}
+
+// resolveTLSEnabled reports whether HTTPS should run. A nil Enabled value
+// keeps the historical auto-detection behavior.
+func resolveTLSEnabled(c Config) bool {
+	if c.TLS.Enabled != nil {
+		return *c.TLS.Enabled
+	}
+	return needsTLSServer(c) || c.TLS.Server != nil
 }
 
 // createLogger creates a logger instance from config or returns slog.Default.
@@ -1196,20 +1305,26 @@ func createLogger(c Config) *slog.Logger {
 
 // createHTTPServer creates the HTTP server from config.
 func createHTTPServer(c Config, logger *slog.Logger) *http.Server {
-	if c.Server != nil {
-		if c.Server.ErrorLog == nil {
-			c.Server.ErrorLog = log.StdLogger(logger)
+	if !resolveHTTPEnabled(c) {
+		return nil
+	}
+	if c.HTTP.Server != nil {
+		if c.HTTP.Server.ErrorLog == nil {
+			c.HTTP.Server.ErrorLog = log.StdLogger(logger)
 		}
-		return c.Server
+		return c.HTTP.Server
 	}
 	srv := DefaultHTTPServer()
-	srv.Addr = c.Addr
+	srv.Addr = c.HTTP.Addr
 	srv.ErrorLog = log.StdLogger(logger)
 	return srv
 }
 
 // createTLSServer creates the TLS server from config if TLS is configured.
 func createTLSServer(c Config, logger *slog.Logger) *http.Server {
+	if !resolveTLSEnabled(c) {
+		return nil
+	}
 	if c.TLS.Server != nil {
 		if c.TLS.Server.ErrorLog == nil {
 			c.TLS.Server.ErrorLog = log.StdLogger(logger)
