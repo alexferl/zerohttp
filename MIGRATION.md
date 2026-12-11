@@ -432,6 +432,25 @@ responses that carry a body are rewritten as well. The documentation now lists
 the negotiation statuses: 400 for an unsupported API version, 406 for an
 unsupported vendor media type, and 410 for a retired version.
 
+### Pagination
+
+`DefaultPerPage` and `DefaultMaxPerPage` are constants now, so changing them at
+runtime is no longer possible and concurrent requests no longer race on
+package state. Use `pagination.Config` for custom defaults:
+
+```go
+cfg := pagination.Config{PerPage: 50, MaxPerPage: 200}
+limit, skip := cfg.LimitSkip(params)
+cfg.WriteHeaders(w, r.URL, params, total)
+```
+
+`Defaults`, `Offset`, `LimitSkip`, `TotalPages`, `Headers`, and `WriteHeaders`
+all apply the same defaults and limits. Previously `LimitSkip` returned the raw
+`PerPage` (including zero and values above the maximum), and `Headers` and
+`WriteHeaders` reported the raw page and per-page values while computing totals
+with different defaults. `WriteHeaders` also skips the `Link` header when the
+URL is nil instead of panicking.
+
 ### Server lifecycle
 
 `Start` now takes a context and is the only high-level entry point. It runs the
