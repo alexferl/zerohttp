@@ -4,6 +4,7 @@ package slogtest
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 )
 
@@ -97,9 +98,9 @@ func (h *Handler) Messages(level slog.Level) []string {
 // Attrs returns the attributes of the last record at level with message.
 func (h *Handler) Attrs(level slog.Level, message string) map[string]any {
 	records := h.Records()
-	for i := len(records) - 1; i >= 0; i-- {
-		if records[i].Level == level && records[i].Message == message {
-			return records[i].Attrs
+	for _, record := range slices.Backward(records) {
+		if record.Level == level && record.Message == message {
+			return record.Attrs
 		}
 	}
 	return nil

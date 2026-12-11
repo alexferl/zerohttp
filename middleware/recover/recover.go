@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime"
+	"strings"
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
@@ -47,7 +48,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 					metrics.SafeRegistry(metrics.GetRegistry(r.Context())).Counter("recover_panics_total").Inc()
 
 					// Real panic - log as error with stack trace
-					reqID := r.Header.Get(c.RequestIDHeader)
+					reqID := redactRequestID(r.Header.Get(c.RequestIDHeader))
 					if reqID == "" {
 						reqID = fmt.Sprintf("recover-%d", time.Now().UnixNano())
 					}
@@ -63,8 +64,6 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 						attrs = append(attrs, "stack", string(stack[:length]))
 					}
 
-					// Request IDs are correlation identifiers, not credentials.
-					// codeql[go/clear-text-logging]
 					logger.Error("Recovered from panic", attrs...)
 
 					if r.Header.Get(httpx.HeaderConnection) != httpx.ConnectionUpgrade {
@@ -104,4 +103,25 @@ func clearFramingHeaders(h http.Header) {
 	h.Del(httpx.HeaderContentLength)
 	h.Del(httpx.HeaderTransferEncoding)
 	h.Del(httpx.HeaderTrailer)
+}
+
+const maxRequestIDLength = 128
+
+// redactRequestID removes control characters and caps the length of a
+// client-supplied request ID before it is written to a log. Request IDs are
+// correlation identifiers, not credentials, but they must not be able to
+// inject log content.
+func redactRequestID(value string) string {
+	var b strings.Builder
+	b.Grow(min(len(value), maxRequestIDLength))
+	for _, r := range value {
+		if b.Len() >= maxRequestIDLength {
+			break
+		}
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }

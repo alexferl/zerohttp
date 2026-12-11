@@ -349,3 +349,26 @@ func TestRecover_ClearsFramingHeaders(t *testing.T) {
 	zhtest.AssertEmpty(t, rec.Header().Get(httpx.HeaderTransferEncoding))
 	zhtest.AssertEmpty(t, rec.Header().Get(httpx.HeaderTrailer))
 }
+
+func TestRedactRequestID(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{"empty", "", ""},
+		{"plain", "req-123", "req-123"},
+		{"control characters", "req\nid\twith\rcontrol\x00", "reqidwithcontrol"},
+		{"delete character", "req\x7fid", "reqid"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			zhtest.AssertEqual(t, tt.want, redactRequestID(tt.value))
+		})
+	}
+
+	t.Run("caps length", func(t *testing.T) {
+		value := strings.Repeat("a", maxRequestIDLength+10)
+		zhtest.AssertEqual(t, maxRequestIDLength, len(redactRequestID(value)))
+	})
+}
