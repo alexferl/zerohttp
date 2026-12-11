@@ -53,6 +53,23 @@ var DefaultStrictTransportSecurity = StrictTransportSecurity{
 	PreloadEnabled:    false,
 }
 
+// WithDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c StrictTransportSecurity) withDefaults() StrictTransportSecurity {
+	d := DefaultStrictTransportSecurity
+	if c.MaxAge != 0 {
+		d.MaxAge = c.MaxAge
+	}
+	if c.ExcludeSubdomains {
+		d.ExcludeSubdomains = true
+	}
+	if c.PreloadEnabled {
+		d.PreloadEnabled = true
+	}
+	return d
+}
+
 // cspNonceContextKey is the context key type for CSP nonce values.
 type cspNonceContextKey struct{}
 
@@ -155,4 +172,58 @@ var DefaultConfig = Config{
 	DisableHeaders:            []string{},
 	ExcludedPaths:             []string{},
 	IncludedPaths:             []string{},
+}
+
+// WithDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) WithDefaults() Config {
+	d := DefaultConfig
+	if c.ContentSecurityPolicy != "" {
+		d.ContentSecurityPolicy = c.ContentSecurityPolicy
+	}
+	if c.ContentSecurityPolicyReportOnly {
+		d.ContentSecurityPolicyReportOnly = true
+	}
+	if c.ContentSecurityPolicyNonceEnabled {
+		d.ContentSecurityPolicyNonceEnabled = true
+	}
+	if c.ContentSecurityPolicyNonceContextKey != nil {
+		d.ContentSecurityPolicyNonceContextKey = c.ContentSecurityPolicyNonceContextKey
+	}
+	if c.CrossOriginEmbedderPolicy != "" {
+		d.CrossOriginEmbedderPolicy = c.CrossOriginEmbedderPolicy
+	}
+	if c.CrossOriginOpenerPolicy != "" {
+		d.CrossOriginOpenerPolicy = c.CrossOriginOpenerPolicy
+	}
+	if c.CrossOriginResourcePolicy != "" {
+		d.CrossOriginResourcePolicy = c.CrossOriginResourcePolicy
+	}
+	if c.PermissionsPolicy != "" {
+		d.PermissionsPolicy = c.PermissionsPolicy
+	}
+	if c.ReferrerPolicy != "" {
+		d.ReferrerPolicy = c.ReferrerPolicy
+	}
+	if c.Server != "" {
+		d.Server = c.Server
+	}
+	d.StrictTransportSecurity = c.StrictTransportSecurity.withDefaults()
+	if c.XContentTypeOptions != "" {
+		d.XContentTypeOptions = c.XContentTypeOptions
+	}
+	if c.XFrameOptions != "" {
+		d.XFrameOptions = c.XFrameOptions
+	}
+	if c.DisableHeaders != nil {
+		d.DisableHeaders = c.DisableHeaders
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	return d
 }

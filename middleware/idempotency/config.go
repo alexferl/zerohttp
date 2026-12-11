@@ -141,3 +141,50 @@ var DefaultConfig = Config{
 	LockMaxInterval:       500 * time.Millisecond,
 	LockBackoffMultiplier: 2.0,
 }
+
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.HeaderName != "" {
+		d.HeaderName = c.HeaderName
+	}
+	if c.TTL != 0 {
+		d.TTL = c.TTL
+	}
+	if c.MaxBodySize != 0 {
+		d.MaxBodySize = c.MaxBodySize
+	}
+	if c.MaxResponseSize != nil {
+		d.MaxResponseSize = c.MaxResponseSize
+	}
+	if c.Store != nil {
+		d.Store = c.Store
+	}
+	if c.Required {
+		d.Required = true
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	if c.MaxKeys != nil {
+		d.MaxKeys = c.MaxKeys
+	}
+	if c.LockRetryInterval != 0 {
+		d.LockRetryInterval = c.LockRetryInterval
+	}
+	if c.LockMaxRetries != 0 {
+		d.LockMaxRetries = c.LockMaxRetries
+	}
+	if c.LockMaxInterval != 0 {
+		d.LockMaxInterval = c.LockMaxInterval
+	}
+	if c.LockBackoffMultiplier != 0 {
+		d.LockBackoffMultiplier = c.LockBackoffMultiplier
+	}
+	return d
+}

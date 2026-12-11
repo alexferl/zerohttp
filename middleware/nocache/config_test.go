@@ -219,3 +219,14 @@ func TestNoCacheConfig_ExpiresValues(t *testing.T) {
 		})
 	}
 }
+
+func TestNoCacheConfig_withDefaults_Headers(t *testing.T) {
+	// nil keeps the default headers.
+	cfg := Config{}.withDefaults()
+	zhtest.AssertEqual(t, DefaultConfig.Headers, cfg.Headers)
+
+	// An empty non-nil map clears them.
+	cfg = Config{Headers: map[string]string{}}.withDefaults()
+	zhtest.AssertNotNil(t, cfg.Headers)
+	zhtest.AssertEmpty(t, cfg.Headers)
+}

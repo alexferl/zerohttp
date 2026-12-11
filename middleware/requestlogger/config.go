@@ -142,3 +142,44 @@ var DefaultConfig = Config{
 	MaxBodySize:     new(1024), // 1KB default
 	SensitiveFields: DefaultSensitiveFields,
 }
+
+// WithDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) WithDefaults() Config {
+	d := DefaultConfig
+	if c.Logger != nil {
+		d.Logger = c.Logger
+	}
+	if c.Enabled != nil {
+		d.Enabled = c.Enabled
+	}
+	if c.LogErrors != nil {
+		d.LogErrors = c.LogErrors
+	}
+	if c.Fields != nil {
+		d.Fields = c.Fields
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	if c.LogRequestBody {
+		d.LogRequestBody = true
+	}
+	if c.LogResponseBody {
+		d.LogResponseBody = true
+	}
+	if c.MaxBodySize != nil {
+		d.MaxBodySize = c.MaxBodySize
+	}
+	if c.SensitiveFields != nil {
+		d.SensitiveFields = c.SensitiveFields
+	}
+	if c.CustomFields != nil {
+		d.CustomFields = c.CustomFields
+	}
+	return d
+}

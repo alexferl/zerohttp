@@ -40,6 +40,20 @@ type Config struct {
 // r.RemoteAddr and forwarding headers supplied by clients are ignored.
 var DefaultConfig = Config{}
 
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.TrustedProxies != nil {
+		d.TrustedProxies = c.TrustedProxies
+	}
+	if c.IPExtractor != nil {
+		d.IPExtractor = c.IPExtractor
+	}
+	return d
+}
+
 // DefaultIPExtractor extracts the real client IP from various headers without
 // checking whether the request came from a trusted proxy.
 //

@@ -257,3 +257,14 @@ func TestCORSConfig_EdgeCases(t *testing.T) {
 		}
 	})
 }
+
+func TestCORSConfig_withDefaults_AllowedOrigins(t *testing.T) {
+	// nil keeps the wildcard default.
+	cfg := Config{}.withDefaults()
+	zhtest.AssertEqual(t, DefaultConfig.AllowedOrigins, cfg.AllowedOrigins)
+
+	// An empty non-nil slice clears it, so no origin is allowed.
+	cfg = Config{AllowedOrigins: []string{}}.withDefaults()
+	zhtest.AssertNotNil(t, cfg.AllowedOrigins)
+	zhtest.AssertEmpty(t, cfg.AllowedOrigins)
+}

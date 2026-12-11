@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	zh "go.zerohttp.dev/zerohttp/v2"
-	"go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // Config holds the healthcheck configuration
@@ -52,6 +51,32 @@ var DefaultConfig = Config{
 	StartupHandler:    defaultHandler,
 }
 
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.LivenessEndpoint != "" {
+		d.LivenessEndpoint = c.LivenessEndpoint
+	}
+	if c.LivenessHandler != nil {
+		d.LivenessHandler = c.LivenessHandler
+	}
+	if c.ReadinessEndpoint != "" {
+		d.ReadinessEndpoint = c.ReadinessEndpoint
+	}
+	if c.ReadinessHandler != nil {
+		d.ReadinessHandler = c.ReadinessHandler
+	}
+	if c.StartupEndpoint != "" {
+		d.StartupEndpoint = c.StartupEndpoint
+	}
+	if c.StartupHandler != nil {
+		d.StartupHandler = c.StartupHandler
+	}
+	return d
+}
+
 // New creates and registers all healthcheck endpoints with the provided configuration.
 // Uses DefaultConfig if no config is provided, or merges user config with defaults.
 //
@@ -77,7 +102,7 @@ var DefaultConfig = Config{
 func New(app *zh.Server, cfg ...Config) {
 	c := DefaultConfig
 	if len(cfg) > 0 {
-		config.Merge(&c, cfg[0])
+		c = cfg[0].withDefaults()
 	}
 	app.GET(c.LivenessEndpoint, c.LivenessHandler)
 	app.GET(c.ReadinessEndpoint, c.ReadinessHandler)

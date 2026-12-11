@@ -46,6 +46,17 @@ var DefaultStorageAdapterConfig = StorageAdapterConfig{
 	KeyPrefix: "jwt:revoke:",
 }
 
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c StorageAdapterConfig) withDefaults() StorageAdapterConfig {
+	d := DefaultStorageAdapterConfig
+	if c.KeyPrefix != "" {
+		d.KeyPrefix = c.KeyPrefix
+	}
+	return d
+}
+
 // NewStorageAdapter creates a RevocationStore from a storage.Storage.
 // This allows sharing the same storage backend between idempotency, cache, and jwtauth.
 //
@@ -72,9 +83,7 @@ func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) Revocatio
 func newStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) *StorageAdapter {
 	c := DefaultStorageAdapterConfig
 	if len(cfg) > 0 {
-		if cfg[0].KeyPrefix != "" {
-			c.KeyPrefix = cfg[0].KeyPrefix
-		}
+		c = cfg[0].withDefaults()
 	}
 
 	return &StorageAdapter{

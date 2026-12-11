@@ -78,3 +78,44 @@ var DefaultConfig = Config{
 	IncludedPaths:   []string{},
 	PathLabelFunc:   func(p string) string { return p },
 }
+
+// WithDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) WithDefaults() Config {
+	d := DefaultConfig
+	if c.Enabled != nil {
+		d.Enabled = c.Enabled
+	}
+	if c.Registry != nil {
+		d.Registry = c.Registry
+	}
+	if c.Endpoint != "" {
+		d.Endpoint = c.Endpoint
+	}
+	if c.ServerAddr != nil {
+		d.ServerAddr = c.ServerAddr
+	}
+	if c.DurationBuckets != nil {
+		d.DurationBuckets = c.DurationBuckets
+	}
+	if c.SizeBuckets != nil {
+		d.SizeBuckets = c.SizeBuckets
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	if c.PathLabelFunc != nil {
+		d.PathLabelFunc = c.PathLabelFunc
+	}
+	if c.RoutePattern != nil {
+		d.RoutePattern = c.RoutePattern
+	}
+	if c.CustomLabels != nil {
+		d.CustomLabels = c.CustomLabels
+	}
+	return d
+}

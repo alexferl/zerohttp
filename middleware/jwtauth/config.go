@@ -293,6 +293,44 @@ var DefaultCookieConfig = CookieConfig{
 	RefreshName: "refresh_token",
 }
 
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c CookieConfig) withDefaults() CookieConfig {
+	d := DefaultCookieConfig
+	if c.Enabled {
+		d.Enabled = true
+	}
+	if c.Name != "" {
+		d.Name = c.Name
+	}
+	if c.Path != "" {
+		d.Path = c.Path
+	}
+	if c.Domain != "" {
+		d.Domain = c.Domain
+	}
+	if c.MaxAge != 0 {
+		d.MaxAge = c.MaxAge
+	}
+	if c.Secure != nil {
+		d.Secure = c.Secure
+	}
+	if c.HttpOnly != nil {
+		d.HttpOnly = c.HttpOnly
+	}
+	if c.SameSite != 0 {
+		d.SameSite = c.SameSite
+	}
+	if c.RefreshPath != "" {
+		d.RefreshPath = c.RefreshPath
+	}
+	if c.RefreshName != "" {
+		d.RefreshName = c.RefreshName
+	}
+	return d
+}
+
 // DefaultConfig provides sensible defaults
 var DefaultConfig = Config{
 	Extractor:       extractBearerToken,
@@ -303,6 +341,63 @@ var DefaultConfig = Config{
 	RequiredClaims:  []string{},
 	AccessTokenTTL:  15 * time.Minute,
 	RefreshTokenTTL: 7 * 24 * time.Hour,
+}
+
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.Extractor != nil {
+		d.Extractor = c.Extractor
+	}
+	d.Cookie = c.Cookie.withDefaults()
+	if c.CookieOnly {
+		d.CookieOnly = true
+	}
+	if c.Validator != nil {
+		d.Validator = c.Validator
+	}
+	if c.Generator != nil {
+		d.Generator = c.Generator
+	}
+	if c.Revoker != nil {
+		d.Revoker = c.Revoker
+	}
+	if c.Store != nil {
+		d.Store = c.Store
+	}
+	if c.AllowMissingExpiration {
+		d.AllowMissingExpiration = true
+	}
+	if c.RequiredClaims != nil {
+		d.RequiredClaims = c.RequiredClaims
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	if c.ExcludedMethods != nil {
+		d.ExcludedMethods = c.ExcludedMethods
+	}
+	if c.ErrorHandler != nil {
+		d.ErrorHandler = c.ErrorHandler
+	}
+	if c.OnSuccess != nil {
+		d.OnSuccess = c.OnSuccess
+	}
+	if c.RefreshClaims != nil {
+		d.RefreshClaims = c.RefreshClaims
+	}
+	if c.AccessTokenTTL != 0 {
+		d.AccessTokenTTL = c.AccessTokenTTL
+	}
+	if c.RefreshTokenTTL != 0 {
+		d.RefreshTokenTTL = c.RefreshTokenTTL
+	}
+	return d
 }
 
 // validator returns the configured narrow validator, falling back to Store.

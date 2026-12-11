@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/middleware/recover"
 	"go.zerohttp.dev/zerohttp/v2/middleware/requestbodysize"
 	"go.zerohttp.dev/zerohttp/v2/middleware/requestid"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestlogger"
 	"go.zerohttp.dev/zerohttp/v2/sse"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
@@ -190,4 +192,55 @@ func TestApplyTLSConfig_NoOptions(t *testing.T) {
 	applyTLSConfig(TLSConfig{}, srv)
 
 	zhtest.AssertNil(t, srv.TLSConfig)
+}
+
+func TestConfig_WithDefaults_PartialNestedConfigs(t *testing.T) {
+	cfg := Config{
+		Addr: "127.0.0.1:8080",
+		TLS: TLSConfig{
+			CertFile: "cert.pem",
+		},
+		Recover: recover.Config{
+			StackSize: 1024,
+		},
+		RequestLogger: requestlogger.Config{
+			Enabled: new(false),
+		},
+		Metrics: metrics.Config{
+			Endpoint: "/custom-metrics",
+		},
+	}.withDefaults()
+
+	// The nested TLS config keeps its defaults for unset fields.
+	zhtest.AssertEqual(t, "127.0.0.1:8080", cfg.Addr)
+	zhtest.AssertEqual(t, "localhost:8443", cfg.TLS.Addr)
+	zhtest.AssertEqual(t, "cert.pem", cfg.TLS.CertFile)
+	zhtest.AssertNotNil(t, cfg.TLS.RedirectHTTP)
+	zhtest.AssertTrue(t, *cfg.TLS.RedirectHTTP)
+
+	// Nested middleware configs combine user fields with package defaults.
+	zhtest.AssertEqual(t, int64(1024), cfg.Recover.StackSize)
+	zhtest.AssertEqual(t, recover.DefaultConfig.RequestIDHeader, cfg.Recover.RequestIDHeader)
+	zhtest.AssertNotNil(t, cfg.RequestLogger.Enabled)
+	zhtest.AssertFalse(t, *cfg.RequestLogger.Enabled)
+	zhtest.AssertEqual(t, requestlogger.DefaultConfig.MaxBodySize, cfg.RequestLogger.MaxBodySize)
+	zhtest.AssertEqual(t, "/custom-metrics", cfg.Metrics.Endpoint)
+	zhtest.AssertEqual(t, metrics.DefaultConfig.DurationBuckets, cfg.Metrics.DurationBuckets)
+}
+
+func TestConfig_WithDefaults_ExplicitZeroPointers(t *testing.T) {
+	cfg := Config{
+		TLS: TLSConfig{RedirectHTTP: new(false)},
+		Metrics: metrics.Config{
+			Enabled:    new(false),
+			ServerAddr: new(""),
+		},
+	}.withDefaults()
+
+	zhtest.AssertNotNil(t, cfg.TLS.RedirectHTTP)
+	zhtest.AssertFalse(t, *cfg.TLS.RedirectHTTP)
+	zhtest.AssertNotNil(t, cfg.Metrics.Enabled)
+	zhtest.AssertFalse(t, *cfg.Metrics.Enabled)
+	zhtest.AssertNotNil(t, cfg.Metrics.ServerAddr)
+	zhtest.AssertEqual(t, "", *cfg.Metrics.ServerAddr)
 }

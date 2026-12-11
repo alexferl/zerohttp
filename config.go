@@ -387,7 +387,7 @@ type ExtensionsConfig struct { // AutocertManager is an optional autocert manage
 	// Users can inject their own implementation (e.g., quic-go/webtransport-go).
 	// The server must implement the WebTransportServer interface.
 	// If nil, WebTransport support will not be enabled.
-	// The server will be started automatically when ListenAndServeTLS or Start is called.
+	// The server starts automatically when Start is called.
 	// Default: nil
 	WebTransportServer webtransport.Server
 }
@@ -417,6 +417,169 @@ var DefaultConfig = Config{
 			MaxAge:  defaultAltSvcMaxAge,
 		},
 	},
+}
+
+// withDefaults returns c with unset fields filled from DefaultConfig. Non-nil
+// slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.Addr != "" {
+		d.Addr = c.Addr
+	}
+	if c.Server != nil {
+		d.Server = c.Server
+	}
+	if c.Listener != nil {
+		d.Listener = c.Listener
+	}
+	d.TLS = c.TLS.withDefaults(d.TLS)
+	d.Lifecycle = c.Lifecycle.withDefaults(d.Lifecycle)
+	if c.Logger != nil {
+		d.Logger = c.Logger
+	}
+	if c.DisableDefaultMiddlewares {
+		d.DisableDefaultMiddlewares = true
+	}
+	if c.DefaultMiddlewares != nil {
+		d.DefaultMiddlewares = c.DefaultMiddlewares
+	}
+	if c.ServerMiddleware != nil {
+		d.ServerMiddleware = c.ServerMiddleware
+	}
+	d.Recover = c.Recover.WithDefaults()
+	d.RequestBodySize = c.RequestBodySize.WithDefaults()
+	d.RequestID = c.RequestID.WithDefaults()
+	d.RequestLogger = c.RequestLogger.WithDefaults()
+	d.SecurityHeaders = c.SecurityHeaders.WithDefaults()
+	if c.StaticCacheControl != nil {
+		d.StaticCacheControl = c.StaticCacheControl
+	}
+	if c.StaticDirectoryListings {
+		d.StaticDirectoryListings = true
+	}
+	d.Metrics = c.Metrics.WithDefaults()
+	d.Tracer = c.Tracer.WithDefaults()
+	if c.Validator != nil {
+		d.Validator = c.Validator
+	}
+	d.Extensions = c.Extensions.withDefaults(d.Extensions)
+	return d
+}
+
+// withDefaults returns c with unset fields filled from base.
+func (c TLSConfig) withDefaults(base TLSConfig) TLSConfig {
+	d := base
+	if c.Addr != "" {
+		d.Addr = c.Addr
+	}
+	if c.Server != nil {
+		d.Server = c.Server
+	}
+	if c.Listener != nil {
+		d.Listener = c.Listener
+	}
+	if c.CertFile != "" {
+		d.CertFile = c.CertFile
+	}
+	if c.KeyFile != "" {
+		d.KeyFile = c.KeyFile
+	}
+	if c.RedirectHTTP != nil {
+		d.RedirectHTTP = c.RedirectHTTP
+	}
+	if c.MinVersion != 0 {
+		d.MinVersion = c.MinVersion
+	}
+	if c.MaxVersion != 0 {
+		d.MaxVersion = c.MaxVersion
+	}
+	if c.CipherSuites != nil {
+		d.CipherSuites = c.CipherSuites
+	}
+	if c.CurvePreferences != nil {
+		d.CurvePreferences = c.CurvePreferences
+	}
+	if c.SessionTicketsDisabled {
+		d.SessionTicketsDisabled = true
+	}
+	if c.NextProtos != nil {
+		d.NextProtos = c.NextProtos
+	}
+	if c.ClientAuth != 0 {
+		d.ClientAuth = c.ClientAuth
+	}
+	if c.ClientCAs != nil {
+		d.ClientCAs = c.ClientCAs
+	}
+	if c.ReloadCertificates != nil {
+		d.ReloadCertificates = c.ReloadCertificates
+	}
+	return d
+}
+
+// withDefaults returns c with unset fields filled from base.
+func (c LifecycleConfig) withDefaults(base LifecycleConfig) LifecycleConfig {
+	d := base
+	if c.PreStartupHooks != nil {
+		d.PreStartupHooks = c.PreStartupHooks
+	}
+	if c.StartupHooks != nil {
+		d.StartupHooks = c.StartupHooks
+	}
+	if c.PostStartupHooks != nil {
+		d.PostStartupHooks = c.PostStartupHooks
+	}
+	if c.PreShutdownHooks != nil {
+		d.PreShutdownHooks = c.PreShutdownHooks
+	}
+	if c.ShutdownHooks != nil {
+		d.ShutdownHooks = c.ShutdownHooks
+	}
+	if c.PostShutdownHooks != nil {
+		d.PostShutdownHooks = c.PostShutdownHooks
+	}
+	return d
+}
+
+// withDefaults returns c with unset fields filled from base.
+func (c HTTP3AltSvcConfig) withDefaults(base HTTP3AltSvcConfig) HTTP3AltSvcConfig {
+	d := base
+	if c.Enabled != nil {
+		d.Enabled = c.Enabled
+	}
+	if c.Port != "" {
+		d.Port = c.Port
+	}
+	if c.MaxAge != 0 {
+		d.MaxAge = c.MaxAge
+	}
+	return d
+}
+
+// withDefaults returns c with unset fields filled from base.
+func (c ExtensionsConfig) withDefaults(base ExtensionsConfig) ExtensionsConfig {
+	d := base
+	if c.AutocertManager != nil {
+		d.AutocertManager = c.AutocertManager
+	}
+	if c.AutocertRSALegacyFallback != nil {
+		d.AutocertRSALegacyFallback = c.AutocertRSALegacyFallback
+	}
+	if c.HTTP3Server != nil {
+		d.HTTP3Server = c.HTTP3Server
+	}
+	d.HTTP3AltSvc = c.HTTP3AltSvc.withDefaults(d.HTTP3AltSvc)
+	if c.SSEProvider != nil {
+		d.SSEProvider = c.SSEProvider
+	}
+	if c.WebSocketUpgrader != nil {
+		d.WebSocketUpgrader = c.WebSocketUpgrader
+	}
+	if c.WebTransportServer != nil {
+		d.WebTransportServer = c.WebTransportServer
+	}
+	return d
 }
 
 // ============================================================================

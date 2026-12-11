@@ -118,3 +118,56 @@ var DefaultConfig = Config{
 	AllowUnsignedPayload: false,
 	MaxBodySize:          10 * 1024 * 1024, // 10MB default
 }
+
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.CredentialStore != nil {
+		d.CredentialStore = c.CredentialStore
+	}
+	if c.Algorithm != "" {
+		d.Algorithm = c.Algorithm
+	}
+	if c.MaxSkew != 0 {
+		d.MaxSkew = c.MaxSkew
+	}
+	if c.ClockSkewGrace != 0 {
+		d.ClockSkewGrace = c.ClockSkewGrace
+	}
+	if c.RequiredHeaders != nil {
+		d.RequiredHeaders = c.RequiredHeaders
+	}
+	if c.OptionalHeaders != nil {
+		d.OptionalHeaders = c.OptionalHeaders
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	if c.ErrorHandler != nil {
+		d.ErrorHandler = c.ErrorHandler
+	}
+	if c.AuthHeaderName != "" {
+		d.AuthHeaderName = c.AuthHeaderName
+	}
+	if c.TimestampHeader != "" {
+		d.TimestampHeader = c.TimestampHeader
+	}
+	if c.AllowUnsignedPayload {
+		d.AllowUnsignedPayload = true
+	}
+	if c.AllowPresignedURLs {
+		d.AllowPresignedURLs = true
+	}
+	if c.AuditLogger != nil {
+		d.AuditLogger = c.AuditLogger
+	}
+	if c.MaxBodySize != 0 {
+		d.MaxBodySize = c.MaxBodySize
+	}
+	return d
+}

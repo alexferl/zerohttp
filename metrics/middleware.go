@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 )
@@ -115,7 +114,7 @@ func NewMiddleware(reg Registry, cfg ...Config) func(http.Handler) http.Handler 
 
 	c := DefaultConfig
 	if len(cfg) > 0 {
-		zconfig.Merge(&c, cfg[0])
+		c = cfg[0].WithDefaults()
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Metrics")

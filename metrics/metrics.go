@@ -186,7 +186,7 @@ func (nopHistogram) WithLabelValues(...string) Histogram { return nopHistogram{}
 func NewRegistry(cfg ...RegistryConfig) Registry {
 	c := DefaultRegistryConfig
 	if len(cfg) > 0 {
-		zconfig.Merge(&c, cfg[0])
+		c = cfg[0].withDefaults()
 	}
 	return &registry{
 		counters:       make(map[string]*counterVec),
@@ -214,6 +214,17 @@ const DefaultMaxCardinality = 1000
 // DefaultRegistryConfig is the default registry configuration.
 var DefaultRegistryConfig = RegistryConfig{
 	MaxCardinality: new(DefaultMaxCardinality),
+}
+
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c RegistryConfig) withDefaults() RegistryConfig {
+	d := DefaultRegistryConfig
+	if c.MaxCardinality != nil {
+		d.MaxCardinality = c.MaxCardinality
+	}
+	return d
 }
 
 // Ensure registry implements Registry

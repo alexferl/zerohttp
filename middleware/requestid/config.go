@@ -41,6 +41,26 @@ var DefaultConfig = Config{
 	UseTraceID: new(true),
 }
 
+// WithDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) WithDefaults() Config {
+	d := DefaultConfig
+	if c.Header != "" {
+		d.Header = c.Header
+	}
+	if c.Generator != nil {
+		d.Generator = c.Generator
+	}
+	if c.ContextKey != nil {
+		d.ContextKey = c.ContextKey
+	}
+	if c.UseTraceID != nil {
+		d.UseTraceID = c.UseTraceID
+	}
+	return d
+}
+
 // GenerateRequestID creates a unique request ID using a version 4 UUID.
 // Returns a 32-character hex string with 122 bits of entropy, which is also a
 // valid W3C trace ID.

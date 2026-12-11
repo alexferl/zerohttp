@@ -23,7 +23,7 @@ const DefaultMaxKeys = 10000
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
 	if len(cfg) > 0 {
-		zconfig.Merge(&c, cfg[0])
+		c = cfg[0].withDefaults()
 	}
 
 	if c.KeyExtractor == nil {

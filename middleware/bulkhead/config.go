@@ -77,6 +77,44 @@ var DefaultConfig = Config{
 	IncludedPaths: []string{},
 }
 
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.Limit != 0 {
+		d.Limit = c.Limit
+	}
+	if c.QueueSize != 0 {
+		d.QueueSize = c.QueueSize
+	}
+	if c.WaitTimeout != 0 {
+		d.WaitTimeout = c.WaitTimeout
+	}
+	if c.KeyExtractor != nil {
+		d.KeyExtractor = c.KeyExtractor
+	}
+	if c.MaxKeys != 0 {
+		d.MaxKeys = c.MaxKeys
+	}
+	if c.StatusCode != 0 {
+		d.StatusCode = c.StatusCode
+	}
+	if c.Message != "" {
+		d.Message = c.Message
+	}
+	if c.RetryAfter != nil {
+		d.RetryAfter = c.RetryAfter
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	return d
+}
+
 // normalizeConfig clamps values to safe ranges and fills in defaults.
 func normalizeConfig(c Config) Config {
 	if c.Limit <= 0 {

@@ -80,6 +80,25 @@ app := zh.New(zh.Config{
 })
 ```
 
+## Defaults and unset fields
+
+Each config type applies its package defaults to the fields you leave zero. A
+non-nil slice or map is used as-is, so an empty non-nil value clears a default:
+
+```go
+app.Use(cors.New(cors.Config{
+    AllowedOrigins: []string{},
+}))
+```
+
+Fields that use pointers distinguish "not set" from an explicit zero:
+
+```go
+app.Use(csrf.New(csrf.Config{
+    CookieMaxAge: new(0), // session cookie instead of 24 hours
+}))
+```
+
 ## Logger and validator
 
 ```go
