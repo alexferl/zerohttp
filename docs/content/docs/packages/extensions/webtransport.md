@@ -16,7 +16,7 @@ type Server interface {
 
 Optional interfaces mirror `http3`:
 
-- `ServerWithAutocert` adds `ListenAndServeTLSWithAutocert(manager autocert.Manager) error` for `StartAutoTLS`.
+- `ServerWithAutocert` adds `ListenAndServeTLSWithAutocert(manager autocert.Manager) error` for `Start` when AutoTLS is enabled.
 - `ServerWithTLSConfig` adds `GetTLSConfig` and `SetTLSConfig`, so zerohttp applies the shared `TLSConfig` options and the autocert certificate function.
 
 ## Usage
@@ -30,12 +30,16 @@ import (
 h3 := &quichttp3.Server{Addr: ":443"}
 wtServer := &wt.Server{H3: h3}
 app := zh.New(zh.Config{
-    TLS:        zh.TLSConfig{Addr: ":443"},
+    TLS: zh.TLSConfig{
+        Addr:     ":443",
+        CertFile: "cert.pem",
+        KeyFile:  "key.pem",
+    },
     Extensions: zh.ExtensionsConfig{WebTransportServer: wtServer},
 })
 h3.Handler = app
 
-log.Fatal(app.StartTLS("cert.pem", "key.pem"))
+log.Fatal(app.Start(ctx))
 ```
 
 The WebTransport server is configured once at construction through `Extensions.WebTransportServer`. It starts automatically with TLS; you do not call its `ListenAndServeTLS` yourself.

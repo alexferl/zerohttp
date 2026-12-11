@@ -132,7 +132,7 @@ func TestServer_MetricsDedicatedServer(t *testing.T) {
 
 	// Start server in background
 	go func() {
-		_ = srv.Start()
+		_ = srv.Start(context.Background())
 	}()
 
 	// Wait for server to start
@@ -203,7 +203,7 @@ func TestServer_MetricsDedicatedServerNotExposedOnMainServer(t *testing.T) {
 
 	// Start server in background
 	go func() {
-		_ = srv.Start()
+		_ = srv.Start(context.Background())
 	}()
 
 	// Wait for server to start

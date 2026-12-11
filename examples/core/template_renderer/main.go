@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
 	"net/http"
@@ -49,5 +50,5 @@ func main() {
 		return tm.Render(w, http.StatusNotFound, "404.html", data)
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

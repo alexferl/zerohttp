@@ -1,13 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
 	"reflect"
 
-	zh "go.zerohttp.dev/zerohttp/v2"
 	"github.com/go-playground/validator/v10"
+	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 // goPlaygroundValidator wraps go-playground/validator to implement zh.Validator
@@ -53,7 +54,7 @@ func main() {
 
 	app.POST("/users", zh.HandlerFunc(createUserHandler))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func createUserHandler(w http.ResponseWriter, r *http.Request) error {

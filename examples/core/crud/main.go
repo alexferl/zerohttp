@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"strconv"
@@ -166,5 +167,5 @@ func main() {
 	app.PUT("/users/{id}", zh.HandlerFunc(store.UpdateUser))
 	app.DELETE("/users/{id}", zh.HandlerFunc(store.DeleteUser))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

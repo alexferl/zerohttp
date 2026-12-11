@@ -12,6 +12,7 @@
 //	package main
 //
 //	import (
+//	    "context"
 //	    "log"
 //	    "net/http"
 //
@@ -26,7 +27,7 @@
 //	        return zh.Render.JSON(w, http.StatusOK, zh.M{"message": "Hello, " + name})
 //	    }))
 //
-//	    log.Fatal(app.Start())
+//	    log.Fatal(app.Start(context.Background()))
 //	}
 //
 // # Routing
@@ -491,7 +492,9 @@
 //	        AutocertManager: manager,
 //	    },
 //	})
-//	app.StartAutoTLS()
+//
+//	// Start detects the manager and enables AutoTLS automatically.
+//	app.Start(ctx)
 //
 // # HTTP/3
 //
@@ -500,12 +503,16 @@
 //	h3Server := &http3.Server{Addr: ":443"}
 //
 //	app := zh.New(zh.Config{
-//	    TLS:        zh.TLSConfig{Addr: ":443"},
+//	    TLS: zh.TLSConfig{
+//	        Addr:     ":443",
+//	        CertFile: "cert.pem",
+//	        KeyFile:  "key.pem",
+//	    },
 //	    Extensions: zh.ExtensionsConfig{HTTP3Server: h3Server},
 //	})
 //	h3Server.Handler = app
 //
-//	app.StartTLS("cert.pem", "key.pem") // HTTP/3 starts automatically
+//	app.Start(ctx) // HTTP/3 starts automatically
 //
 // HTTPS responses advertise the HTTP/3 server automatically with an Alt-Svc
 // header. The port is derived from TLS.Addr; set Extensions.HTTP3AltSvc.Port
@@ -566,12 +573,16 @@
 //	webtransport.ConfigureHTTP3Server(h3)
 //
 //	app := zh.New(zh.Config{
-//	    TLS:        zh.TLSConfig{Addr: ":8443"},
+//	    TLS: zh.TLSConfig{
+//	        Addr:     ":8443",
+//	        CertFile: "cert.pem",
+//	        KeyFile:  "key.pem",
+//	    },
 //	    Extensions: zh.ExtensionsConfig{WebTransportServer: wtServer},
 //	})
 //	h3.Handler = app
 //
-//	app.ListenAndServeTLS("cert.pem", "key.pem")
+//	app.Start(ctx)
 //
 // # Configuration
 //
@@ -587,28 +598,27 @@
 //
 // # Server Lifecycle
 //
-// Start the server with various methods:
+// Start is the high-level entry point. It runs the lifecycle hooks, serves all
+// configured servers, and shuts down gracefully when ctx is canceled:
 //
-//	// HTTP
-//	app.Start()              // Uses config.Addr or :8080
-//	app.ListenAndServe()     // Uses configured address
-//
-//	// HTTPS
-//	app.StartTLS("cert.pem", "key.pem")
-//	app.StartAutoTLS()       // Let's Encrypt
-//
-//	// With graceful shutdown
-//	go app.Start()
-//
-//	quit := make(chan os.Signal, 1)
-//	signal.Notify(quit, os.Interrupt)
-//	<-quit
-//
-//	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+//	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 //	defer cancel()
-//	if err := app.Shutdown(ctx); err != nil {
+//	if err := app.Start(ctx); err != nil {
 //	    log.Fatal(err)
 //	}
+//
+// HTTPS starts when TLS.CertFile and TLS.KeyFile are configured, or when
+// Extensions.AutocertManager is configured for automatic certificates. HTTP/3
+// and WebTransport start automatically with HTTPS when their extensions are
+// configured.
+//
+// The single-protocol helpers are low-level and skip hooks, metrics, HTTP/3,
+// and WebTransport:
+//
+//	app.ListenAndServe()                         // HTTP only
+//	app.ListenAndServeTLS("cert.pem", "key.pem") // HTTPS only
+//
+// Shutdown and Close remain available for manual lifecycle control.
 //
 // # Testing
 //

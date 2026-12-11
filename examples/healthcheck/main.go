@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 
@@ -19,7 +20,7 @@ func main() {
 	cfg.StartupEndpoint = "/health/startup"
 	healthcheck.New(app, cfg)
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func customReadinessHandler(w http.ResponseWriter, _ *http.Request) error {

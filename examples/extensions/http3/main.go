@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 
@@ -43,5 +44,5 @@ func main() {
 	}))
 
 	// Start HTTPS server - HTTP/3 starts automatically!
-	log.Fatal(app.StartTLS(certFile, keyFile))
+	log.Fatal(app.Start(context.Background()))
 }

@@ -18,7 +18,7 @@ type Manager interface {
 }
 
 // HostnamesProvider is an optional interface for Manager implementations that
-// can report their configured hostnames. StartAutoTLS uses it to warm up the
+// can report their configured hostnames. Start uses it to warm up the
 // certificate before starting HTTP/3 and WebTransport. Managers without it, or
 // that return no hostnames, fetch the certificate on the first QUIC handshake
 // instead.

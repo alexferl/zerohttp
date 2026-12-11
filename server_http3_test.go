@@ -3,18 +3,14 @@ package zerohttp
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/extensions/autocert"
 	"go.zerohttp.dev/zerohttp/v2/extensions/http3"
-	"go.zerohttp.dev/zerohttp/v2/internal/slogtest"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
@@ -92,56 +88,6 @@ func TestServer_HTTP3ServerConfig(t *testing.T) {
 	zhtest.AssertEqual(t, h3Server, server.http3Server)
 }
 
-func TestServer_ListenAndServeHTTP3_NoServer(t *testing.T) {
-	handler := slogtest.New()
-	server := New(Config{Logger: handler.Logger()})
-	// http3Server is nil by default
-
-	err := server.ListenAndServeHTTP3("cert.pem", "key.pem")
-	zhtest.AssertNoError(t, err)
-
-	// Should log debug message about skipping
-	found := false
-	for _, message := range handler.Messages(slog.LevelDebug) {
-		if strings.Contains(message, "HTTP/3 server not configured") {
-			found = true
-			break
-		}
-	}
-	zhtest.AssertTrue(t, found)
-}
-
-func TestServer_ListenAndServeHTTP3_WithServer(t *testing.T) {
-	h3Server := &mockHTTP3Server{}
-	server := newServerWithHTTP3(h3Server)
-
-	// Run in goroutine since it would block
-	go func() {
-		_ = server.ListenAndServeHTTP3("cert.pem", "key.pem")
-	}()
-
-	// Give it a moment to be called
-	time.Sleep(10 * time.Millisecond)
-
-	zhtest.AssertTrue(t, h3Server.wasListenAndServeTLSCalled())
-	zhtest.AssertEqual(t, "cert.pem", h3Server.getCertFile())
-	zhtest.AssertEqual(t, "key.pem", h3Server.getKeyFile())
-}
-
-func TestServer_StartHTTP3(t *testing.T) {
-	h3Server := &mockHTTP3Server{}
-	server := newServerWithHTTP3(h3Server)
-
-	// Run in goroutine since it would block
-	go func() {
-		_ = server.StartHTTP3("cert.pem", "key.pem")
-	}()
-
-	time.Sleep(10 * time.Millisecond)
-
-	zhtest.AssertTrue(t, h3Server.wasListenAndServeTLSCalled())
-}
-
 func TestServer_Shutdown_WithHTTP3(t *testing.T) {
 	h3Server := &mockHTTP3Server{}
 	server := newServerWithHTTP3(h3Server)
@@ -209,12 +155,6 @@ func (m *mockHTTP3ServerWithError) Close() error {
 	return nil
 }
 
-func (m *mockHTTP3ServerWithError) getCertFile() string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.certFile
-}
-
 // mockHTTP3ServerWithShutdownError returns an error on Shutdown
 type mockHTTP3ServerWithShutdownError struct {
 	mockHTTP3Server
@@ -261,7 +201,7 @@ func (m *mockHTTP3ServerWithAutocert) getAutocertManager() autocert.Manager {
 	return m.autocertManager
 }
 
-func TestServer_StartAutoTLS_WithHTTP3Autocert(t *testing.T) {
+func TestServer_Start_AutoTLS_WithHTTP3Autocert(t *testing.T) {
 	mgr := &mockAutocertManager{}
 	h3Server := &mockHTTP3ServerWithAutocert{}
 
@@ -274,10 +214,10 @@ func TestServer_StartAutoTLS_WithHTTP3Autocert(t *testing.T) {
 	})
 	cleanupServer(t, server)
 
-	// Run StartAutoTLS in a goroutine since it blocks
+	// Run Start in a goroutine since it blocks
 	go func() {
 		// Suppress the error since we're just testing the setup
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 	}()
 
 	// Give it a moment to start
@@ -305,7 +245,7 @@ func TestServer_StartAutoTLS_WithHTTP3Autocert(t *testing.T) {
 	zhtest.AssertEqual(t, mgr, wrapped.Manager)
 }
 
-func TestServer_StartAutoTLS_WithHTTP3NoAutocert(t *testing.T) {
+func TestServer_Start_AutoTLS_WithHTTP3NoAutocert(t *testing.T) {
 	// Test HTTP/3 server that does NOT support autocert
 	mgr := &mockAutocertManager{}
 	h3Server := &mockHTTP3Server{} // This doesn't implement HTTP3ServerWithAutocert
@@ -316,10 +256,10 @@ func TestServer_StartAutoTLS_WithHTTP3NoAutocert(t *testing.T) {
 	}})
 	cleanupServer(t, server)
 
-	// Run StartAutoTLS in a goroutine since it blocks
+	// Run Start in a goroutine since it blocks
 	go func() {
 		// Suppress the error since we're just testing the setup
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 	}()
 
 	// Give it a moment to start
@@ -329,76 +269,6 @@ func TestServer_StartAutoTLS_WithHTTP3NoAutocert(t *testing.T) {
 	if h3Server.wasListenAndServeTLSCalled() {
 		// It shouldn't be called via this method since it doesn't support autocert
 		t.Log("HTTP/3 server ListenAndServeTLS was not called (expected - no autocert support)")
-	}
-}
-
-func TestServer_ListenAndServeTLS_WithHTTP3(t *testing.T) {
-	// Test HTTP/3 startup in ListenAndServeTLS
-	mockH3 := &mockHTTP3Server{}
-	server := newServerWithHTTP3(mockH3)
-
-	certFile, keyFile := writeTestCertFiles(t)
-
-	server.tlsServer = &http.Server{Addr: "127.0.0.1:0"}
-
-	// Start server in goroutine
-	done := make(chan error, 1)
-	go func() {
-		done <- server.ListenAndServeTLS(certFile, keyFile)
-	}()
-
-	// Give server time to start HTTP/3
-	time.Sleep(100 * time.Millisecond)
-
-	// Verify HTTP/3 was started
-	zhtest.AssertTrue(t, mockH3.wasListenAndServeTLSCalled())
-	zhtest.AssertEqual(t, certFile, mockH3.getCertFile())
-	zhtest.AssertEqual(t, keyFile, mockH3.getKeyFile())
-
-	// Shutdown
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	_ = server.Shutdown(ctx)
-
-	select {
-	case err := <-done:
-		zhtest.AssertTrue(t, err == nil || errors.Is(err, http.ErrServerClosed))
-	case <-time.After(time.Second):
-		zhtest.AssertFail(t, "timeout waiting for ListenAndServeTLS to return")
-	}
-}
-
-func TestServer_ListenAndServeTLS_HTTP3Error(t *testing.T) {
-	// Test HTTP/3 error logging path
-	mockH3 := &mockHTTP3ServerWithError{shouldErr: true, errMsg: "h3 error"}
-	server := newServerWithHTTP3(mockH3)
-
-	certFile, keyFile := writeTestCertFiles(t)
-
-	server.tlsServer = &http.Server{Addr: "127.0.0.1:0"}
-
-	// Start server - it should still work even if HTTP/3 errors
-	done := make(chan error, 1)
-	go func() {
-		done <- server.ListenAndServeTLS(certFile, keyFile)
-	}()
-
-	// Give HTTP/3 time to fail
-	time.Sleep(100 * time.Millisecond)
-
-	// Verify HTTP/3 was started (even though it errors)
-	zhtest.AssertEqual(t, certFile, mockH3.getCertFile())
-
-	// Shutdown
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	_ = server.Shutdown(ctx)
-
-	select {
-	case err := <-done:
-		zhtest.AssertTrue(t, err == nil || errors.Is(err, http.ErrServerClosed))
-	case <-time.After(time.Second):
-		zhtest.AssertFail(t, "timeout waiting for ListenAndServeTLS to return")
 	}
 }
 
@@ -418,7 +288,7 @@ func TestServer_Start_WithHTTP3(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		_ = server.Start()
+		_ = server.Start(context.Background())
 		close(done)
 	}()
 
@@ -487,12 +357,21 @@ func (m *blockingHTTP3Server) wasCloseCalled() bool {
 }
 
 func TestServer_Close_DuringBlockedHTTP3Serve(t *testing.T) {
+	certFile, keyFile := writeTestCertFiles(t)
 	h3Server := newBlockingHTTP3Server()
-	app := newServerWithHTTP3(h3Server)
+	app := New(Config{
+		Addr: "127.0.0.1:0",
+		TLS: TLSConfig{
+			Addr:     "127.0.0.1:0",
+			CertFile: certFile,
+			KeyFile:  keyFile,
+		},
+		Extensions: ExtensionsConfig{HTTP3Server: h3Server},
+	})
 
 	serveDone := make(chan error, 1)
 	go func() {
-		serveDone <- app.ListenAndServeHTTP3("", "")
+		serveDone <- app.Start(context.Background())
 	}()
 
 	deadline := time.Now().Add(2 * time.Second)
@@ -515,9 +394,9 @@ func TestServer_Close_DuringBlockedHTTP3Serve(t *testing.T) {
 
 	select {
 	case err := <-serveDone:
-		zhtest.AssertTrue(t, err == nil || errors.Is(err, http.ErrServerClosed))
+		zhtest.AssertNoError(t, err)
 	case <-time.After(2 * time.Second):
-		zhtest.AssertFail(t, "HTTP/3 serve did not return after Close")
+		zhtest.AssertFail(t, "Start did not return after Close")
 	}
 
 	zhtest.AssertTrue(t, h3Server.wasCloseCalled())
@@ -539,7 +418,7 @@ func TestServer_Start_HTTP3ErrorIsTracked(t *testing.T) {
 		Extensions: ExtensionsConfig{HTTP3Server: h3},
 	})
 
-	err := app.Start()
+	err := app.Start(context.Background())
 	zhtest.AssertError(t, err)
 	zhtest.AssertErrorContains(t, err, "HTTP/3 server error")
 	zhtest.AssertErrorContains(t, err, "h3 boom")

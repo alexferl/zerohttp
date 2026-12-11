@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	zh "go.zerohttp.dev/zerohttp/v2"
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	"go.zerohttp.dev/zerohttp/v2/middleware/ratelimit"
-	"github.com/redis/go-redis/v9"
 )
 
 // RedisStore implements config.RateLimitStore using Redis for distributed
@@ -124,5 +124,5 @@ func main() {
 		})
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

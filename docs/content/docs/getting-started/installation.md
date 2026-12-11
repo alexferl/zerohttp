@@ -29,6 +29,7 @@ Create a minimal server and run it:
 package main
 
 import (
+    "context"
     "log"
     "net/http"
 
@@ -40,7 +41,7 @@ func main() {
     app.GET("/", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
         return zh.R.Text(w, http.StatusOK, "ok")
     }))
-    log.Fatal(app.Start())
+    log.Fatal(app.Start(context.Background()))
 }
 ```
 

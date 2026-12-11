@@ -240,7 +240,7 @@ type Server struct {
 	// metricsListener is the network listener for the metrics server.
 	metricsListener net.Listener
 
-	// acmeServer is the HTTP server StartAutoTLS uses for ACME challenges and
+	// acmeServer is the HTTP server Start uses for ACME challenges and
 	// HTTPS redirects. Guarded by mu.
 	acmeServer *http.Server
 
@@ -287,7 +287,7 @@ type Server struct {
 	// webTransportServer is an optional WebTransport server for handling WebTransport sessions.
 	// Users can inject their own implementation (e.g., quic-go/webtransport-go) to enable WebTransport.
 	// If nil, WebTransport support will not be enabled.
-	// The server will be started automatically when ListenAndServeTLS or Start is called.
+	// The server starts automatically when Start is called with TLS configured.
 	webTransportServer webtransport.Server
 }
 
@@ -309,7 +309,7 @@ var _ Router = (*Server)(nil)
 //
 //	app := zh.New()
 //	app.GET("/", handler)
-//	log.Fatal(app.Start())
+//	log.Fatal(app.Start(context.Background()))
 //
 // Example - With custom configuration:
 //
@@ -429,6 +429,10 @@ func (s *Server) ensureHTTPListener() (net.Listener, bool, error) {
 // traffic on the configured address. If the server is not configured,
 // this method logs a debug message and returns nil without error.
 //
+// This is a low-level helper: it does not run lifecycle hooks, start the
+// metrics server, or start HTTP/3 or WebTransport. Use [Server.Start] for the
+// full lifecycle.
+//
 // This method blocks until the server encounters an error or is shut down.
 // Returns any error encountered while starting or running the server.
 func (s *Server) ListenAndServe() error {
@@ -452,20 +456,28 @@ func (s *Server) ListenAndServe() error {
 	return server.Serve(ln)
 }
 
-// Start begins serving HTTP, HTTPS, and metrics traffic concurrently.
-// It starts all configured servers (HTTP, HTTPS, metrics, HTTP/3, WebTransport)
-// in separate goroutines after pre-startup and startup hooks complete, then
-// blocks until all servers exit.
+// Start begins serving all configured traffic concurrently: HTTP, HTTPS,
+// metrics, HTTP/3, and WebTransport.
 //
-// For HTTPS, the server will start if:
-//   - TLS server is configured AND
-//   - Either certificates are loaded in TLS config OR certificate files are specified
+// If Extensions.AutocertManager is configured, Start manages certificates
+// automatically and serves ACME challenges on the configured HTTP address.
+// Otherwise HTTPS starts when certificates are loaded in TLS.Server or when
+// TLS.CertFile and TLS.KeyFile are configured.
 //
-// If any server encounters an unexpected error (i.e. not ErrServerClosed),
-// Start stops every other server, waits for them, and returns the joined
-// errors. Returns nil when all servers shut down cleanly (e.g. via Shutdown()).
-// A Server can be started only once.
-func (s *Server) Start() error {
+// Pre-startup and startup hooks run before any listener accepts traffic, and
+// post-startup hooks run after the listeners are active. If any server
+// encounters an unexpected error (i.e. not ErrServerClosed), Start stops every
+// other server, waits for them, and returns the joined errors. Returns nil when
+// all servers shut down cleanly.
+//
+// When ctx is canceled, Start requests a graceful Shutdown with the default
+// shutdown timeout. It returns nil unless that shutdown fails. A Server can be
+// started only once.
+func (s *Server) Start(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	s.mu.Lock()
 	if s.state != stateIdle {
 		state := s.state
@@ -477,12 +489,18 @@ func (s *Server) Start() error {
 
 	s.logger.Info("Starting server...")
 
+	// Hooks see cancellation from both the caller's context and shutdown.
+	runCtx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+	stopLifecycleWatch := context.AfterFunc(s.lifecycleCtx, cancelRun)
+	defer stopLifecycleWatch()
+
 	// Hooks run before any listener accepts traffic, so initialization is
 	// complete before the first request is handled.
-	if err := s.runPreStartupHooks(s.lifecycleCtx); err != nil {
+	if err := s.runPreStartupHooks(runCtx); err != nil {
 		return s.failStartup(err)
 	}
-	if err := s.runStartupHooks(s.lifecycleCtx); err != nil {
+	if err := s.runStartupHooks(runCtx); err != nil {
 		return s.failStartup(err)
 	}
 
@@ -497,15 +515,20 @@ func (s *Server) Start() error {
 	// and ServerMiddleware also apply when Start is the entry point.
 	handler := s.Handler()
 
-	// Determine if we should start HTTPS server
+	autoTLS := s.autocertManager != nil
+
+	// Determine if we should start HTTPS server. AutoTLS supplies certificates
+	// at handshake time, so configured certificate files are not required.
 	shouldStartTLS := s.tlsServer != nil &&
-		((s.tlsServer.TLSConfig != nil &&
-			(len(s.tlsServer.TLSConfig.Certificates) > 0 || s.tlsServer.TLSConfig.GetCertificate != nil)) ||
+		(autoTLS ||
+			(s.tlsServer.TLSConfig != nil &&
+				(len(s.tlsServer.TLSConfig.Certificates) > 0 || s.tlsServer.TLSConfig.GetCertificate != nil)) ||
 			(s.certFile != "" && s.keyFile != ""))
 
-	// Validate and load certificates before starting any goroutines.
-	// This avoids orphaning the HTTP/metrics server goroutines on cert failure.
-	if shouldStartTLS {
+	var autoTLSState *autoTLSState
+	if autoTLS {
+		autoTLSState = s.configureAutoTLS()
+	} else if shouldStartTLS {
 		// Cert-file mode: the QUIC servers load the certificate files
 		// themselves, so no autocert manager is passed.
 		s.applyHTTP3TLSConfig(nil)
@@ -633,24 +656,39 @@ func (s *Server) Start() error {
 
 	// Start HTTP server
 	if s.server != nil {
-		// Use redirect handler if configured and TLS is enabled
-		httpHandler := handler
-		redirect := s.redirectHTTP && shouldStartTLS
-		if redirect {
-			httpHandler = s.createHTTPSRedirectHandler()
-		}
-		s.mu.Lock()
-		s.server.Handler = httpHandler
-		s.mu.Unlock()
-		if redirect {
-			s.logger.Info("HTTP to HTTPS redirect enabled", "https_addr", fmtHTTPSAddr(tlsListener.Addr().String()))
-		}
-		wg.Go(func() {
-			s.logger.Info("Starting HTTP server...", "addr", fmtHTTPAddr(httpListener.Addr().String()))
-			if err := s.server.Serve(httpListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				errCh <- fmt.Errorf("HTTP server error: %w", err)
+		if autoTLS {
+			acmeServer := s.newACMEServer()
+			s.mu.Lock()
+			s.acmeServer = acmeServer
+			s.mu.Unlock()
+
+			wg.Go(func() {
+				s.logger.Info("Starting HTTP server for ACME challenges and redirects",
+					"addr", fmtHTTPAddr(httpListener.Addr().String()))
+				if err := acmeServer.Serve(httpListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					errCh <- fmt.Errorf("ACME HTTP server error: %w", err)
+				}
+			})
+		} else {
+			// Use redirect handler if configured and TLS is enabled
+			httpHandler := handler
+			redirect := s.redirectHTTP && shouldStartTLS
+			if redirect {
+				httpHandler = s.createHTTPSRedirectHandler()
 			}
-		})
+			s.mu.Lock()
+			s.server.Handler = httpHandler
+			s.mu.Unlock()
+			if redirect {
+				s.logger.Info("HTTP to HTTPS redirect enabled", "https_addr", fmtHTTPSAddr(tlsListener.Addr().String()))
+			}
+			wg.Go(func() {
+				s.logger.Info("Starting HTTP server...", "addr", fmtHTTPAddr(httpListener.Addr().String()))
+				if err := s.server.Serve(httpListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					errCh <- fmt.Errorf("HTTP server error: %w", err)
+				}
+			})
+		}
 	}
 
 	// Start HTTPS server
@@ -667,9 +705,36 @@ func (s *Server) Start() error {
 		})
 	}
 
+	// Warm up the certificate for QUIC servers after the HTTP server starts.
+	if autoTLS && autoTLSState != nil && (s.http3Server != nil || s.webTransportServer != nil) {
+		go s.warmUpAutoTLSCertificate(autoTLSState)
+	}
+
 	// Start HTTP/3 server if configured and we have TLS
 	if s.http3Server != nil && shouldStartTLS {
 		wg.Go(func() {
+			if autoTLS {
+				s.logger.Info("Waiting for AutoTLS certificate before starting HTTP/3...")
+				select {
+				case <-autoTLSState.certReady:
+				case <-s.lifecycleCtx.Done():
+					return
+				}
+				s.logger.Info("Starting HTTP/3 server with AutoTLS")
+				if h3Autocert, ok := s.http3Server.(http3.ServerWithAutocert); ok {
+					if err := h3Autocert.ListenAndServeTLSWithAutocert(autoTLSState.manager); err != nil && !errors.Is(err, http.ErrServerClosed) {
+						errCh <- fmt.Errorf("HTTP/3 server error: %w", err)
+					}
+					return
+				}
+				// Servers without autocert support use the TLS config prepared
+				// by configureAutoTLS, which fetches certificates on handshake.
+				if err := s.http3Server.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					errCh <- fmt.Errorf("HTTP/3 server error: %w", err)
+				}
+				return
+			}
+
 			s.logger.Info("Starting HTTP/3 server...",
 				"cert_file", s.certFile,
 				"key_file", s.keyFile)
@@ -685,6 +750,26 @@ func (s *Server) Start() error {
 	// Start WebTransport server if configured and we have TLS
 	if s.webTransportServer != nil && shouldStartTLS {
 		wg.Go(func() {
+			if autoTLS {
+				s.logger.Info("Waiting for AutoTLS certificate before starting WebTransport...")
+				select {
+				case <-autoTLSState.certReady:
+				case <-s.lifecycleCtx.Done():
+					return
+				}
+				s.logger.Info("Starting WebTransport server with AutoTLS")
+				if wtAutocert, ok := s.webTransportServer.(webtransport.ServerWithAutocert); ok {
+					if err := wtAutocert.ListenAndServeTLSWithAutocert(autoTLSState.manager); err != nil && !errors.Is(err, http.ErrServerClosed) {
+						errCh <- fmt.Errorf("WebTransport server error: %w", err)
+					}
+					return
+				}
+				if err := s.webTransportServer.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					errCh <- fmt.Errorf("WebTransport server error: %w", err)
+				}
+				return
+			}
+
 			s.logger.Info("Starting WebTransport server...",
 				"cert_file", s.certFile,
 				"key_file", s.keyFile)
@@ -694,7 +779,7 @@ func (s *Server) Start() error {
 		})
 	}
 
-	// Guard against hanging if no servers were started
+	// Guard against hanging if no servers were started.
 	started := 0
 	if s.metricsServer != nil {
 		started++
@@ -706,14 +791,32 @@ func (s *Server) Start() error {
 		started++
 	}
 	if started == 0 {
-		s.logger.Warn("No servers configured, Start() returning immediately")
-		return nil
+		s.logger.Warn("No servers configured, Start returning after hooks")
+	}
+
+	// Shut down gracefully when the caller cancels ctx.
+	var watchDone chan struct{}
+	var ctxShutdownErr chan error
+	if started > 0 {
+		watchDone = make(chan struct{})
+		ctxShutdownErr = make(chan error, 1)
+		go func() {
+			select {
+			case <-ctx.Done():
+				s.logger.Info("Start context done, shutting down server...")
+				shutdownCtx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
+				defer cancel()
+				ctxShutdownErr <- s.Shutdown(shutdownCtx)
+			case <-watchDone:
+			}
+		}()
+		defer close(watchDone)
 	}
 
 	// Run post-startup hooks after listeners are active. Errors are logged but
 	// do not stop the server.
 	if !s.shutdownRequested() {
-		if err := s.runPostStartupHooks(s.lifecycleCtx); err != nil {
+		if err := s.runPostStartupHooks(runCtx); err != nil {
 			s.logger.Error("Post-startup hook failed", "error", err)
 		}
 	}
@@ -727,6 +830,9 @@ func (s *Server) Start() error {
 	firstErr := <-errCh
 	if firstErr == nil {
 		// All servers stopped without an unexpected error: graceful shutdown.
+		if ctx.Err() != nil && ctxShutdownErr != nil {
+			return <-ctxShutdownErr
+		}
 		return nil
 	}
 

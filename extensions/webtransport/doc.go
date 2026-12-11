@@ -21,13 +21,17 @@
 //	h3 := &http3.Server{Addr: ":443"}
 //	wtServer := &webtransport.Server{H3: h3}
 //	app := zh.New(zh.Config{
-//	    TLS:        zh.TLSConfig{Addr: ":443"},
+//	    TLS: zh.TLSConfig{
+//	        Addr:     ":443",
+//	        CertFile: "cert.pem",
+//	        KeyFile:  "key.pem",
+//	    },
 //	    Extensions: zh.ExtensionsConfig{WebTransportServer: wtServer},
 //	})
 //	h3.Handler = app
 //
 //	// WebTransport starts automatically with TLS
-//	log.Fatal(app.StartTLS("cert.pem", "key.pem"))
+//	log.Fatal(app.Start(ctx))
 //
 // WebTransport servers that support autocert can implement ServerWithAutocert
 // for automatic certificate management.

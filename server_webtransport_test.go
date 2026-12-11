@@ -3,8 +3,6 @@ package zerohttp
 import (
 	"context"
 	"crypto/tls"
-	"errors"
-	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -48,7 +46,7 @@ func (m *mockWebTransportServerWithAutocert) wasListenAndServeTLSWithAutocertCal
 	return m.listenAndServeTLSWithAutocertCalled
 }
 
-func TestServer_StartAutoTLS_WithWebTransportAutocert(t *testing.T) {
+func TestServer_Start_AutoTLS_WithWebTransportAutocert(t *testing.T) {
 	mgr := &mockAutocertManager{}
 	wtServer := &mockWebTransportServerWithAutocert{}
 
@@ -63,10 +61,10 @@ func TestServer_StartAutoTLS_WithWebTransportAutocert(t *testing.T) {
 	})
 	cleanupServer(t, server)
 
-	// Run StartAutoTLS in a goroutine since it blocks
+	// Run Start in a goroutine since it blocks
 	go func() {
 		// Suppress the error since we're just testing the setup
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 	}()
 
 	// Give it a moment to start
@@ -94,7 +92,7 @@ func TestServer_StartAutoTLS_WithWebTransportAutocert(t *testing.T) {
 	zhtest.AssertEqual(t, mgr, wrapped.Manager)
 }
 
-func TestServer_StartAutoTLS_WithWebTransportNoAutocert(t *testing.T) {
+func TestServer_Start_AutoTLS_WithWebTransportNoAutocert(t *testing.T) {
 	// Test WebTransport server that does NOT support autocert
 	mgr := &mockAutocertManager{}
 	wtServer := &mockWebTransportServer{} // This doesn't implement WebTransportServerWithAutocert
@@ -105,10 +103,10 @@ func TestServer_StartAutoTLS_WithWebTransportNoAutocert(t *testing.T) {
 	}})
 	cleanupServer(t, server)
 
-	// Run StartAutoTLS in a goroutine since it blocks
+	// Run Start in a goroutine since it blocks
 	go func() {
 		// Suppress the error since we're just testing the setup
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 	}()
 
 	// Give it a moment to start
@@ -118,40 +116,6 @@ func TestServer_StartAutoTLS_WithWebTransportNoAutocert(t *testing.T) {
 	// since it doesn't implement WebTransportServerWithAutocert
 	if wtServer.wasListenAndServeTLSCalled() {
 		t.Log("WebTransport server ListenAndServeTLS was not called (expected - no autocert support)")
-	}
-}
-
-func TestServer_ListenAndServeTLS_WithWebTransport(t *testing.T) {
-	// Test WebTransport startup in ListenAndServeTLS
-	mockWT := &mockWebTransportServer{}
-	server := New(Config{Extensions: ExtensionsConfig{WebTransportServer: mockWT}})
-
-	certFile, keyFile := writeTestCertFiles(t)
-
-	server.tlsServer = &http.Server{Addr: "127.0.0.1:0"}
-
-	// Start server in goroutine
-	done := make(chan error, 1)
-	go func() {
-		done <- server.ListenAndServeTLS(certFile, keyFile)
-	}()
-
-	// Give server time to start WebTransport
-	time.Sleep(100 * time.Millisecond)
-
-	// Verify WebTransport was started
-	zhtest.AssertTrue(t, mockWT.wasListenAndServeTLSCalled())
-
-	// Shutdown
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	_ = server.Shutdown(ctx)
-
-	select {
-	case err := <-done:
-		zhtest.AssertTrue(t, err == nil || errors.Is(err, http.ErrServerClosed))
-	case <-time.After(time.Second):
-		zhtest.AssertFail(t, "timeout waiting for ListenAndServeTLS to return")
 	}
 }
 
@@ -171,7 +135,7 @@ func TestServer_Start_WithWebTransport(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		_ = server.Start()
+		_ = server.Start(context.Background())
 		close(done)
 	}()
 

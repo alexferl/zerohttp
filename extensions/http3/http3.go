@@ -23,7 +23,7 @@ type Server interface {
 
 // ServerWithAutocert is an optional interface for HTTP/3 servers that support
 // automatic certificate management via autocert.Manager. If an HTTP/3 server
-// implements this interface, it will be used by StartAutoTLS to configure
+// implements this interface, it will be used by Start to configure
 // HTTP/3 with Let's Encrypt certificates.
 //
 // quic-go's http3.Server implements this interface when configured with a TLSConfig

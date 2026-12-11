@@ -101,15 +101,6 @@ func TestServer_CreateHTTPSRedirectHandler(t *testing.T) {
 	})
 }
 
-func TestServer_StartAutoTLS_NoManager(t *testing.T) {
-	server := New()
-	server.autocertManager = nil
-
-	err := server.StartAutoTLS()
-	zhtest.AssertError(t, err)
-	zhtest.AssertErrorContains(t, err, "autocert manager not configured")
-}
-
 // mockAutocertManager is a mock implementation for testing
 type mockAutocertManager struct {
 	getCertificateCalled bool
@@ -131,7 +122,7 @@ func (m *mockAutocertManager) Hostnames() []string {
 	return []string{"example.com"}
 }
 
-func TestServer_StartAutoTLS_WithManager(t *testing.T) {
+func TestServer_Start_AutoTLS_WithManager(t *testing.T) {
 	mgr := &mockAutocertManager{}
 	server := New(Config{Extensions: ExtensionsConfig{AutocertManager: mgr}})
 
@@ -152,9 +143,9 @@ func (m *blockingAutocertManager) GetCertificate(hello *tls.ClientHelloInfo) (*t
 	return m.mockAutocertManager.GetCertificate(hello)
 }
 
-// TestStartAutoTLS_HTTPReadyGatesWarmUp verifies the warm-up goroutine waits for httpReady
-// before attempting to fetch the certificate
-func TestStartAutoTLS_HTTPReadyGatesWarmUp(t *testing.T) {
+// TestStart_AutoTLS_WarmUpAfterStart verifies the warm-up goroutine fetches
+// the certificate after the server starts.
+func TestStart_AutoTLS_WarmUpAfterStart(t *testing.T) {
 	// This test verifies the httpReady synchronization works correctly
 	// by checking that the warm-up goroutine blocks on httpReady
 
@@ -178,7 +169,7 @@ func TestStartAutoTLS_HTTPReadyGatesWarmUp(t *testing.T) {
 
 	// Start in goroutine
 	go func() {
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 	}()
 
 	// Give servers time to start
@@ -205,10 +196,10 @@ func TestStartAutoTLS_HTTPReadyGatesWarmUp(t *testing.T) {
 	zhtest.AssertTrue(t, h3Server.wasListenAndServeTLSWithAutocertCalled())
 }
 
-// TestStartAutoTLS_SyncOnceSignalsOnce verifies certReady is only closed once
+// TestStart_AutoTLS_SyncOnceSignalsOnce verifies certReady is only closed once
 // even when both GetCertificate hook and warm-up goroutine race to signal.
 // This test uses the regular mock which returns cert immediately.
-func TestStartAutoTLS_SyncOnceSignalsOnce(t *testing.T) {
+func TestStart_AutoTLS_SyncOnceSignalsOnce(t *testing.T) {
 	mgr := &mockAutocertManager{}
 
 	h3Server := &mockHTTP3ServerWithAutocert{}
@@ -229,7 +220,7 @@ func TestStartAutoTLS_SyncOnceSignalsOnce(t *testing.T) {
 
 	// Start in goroutine
 	go func() {
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 	}()
 
 	// Give servers time to start - the warm-up goroutine will get the cert immediately
@@ -241,10 +232,10 @@ func TestStartAutoTLS_SyncOnceSignalsOnce(t *testing.T) {
 	zhtest.AssertTrue(t, wtServer.wasListenAndServeTLSWithAutocertCalled())
 }
 
-// TestStartAutoTLS_MultipleConsumersUnblock verifies both HTTP/3 and WebTransport
+// TestStart_AutoTLS_MultipleConsumersUnblock verifies both HTTP/3 and WebTransport
 // unblock when certReady is closed (broadcast behavior).
 // This test verifies that after cert is ready, both consumers start.
-func TestStartAutoTLS_MultipleConsumersUnblock(t *testing.T) {
+func TestStart_AutoTLS_MultipleConsumersUnblock(t *testing.T) {
 	mgr := &mockAutocertManager{}
 
 	h3Server := &mockHTTP3ServerWithAutocert{}
@@ -264,7 +255,7 @@ func TestStartAutoTLS_MultipleConsumersUnblock(t *testing.T) {
 
 	// Start in goroutine
 	go func() {
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 	}()
 
 	// Wait for servers to start
@@ -285,9 +276,9 @@ func (m *neverReadyAutocertManager) GetCertificate(hello *tls.ClientHelloInfo) (
 	return nil, fmt.Errorf("cert never ready")
 }
 
-// TestStartAutoTLS_WarmUpTimeout verifies the warm-up goroutine times out
+// TestStart_AutoTLS_WarmUpTimeout verifies the warm-up goroutine times out
 // when certificate is never available
-func TestStartAutoTLS_WarmUpTimeout(t *testing.T) {
+func TestStart_AutoTLS_WarmUpTimeout(t *testing.T) {
 	// This test would require modifying the timeout or using a mock time source
 	// For now, we just verify the warm-up goroutine doesn't panic on timeout
 	// The actual timeout behavior is verified by code inspection
@@ -315,7 +306,7 @@ func TestStartAutoTLS_WarmUpTimeout(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 		close(done)
 	}()
 
@@ -365,9 +356,9 @@ func waitForHTTP3Start(t *testing.T, h3Server *mockHTTP3ServerWithAutocert) {
 	zhtest.AssertFail(t, "HTTP/3 did not start")
 }
 
-// TestStartAutoTLS_EmptyHostnames verifies empty hostnames start QUIC without a
+// TestStart_AutoTLS_EmptyHostnames verifies empty hostnames start QUIC without a
 // warm-up instead of leaving the servers blocked forever.
-func TestStartAutoTLS_EmptyHostnames(t *testing.T) {
+func TestStart_AutoTLS_EmptyHostnames(t *testing.T) {
 	mgr := &emptyHostnamesManager{}
 	h3Server := &mockHTTP3ServerWithAutocert{}
 
@@ -384,15 +375,15 @@ func TestStartAutoTLS_EmptyHostnames(t *testing.T) {
 	cleanupServer(t, server)
 
 	go func() {
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 	}()
 
 	waitForHTTP3Start(t, h3Server)
 }
 
-// TestStartAutoTLS_NoHostnamesProvider verifies a Manager without the optional
+// TestStart_AutoTLS_NoHostnamesProvider verifies a Manager without the optional
 // HostnamesProvider starts QUIC and fetches the certificate on first handshake.
-func TestStartAutoTLS_NoHostnamesProvider(t *testing.T) {
+func TestStart_AutoTLS_NoHostnamesProvider(t *testing.T) {
 	mgr := &noHostnamesManager{}
 	h3Server := &mockHTTP3ServerWithAutocert{}
 
@@ -409,14 +400,14 @@ func TestStartAutoTLS_NoHostnamesProvider(t *testing.T) {
 	cleanupServer(t, server)
 
 	go func() {
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 	}()
 
 	waitForHTTP3Start(t, h3Server)
 }
 
-// TestStartAutoTLS_NoHTTPServer verifies httpReady is closed when no HTTP server
-func TestStartAutoTLS_NoHTTPServer(t *testing.T) {
+// TestStart_AutoTLS_NoHTTPServer verifies QUIC startup when no HTTP server
+func TestStart_AutoTLS_NoHTTPServer(t *testing.T) {
 	mgr := &mockAutocertManager{}
 	h3Server := &mockHTTP3ServerWithAutocert{}
 
@@ -436,7 +427,7 @@ func TestStartAutoTLS_NoHTTPServer(t *testing.T) {
 	cleanupServer(t, server)
 
 	go func() {
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 	}()
 
 	// Give time for startup - warm-up should proceed even without HTTP server
@@ -465,29 +456,6 @@ func TestServer_ListenAndServeTLS(t *testing.T) {
 	// Run in goroutine since it blocks
 	go func() {
 		err := server.ListenAndServeTLS("cert.pem", "key.pem")
-		// Expected to fail due to missing cert files
-		zhtest.AssertError(t, err)
-	}()
-
-	time.Sleep(10 * time.Millisecond)
-}
-
-func TestServer_StartTLS_NoServer(t *testing.T) {
-	server := New()
-	server.tlsServer = nil
-
-	err := server.StartTLS("cert.pem", "key.pem")
-	zhtest.AssertError(t, err)
-	zhtest.AssertErrorContains(t, err, "TLS server not configured")
-}
-
-func TestServer_StartTLS(t *testing.T) {
-	server := New()
-	server.tlsServer = &http.Server{Addr: "127.0.0.1:0"}
-
-	// Run in goroutine since it blocks
-	go func() {
-		err := server.StartTLS("cert.pem", "key.pem")
 		// Expected to fail due to missing cert files
 		zhtest.AssertError(t, err)
 	}()
@@ -575,7 +543,7 @@ func TestECDSAOnlyHello(t *testing.T) {
 	})
 
 	t.Run("warm-up hello gets ECDSA suite", func(t *testing.T) {
-		// StartAutoTLS builds a hello with only ServerName set. Without the
+		// Start in AutoTLS mode builds a hello with only ServerName set. Without the
 		// fix autocert sees no ECDSA TLS 1.2 suite and issues an RSA cert.
 		hello := &tls.ClientHelloInfo{ServerName: "example.com"}
 		got := ecdsaOnlyHello(hello)
@@ -752,12 +720,12 @@ func TestAddACMEALPNProto(t *testing.T) {
 	})
 }
 
-// TestStartAutoTLS_CompletesTLSALPNChallenge verifies the HTTPS server accepts
+// TestStart_AutoTLS_CompletesTLSALPNChallenge verifies the HTTPS server accepts
 // the ACME tls-alpn-01 validation handshake. crypto/tls negotiates ALPN before
 // it calls GetCertificate, so a config without the "acme-tls/1" protocol
 // rejects the handshake and the manager is never asked for the challenge
 // certificate, forcing autocert to fall back to an http-01 challenge.
-func TestStartAutoTLS_CompletesTLSALPNChallenge(t *testing.T) {
+func TestStart_AutoTLS_CompletesTLSALPNChallenge(t *testing.T) {
 	mgr := &mockAutocertManager{}
 	server := New(Config{
 		Addr: "localhost:0",
@@ -768,7 +736,7 @@ func TestStartAutoTLS_CompletesTLSALPNChallenge(t *testing.T) {
 	})
 
 	go func() {
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 	}()
 
 	// Perform the validation handshake the ACME server makes for tls-alpn-01.
@@ -801,9 +769,9 @@ func TestStartAutoTLS_CompletesTLSALPNChallenge(t *testing.T) {
 	zhtest.AssertTrue(t, mgr.getCertificateCalled)
 }
 
-// TestStartAutoTLS_PreservesCustomNextProtos verifies a user-supplied
+// TestStart_AutoTLS_PreservesCustomNextProtos verifies a user-supplied
 // NextProtos list keeps its entries and gains the challenge protocol.
-func TestStartAutoTLS_PreservesCustomNextProtos(t *testing.T) {
+func TestStart_AutoTLS_PreservesCustomNextProtos(t *testing.T) {
 	mgr := &mockAutocertManager{}
 	tlsCfg := &tls.Config{
 		MinVersion: tls.VersionTLS13,
@@ -819,10 +787,10 @@ func TestStartAutoTLS_PreservesCustomNextProtos(t *testing.T) {
 	})
 
 	go func() {
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 	}()
 
-	// StartAutoTLS configures the TLS config before starting the server
+	// Start in AutoTLS mode configures the TLS config before starting the server
 	// goroutine, so by the time a connection succeeds it is complete.
 	var err error
 	for range 100 {
@@ -955,7 +923,7 @@ func TestServer_Start_AdoptsTLSListener(t *testing.T) {
 		},
 	})
 
-	go func() { _ = app.Start() }()
+	go func() { _ = app.Start(context.Background()) }()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -967,7 +935,7 @@ func TestServer_Start_AdoptsTLSListener(t *testing.T) {
 	zhtest.AssertEqual(t, ln.Addr().String(), addr.String())
 }
 
-func TestServer_StartAutoTLS_GracefulShutdown(t *testing.T) {
+func TestServer_Start_AutoTLS_GracefulShutdown(t *testing.T) {
 	mgr := &mockAutocertManager{}
 	app := New(Config{
 		Addr:       "127.0.0.1:0",
@@ -976,7 +944,7 @@ func TestServer_StartAutoTLS_GracefulShutdown(t *testing.T) {
 
 	startDone := make(chan error, 1)
 	go func() {
-		startDone <- app.StartAutoTLS()
+		startDone <- app.Start(context.Background())
 	}()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -1028,6 +996,42 @@ func TestServer_StartAutoTLS_GracefulShutdown(t *testing.T) {
 		// A graceful AutoTLS shutdown must not report ErrServerClosed.
 		zhtest.AssertNoError(t, err)
 	case <-time.After(2 * time.Second):
-		zhtest.AssertFail(t, "StartAutoTLS did not return after shutdown")
+		zhtest.AssertFail(t, "Start did not return after shutdown")
+	}
+}
+
+func TestServer_ListenAndServeTLS_DoesNotStartQUICExtensions(t *testing.T) {
+	certFile, keyFile := writeTestCertFiles(t)
+	h3Server := &mockHTTP3Server{}
+	wtServer := &mockWebTransportServer{}
+	server := New(Config{
+		TLS: TLSConfig{Addr: "127.0.0.1:0"},
+		Extensions: ExtensionsConfig{
+			HTTP3Server:        h3Server,
+			WebTransportServer: wtServer,
+		},
+	})
+
+	done := make(chan error, 1)
+	go func() {
+		done <- server.ListenAndServeTLS(certFile, keyFile)
+	}()
+	_ = waitForTLSAddr(t, server)
+
+	// The low-level helper serves HTTPS only. HTTP/3 and WebTransport are
+	// Start's responsibility.
+	time.Sleep(50 * time.Millisecond)
+	zhtest.AssertFalse(t, h3Server.wasListenAndServeTLSCalled())
+	zhtest.AssertFalse(t, wtServer.wasListenAndServeTLSCalled())
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	zhtest.AssertNoError(t, server.Shutdown(ctx))
+
+	select {
+	case err := <-done:
+		zhtest.AssertErrorIs(t, err, http.ErrServerClosed)
+	case <-time.After(time.Second):
+		zhtest.AssertFail(t, "ListenAndServeTLS did not return after shutdown")
 	}
 }

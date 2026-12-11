@@ -48,7 +48,7 @@ func main() {
 		})
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 // doWork simulates some async work that uses the request context

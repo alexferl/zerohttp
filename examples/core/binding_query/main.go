@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 
@@ -48,7 +49,7 @@ func main() {
 	app.GET("/users", zh.HandlerFunc(listUsersHandler))
 	app.GET("/extract", zh.HandlerFunc(extractHandler))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func indexHandler(w http.ResponseWriter, _ *http.Request) error {

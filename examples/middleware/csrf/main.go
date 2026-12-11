@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 
@@ -29,7 +30,7 @@ func main() {
 	app.GET("/api", zh.HandlerFunc(apiDemoHandler))
 	app.POST("/api/update", zh.HandlerFunc(apiUpdateHandler))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func indexHandler(w http.ResponseWriter, r *http.Request) error {

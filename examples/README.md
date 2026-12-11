@@ -135,7 +135,7 @@ go run ./middleware/jwtauth_golang_jwt
 ```go
 app := zerohttp.New()
 app.GET("/", handler)
-log.Fatal(app.Start())
+log.Fatal(app.Start(context.Background()))
 ```
 
 ### With Configuration

@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"time"
 
-	"go.zerohttp.dev/zerohttp/v2/middleware/cache"
 	"github.com/redis/go-redis/v9"
+	"go.zerohttp.dev/zerohttp/v2/middleware/cache"
 
 	zh "go.zerohttp.dev/zerohttp/v2"
 	"go.zerohttp.dev/zerohttp/v2/httpx"
@@ -224,5 +224,5 @@ func main() {
 		}),
 	)
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

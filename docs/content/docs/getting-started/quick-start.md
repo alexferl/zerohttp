@@ -12,6 +12,7 @@ automatic error responses.
 package main
 
 import (
+    "context"
     "log"
     "net/http"
 
@@ -39,7 +40,7 @@ func main() {
         return zh.R.JSON(w, http.StatusCreated, req)
     }))
 
-    log.Fatal(app.Start())
+    log.Fatal(app.Start(context.Background()))
 }
 ```
 

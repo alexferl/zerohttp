@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -52,7 +53,7 @@ func main() {
 	app.POST("/bulk", zh.HandlerFunc(bulkCreateHandler))
 	app.POST("/organizations", zh.HandlerFunc(createOrganizationHandler))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func bulkCreateHandler(w http.ResponseWriter, r *http.Request) error {

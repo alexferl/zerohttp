@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 
@@ -50,5 +51,5 @@ func main() {
 		return zh.NewValidationProblemDetail("Custom validation failed", errors)
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

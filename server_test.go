@@ -183,7 +183,7 @@ func TestServer_Start_NoServersConfigured(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- server.Start()
+		done <- server.Start(context.Background())
 	}()
 
 	select {
@@ -215,7 +215,7 @@ func TestServer_Shutdown_AfterStart(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- server.Start()
+		done <- server.Start(context.Background())
 	}()
 
 	// Give server time to start
@@ -246,7 +246,7 @@ func TestServer_Close_AfterStart(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- server.Start()
+		done <- server.Start(context.Background())
 	}()
 
 	// Give server time to start
@@ -273,7 +273,7 @@ func TestServer_Start_MultipleServers_CleanShutdown(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- server.Start()
+		done <- server.Start(context.Background())
 	}()
 
 	// Give servers time to start
@@ -313,7 +313,7 @@ func TestServer_Shutdown_DrainsHookErrors(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- server.Start()
+		done <- server.Start(context.Background())
 	}()
 
 	time.Sleep(50 * time.Millisecond)
@@ -433,7 +433,7 @@ func TestServer_Start_WithCertLoading(t *testing.T) {
 	// Should attempt to load certs but fail on ListenAndServeTLS since we don't have valid certs
 	done := make(chan bool, 1)
 	go func() {
-		_ = server.Start()
+		_ = server.Start(context.Background())
 		done <- true
 	}()
 
@@ -460,7 +460,7 @@ func TestServer_Start_PassesCertFilesToQUICServer(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		_ = server.Start()
+		_ = server.Start(context.Background())
 		close(done)
 	}()
 
@@ -493,7 +493,7 @@ func TestServer_Start(t *testing.T) {
 	// Just verify it doesn't panic immediately
 	done := make(chan bool, 1)
 	go func() {
-		_ = server.Start()
+		_ = server.Start(context.Background())
 		done <- true
 	}()
 
@@ -804,6 +804,7 @@ func TestServer_TLSVersionEnforced(t *testing.T) {
 	certFile, keyFile := writeTestCertFiles(t)
 
 	server := New(Config{
+		Addr: "127.0.0.1:0",
 		TLS: TLSConfig{
 			Addr:       "127.0.0.1:0",
 			CertFile:   certFile,
@@ -814,7 +815,7 @@ func TestServer_TLSVersionEnforced(t *testing.T) {
 	})
 
 	go func() {
-		_ = server.StartTLS(certFile, keyFile)
+		_ = server.Start(context.Background())
 	}()
 
 	// Wait for the TLS listener to be ready (the configured :0 port is
@@ -902,7 +903,7 @@ func TestCreateTLSServer_ExtendedOptions(t *testing.T) {
 // quicTLSConfigServer is an HTTP/3 server that exposes its TLS config through
 // the optional ServerWithTLSConfig interface, like the zerohttp-contrib
 // adapters do for quic-go's http3.Server. Access is guarded by a mutex because
-// StartAutoTLS writes the config from its own goroutine.
+// Start in AutoTLS mode writes the TLS config before serving.
 type quicTLSConfigServer struct {
 	mu        sync.Mutex
 	tlsConfig *tls.Config
@@ -1022,7 +1023,7 @@ func TestApplyHTTP3TLSConfig(t *testing.T) {
 	})
 }
 
-func TestServer_StartAutoTLS_AppliesTLSOptionsToH3(t *testing.T) {
+func TestServer_Start_AutoTLS_AppliesTLSOptionsToH3(t *testing.T) {
 	h3 := &quicTLSConfigServer{}
 	server := New(Config{
 		Addr: "localhost:0",
@@ -1037,7 +1038,7 @@ func TestServer_StartAutoTLS_AppliesTLSOptionsToH3(t *testing.T) {
 	})
 
 	go func() {
-		_ = server.StartAutoTLS()
+		_ = server.Start(context.Background())
 	}()
 
 	deadline := time.Now().Add(2 * time.Second)
@@ -1093,7 +1094,7 @@ func TestServer_Start_UsesConfiguredListener(t *testing.T) {
 		return R.Text(w, http.StatusOK, "pong")
 	}))
 
-	go func() { _ = app.Start() }()
+	go func() { _ = app.Start(context.Background()) }()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -1115,7 +1116,7 @@ func TestServer_Start_EphemeralPort(t *testing.T) {
 		return R.Text(w, http.StatusOK, "pong")
 	}))
 
-	go func() { _ = app.Start() }()
+	go func() { _ = app.Start(context.Background()) }()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -1149,7 +1150,7 @@ func TestServer_Start_HTTPBindError(t *testing.T) {
 
 	app := New(Config{Addr: occupied.Addr().String()})
 
-	err = app.Start()
+	err = app.Start(context.Background())
 	zhtest.AssertError(t, err)
 	zhtest.AssertErrorContains(t, err, "failed to create HTTP listener")
 }
@@ -1204,7 +1205,7 @@ func TestServer_Start_StopsAllServersOnFatalError(t *testing.T) {
 
 	startDone := make(chan error, 1)
 	go func() {
-		startDone <- app.Start()
+		startDone <- app.Start(context.Background())
 	}()
 
 	// Wait until the metrics listener is bound before failing the HTTP server.

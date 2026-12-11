@@ -91,23 +91,24 @@ app := zh.New(zh.Config{
 
 ## Lifecycle
 
-`Start` runs pre-startup and startup hooks before any listener accepts
-traffic, then blocks until the server stops. If a server fails at runtime,
-`Start` stops every other server and returns the joined errors.
+`Start(ctx)` runs pre-startup and startup hooks before any listener accepts
+traffic, serves every configured server, and shuts down gracefully when `ctx`
+is canceled. If a server fails at runtime, `Start` stops every other server and
+returns the joined errors.
+
+```go
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+defer stop()
+
+if err := app.Start(ctx); err != nil {
+    log.Fatal(err)
+}
+```
 
 `Shutdown` drains connections with the context deadline you provide. Request
 contexts are cancelled only after in-flight requests finish, and shutdown is
-idempotent: later calls wait for the first one and return the same result.
-
-```go
-go func() {
-    <-sigCh
-    ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-    defer cancel()
-    _ = app.Shutdown(ctx)
-}()
-
-log.Fatal(app.Start())
-```
+idempotent: later calls wait for the first one and return the same result. Call
+it directly when you need a custom deadline instead of the default used by
+context cancellation.
 
 Startup and shutdown hooks are available through `zh.Config.Lifecycle`.

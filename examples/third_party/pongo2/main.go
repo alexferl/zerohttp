@@ -1,14 +1,15 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"io"
 	"log"
 	"net/http"
 
+	"github.com/flosch/pongo2/v6"
 	zh "go.zerohttp.dev/zerohttp/v2"
 	"go.zerohttp.dev/zerohttp/v2/httpx"
-	"github.com/flosch/pongo2/v6"
 )
 
 //go:embed templates/*.html
@@ -80,5 +81,5 @@ func main() {
 		return renderer.Render(w, http.StatusNotFound, "404.html", ctx)
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

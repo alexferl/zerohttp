@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -18,7 +19,7 @@ func main() {
 	app.GET("/products/{$}", zh.HandlerFunc(listProducts))
 	app.GET("/products/{category}", zh.HandlerFunc(listProductsByCategory))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func getUser(w http.ResponseWriter, r *http.Request) error {

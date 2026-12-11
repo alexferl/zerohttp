@@ -107,5 +107,5 @@ func main() {
 	// - HTTP server on :80 (for ACME challenges and redirects)
 	// - HTTPS server on :443 (HTTP/1 and HTTP/2 with AutoTLS)
 	// - HTTP/3 server on :443 (if HTTP3Server implements HTTP3ServerWithAutocert)
-	log.Fatal(app.StartAutoTLS())
+	log.Fatal(app.Start(context.Background()))
 }

@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
-	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/lestrrat-go/jwx/v3/jwt"
+	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 
 	zh "go.zerohttp.dev/zerohttp/v2"
 )
@@ -288,7 +288,7 @@ func main() {
 
 	app.GET("/api/profile", zh.HandlerFunc(profileHandlerLestrrat))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func loginHandlerLestrrat(cfg jwtauth.Config, _ jwk.Key) zh.HandlerFunc {
