@@ -387,6 +387,33 @@ v := validator.New(validator.Config{MaxDepth: 100})
 `application/*` and `application/*+json` ranges. Versioning uses the same
 Accept parser.
 
+### OpenAPI generation
+
+`SchemaSet` now follows the actual `encoding/json` encoding. Types that
+implement `json.Marshaler` get an unconstrained schema, and nil slices, maps,
+and pointers are nullable. Previously, marshaler types were documented as
+objects and nil slices and maps were not nullable.
+
+Component names no longer depend on registration order. Collisions between
+types with the same name are resolved by package-qualifying both types, or by
+adding a stable hash suffix when two packages share a name.
+
+`Collect` returns an error when an operation's `Endpoint.Security` references
+a scheme that `Config.Security` does not declare, and for empty or duplicate
+scheme names.
+
+`openapi.Handler` panics when `Endpoint.Status` is not zero or a final status
+in the 200-599 range. A `NoContent` response accepts only zero or 204. Statuses
+that cannot carry a body (204, 205, and 304) are documented without response
+content.
+
+Use `openapi.Wrap` to apply middleware to a typed handler without hiding its
+operation from `Collect`. `Collect` also follows handlers that implement
+`Unwrap() http.Handler`.
+
+`Document.Handler` encodes the document once when it is called. Mutating the
+document afterwards does not change what the handler serves.
+
 ### Server lifecycle
 
 `Start` now takes a context and is the only high-level entry point. It runs the

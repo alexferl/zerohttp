@@ -2,6 +2,7 @@ package openapi
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 
@@ -57,6 +58,10 @@ func TestCollect(t *testing.T) {
 		Servers:      []Server{{URL: "https://api.example.com"}},
 		Tags:         []Tag{{Name: "users"}},
 		ExternalDocs: &ExternalDocumentation{URL: "https://example.com"},
+		Security: []Security{{
+			Name:   "bearer",
+			Scheme: SecurityScheme{Type: "http", Scheme: "bearer"},
+		}},
 	})
 	if err != nil {
 		t.Fatalf("Collect() error = %v", err)
@@ -214,6 +219,97 @@ func TestCollect_Error(t *testing.T) {
 
 	if _, err := Collect(router, Config{Info: Info{Title: "T", Version: "1"}}); err == nil {
 		t.Fatal("expected error for unsupported field type")
+	}
+}
+
+func TestCollect_WrappedHandler(t *testing.T) {
+	auth := zh.MiddlewareFunc(testAuthA)
+
+	router := zh.NewRouter()
+	router.GET("/wrapped", Wrap(testEndpointHandler(Endpoint{OperationID: "wrapped"}), auth))
+
+	doc, err := Collect(router, Config{
+		Info:     Info{Title: "T", Version: "1"},
+		Security: []Security{HTTPBearer("bearerAuth", auth)},
+	})
+	if err != nil {
+		t.Fatalf("Collect() error = %v", err)
+	}
+
+	op := doc.Paths["/wrapped"].Get
+	if op == nil || op.OperationID != "wrapped" {
+		t.Fatalf("wrapped operation = %+v", op)
+	}
+	if len(op.Security) != 1 {
+		t.Fatalf("security = %+v", op.Security)
+	}
+	if _, ok := op.Security[0]["bearerAuth"]; !ok {
+		t.Fatalf("bearerAuth missing: %+v", op.Security)
+	}
+}
+
+type testUnwrappingHandler struct {
+	next http.Handler
+}
+
+func (h testUnwrappingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.next.ServeHTTP(w, r)
+}
+
+func (h testUnwrappingHandler) Unwrap() http.Handler {
+	return h.next
+}
+
+func TestCollect_UnwrappedHandler(t *testing.T) {
+	router := zh.NewRouter()
+	router.GET("/unwrapped", testUnwrappingHandler{
+		next: testEndpointHandler(Endpoint{OperationID: "unwrapped"}),
+	})
+
+	doc, err := Collect(router, Config{Info: Info{Title: "T", Version: "1"}})
+	if err != nil {
+		t.Fatalf("Collect() error = %v", err)
+	}
+	if op := doc.Paths["/unwrapped"].Get; op == nil || op.OperationID != "unwrapped" {
+		t.Fatalf("unwrapped operation = %+v", op)
+	}
+}
+
+type testLoopingUnwrapper struct{}
+
+func (testLoopingUnwrapper) ServeHTTP(w http.ResponseWriter, r *http.Request) {}
+
+func (h testLoopingUnwrapper) Unwrap() http.Handler { return h }
+
+func TestCollect_UnwrapLoopTerminates(t *testing.T) {
+	router := zh.NewRouter()
+	router.GET("/loop", testLoopingUnwrapper{})
+
+	doc, err := Collect(router, Config{Info: Info{Title: "T", Version: "1"}})
+	if err != nil {
+		t.Fatalf("Collect() error = %v", err)
+	}
+	if _, ok := doc.Paths["/loop"]; ok {
+		t.Fatal("handler without operation metadata should be skipped")
+	}
+}
+
+func TestWrap_MiddlewareOrder(t *testing.T) {
+	var order []string
+	middleware := func(name string) zh.MiddlewareFunc {
+		return func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				order = append(order, name)
+				next.ServeHTTP(w, r)
+			})
+		}
+	}
+
+	h := Wrap(testEndpointHandler(Endpoint{}), middleware("first"), middleware("second"))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+
+	if want := []string{"first", "second"}; !reflect.DeepEqual(want, order) {
+		t.Fatalf("middleware order = %v, want %v", order, want)
 	}
 }
 
@@ -452,6 +548,26 @@ func TestCollect_StatusNoContent(t *testing.T) {
 	resp := doc.Paths["/nc"].Get.Responses["204"]
 	if resp == nil || resp.Content != nil {
 		t.Fatalf("204 response = %+v", resp)
+	}
+}
+
+func TestCollect_BodylessStatus(t *testing.T) {
+	router := zh.NewRouter()
+	router.GET("/reset", Handler[NoBody, testUserResp](
+		Endpoint{Status: http.StatusResetContent},
+		func(w http.ResponseWriter, r *http.Request, req *NoBody) (*testUserResp, error) {
+			return &testUserResp{}, nil
+		},
+	))
+
+	doc, err := Collect(router, Config{Info: Info{Title: "T", Version: "1"}})
+	if err != nil {
+		t.Fatalf("Collect() error = %v", err)
+	}
+
+	resp := doc.Paths["/reset"].Get.Responses["205"]
+	if resp == nil || resp.Content != nil {
+		t.Fatalf("205 response = %+v", resp)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 
 	zh "go.zerohttp.dev/zerohttp/v2"
 	"go.zerohttp.dev/zerohttp/v2/validator"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 type testUserReq struct {
@@ -35,6 +36,68 @@ type testOptionalReq struct {
 type testQueryReq struct {
 	ID      int  `path:"id" json:"-"`
 	Verbose bool `query:"verbose" json:"-"`
+}
+
+func TestHandler_StatusValidation(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		want   string
+	}{
+		{name: "below final range", status: 99, want: "not a final HTTP status code"},
+		{name: "above final range", status: 600, want: "not a final HTTP status code"},
+		{name: "negative", status: -1, want: "not a final HTTP status code"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			zhtest.AssertPanicContains(t, func() {
+				Handler[NoBody, testUserResp](Endpoint{Status: tt.status},
+					func(w http.ResponseWriter, r *http.Request, req *NoBody) (*testUserResp, error) {
+						return &testUserResp{}, nil
+					},
+				)
+			}, tt.want)
+		})
+	}
+}
+
+func TestHandler_NoContentStatusValidation(t *testing.T) {
+	zhtest.AssertPanicContains(t, func() {
+		Handler[NoBody, NoContent](Endpoint{Status: http.StatusCreated},
+			func(w http.ResponseWriter, r *http.Request, req *NoBody) (*NoContent, error) {
+				return &NoContent{}, nil
+			},
+		)
+	}, "conflicts with a NoContent response")
+
+	// Zero and 204 are the only valid statuses for NoContent.
+	Handler[NoBody, NoContent](Endpoint{}, func(w http.ResponseWriter, r *http.Request, req *NoBody) (*NoContent, error) {
+		return &NoContent{}, nil
+	})
+	Handler[NoBody, NoContent](Endpoint{Status: http.StatusNoContent}, func(w http.ResponseWriter, r *http.Request, req *NoBody) (*NoContent, error) {
+		return &NoContent{}, nil
+	})
+}
+
+func TestHandler_BodylessStatus(t *testing.T) {
+	router := zh.NewRouter()
+	router.GET("/reset", Handler[NoBody, testUserResp](
+		Endpoint{Status: http.StatusResetContent},
+		func(w http.ResponseWriter, r *http.Request, req *NoBody) (*testUserResp, error) {
+			return &testUserResp{Name: "ignored"}, nil
+		},
+	))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/reset", nil))
+
+	if rec.Code != http.StatusResetContent {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if rec.Body.Len() != 0 {
+		t.Fatalf("body = %q, want empty", rec.Body.String())
+	}
 }
 
 func TestHandler_BindsAndRenders(t *testing.T) {
