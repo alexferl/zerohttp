@@ -249,6 +249,11 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			log.GetGlobalLogger().Error("Cache store get failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
 			found = false
 		}
+		if found && !validStoredStatus(record.StatusCode) {
+			// Records written with an incompatible schema can decode without a
+			// status. Serving one would call WriteHeader(0) and panic.
+			found = false
+		}
 	}
 
 	now := time.Now()
@@ -445,6 +450,13 @@ func (m *cacheMiddleware) setCacheStatus(w http.ResponseWriter, status CacheStat
 			w.Header().Set(m.legacyStatusHeader, legacy)
 		}
 	}
+}
+
+// validStoredStatus reports whether a status read from a cache store can be
+// written to the response. A zero or out-of-range status means the record was
+// written with an incompatible schema or is corrupt.
+func validStoredStatus(code int) bool {
+	return code >= 100 && code <= 999
 }
 
 // writeRecord writes a cached record to the response writer.
