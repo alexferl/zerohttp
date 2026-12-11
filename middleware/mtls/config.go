@@ -70,3 +70,41 @@ var DefaultConfig = Config{
 	IncludedPaths:     []string{},
 	ExcludedFunc:      nil,
 }
+
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.CRLFile != "" {
+		d.CRLFile = c.CRLFile
+	}
+	if c.CRL != nil {
+		d.CRL = c.CRL
+	}
+	if c.CRLReloadInterval != 0 {
+		d.CRLReloadInterval = c.CRLReloadInterval
+	}
+	if c.AllowExpiredCRL {
+		d.AllowExpiredCRL = true
+	}
+	if c.AllowUnverified {
+		d.AllowUnverified = true
+	}
+	if c.StatusCode != 0 {
+		d.StatusCode = c.StatusCode
+	}
+	if c.Message != "" {
+		d.Message = c.Message
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	if c.ExcludedFunc != nil {
+		d.ExcludedFunc = c.ExcludedFunc
+	}
+	return d
+}

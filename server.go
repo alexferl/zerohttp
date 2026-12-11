@@ -1180,13 +1180,7 @@ func (s *Server) Close() error {
 func mergeConfig(cfg ...Config) Config {
 	c := DefaultConfig
 	if len(cfg) > 0 {
-		userCfg := cfg[0]
-		zconfig.Merge(&c, userCfg)
-		// Handle fields that must always be copied (even if zero value)
-		// ServerAddr can be set to empty string to disable separate metrics server
-		if userCfg.Metrics.ServerAddr != nil {
-			c.Metrics.ServerAddr = userCfg.Metrics.ServerAddr
-		}
+		c = cfg[0].withDefaults()
 	}
 	return c
 }

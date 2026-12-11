@@ -3,8 +3,6 @@ package trailingslash
 import (
 	"net/http"
 	"strings"
-
-	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // New creates a trailing slash middleware with the provided configuration that handles
@@ -19,7 +17,7 @@ import (
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
 	if len(cfg) > 0 {
-		zconfig.Merge(&c, cfg[0])
+		c = cfg[0].withDefaults()
 	}
 
 	return func(next http.Handler) http.Handler {

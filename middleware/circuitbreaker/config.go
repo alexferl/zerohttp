@@ -68,3 +68,38 @@ var DefaultConfig = Config{
 	OpenMessage:    "Service temporarily unavailable",
 	MaxKeys:        new(DefaultMaxKeys),
 }
+
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.FailureThreshold != 0 {
+		d.FailureThreshold = c.FailureThreshold
+	}
+	if c.RecoveryTimeout != 0 {
+		d.RecoveryTimeout = c.RecoveryTimeout
+	}
+	if c.SuccessThreshold != 0 {
+		d.SuccessThreshold = c.SuccessThreshold
+	}
+	if c.MaxHalfOpenRequests != 0 {
+		d.MaxHalfOpenRequests = c.MaxHalfOpenRequests
+	}
+	if c.IsFailure != nil {
+		d.IsFailure = c.IsFailure
+	}
+	if c.KeyExtractor != nil {
+		d.KeyExtractor = c.KeyExtractor
+	}
+	if c.OpenStatusCode != 0 {
+		d.OpenStatusCode = c.OpenStatusCode
+	}
+	if c.OpenMessage != "" {
+		d.OpenMessage = c.OpenMessage
+	}
+	if c.MaxKeys != nil {
+		d.MaxKeys = c.MaxKeys
+	}
+	return d
+}

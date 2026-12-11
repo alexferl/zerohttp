@@ -3,8 +3,6 @@ package realip
 import (
 	"net"
 	"net/http"
-
-	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // New creates a real IP middleware with the provided configuration that sets
@@ -17,7 +15,7 @@ import (
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
 	if len(cfg) > 0 {
-		zconfig.Merge(&c, cfg[0])
+		c = cfg[0].withDefaults()
 	}
 
 	extractor := c.IPExtractor

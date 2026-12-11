@@ -137,3 +137,26 @@ func TestCSRFConfig_ExcludedMethods(t *testing.T) {
 		zhtest.AssertTrue(t, expectedMethods[method])
 	}
 }
+
+func TestCSRFConfig_withDefaults_Collections(t *testing.T) {
+	// nil keeps the default methods.
+	cfg := Config{}.withDefaults()
+	zhtest.AssertEqual(t, DefaultConfig.ExcludedMethods, cfg.ExcludedMethods)
+
+	// An empty non-nil slice clears them.
+	cfg = Config{ExcludedMethods: []string{}}.withDefaults()
+	zhtest.AssertNotNil(t, cfg.ExcludedMethods)
+	zhtest.AssertEmpty(t, cfg.ExcludedMethods)
+}
+
+func TestCSRFConfig_withDefaults_ExplicitZeroMaxAge(t *testing.T) {
+	// nil keeps the default max age.
+	cfg := Config{}.withDefaults()
+	zhtest.AssertNotNil(t, cfg.CookieMaxAge)
+	zhtest.AssertEqual(t, 86400, *cfg.CookieMaxAge)
+
+	// A pointer to zero means an explicit session cookie.
+	cfg = Config{CookieMaxAge: new(0)}.withDefaults()
+	zhtest.AssertNotNil(t, cfg.CookieMaxAge)
+	zhtest.AssertEqual(t, 0, *cfg.CookieMaxAge)
+}

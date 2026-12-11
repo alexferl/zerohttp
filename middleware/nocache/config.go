@@ -56,3 +56,23 @@ var DefaultConfig = Config{
 	ExcludedPaths: []string{},
 	IncludedPaths: []string{},
 }
+
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.Headers != nil {
+		d.Headers = c.Headers
+	}
+	if c.ETagHeaders != nil {
+		d.ETagHeaders = c.ETagHeaders
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	return d
+}

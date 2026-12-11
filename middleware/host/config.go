@@ -57,3 +57,35 @@ var DefaultConfig = Config{
 	ExcludedPaths:   []string{},
 	IncludedPaths:   []string{},
 }
+
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.AllowedHosts != nil {
+		d.AllowedHosts = c.AllowedHosts
+	}
+	if c.AllowSubdomains {
+		d.AllowSubdomains = true
+	}
+	if c.StrictPort {
+		d.StrictPort = true
+	}
+	if c.Port != 0 {
+		d.Port = c.Port
+	}
+	if c.StatusCode != 0 {
+		d.StatusCode = c.StatusCode
+	}
+	if c.Message != "" {
+		d.Message = c.Message
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	return d
+}

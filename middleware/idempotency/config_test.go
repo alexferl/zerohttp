@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/storage"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
@@ -31,8 +30,7 @@ func TestDefaultIdempotencyConfig(t *testing.T) {
 }
 
 func TestIdempotencyConfig_ExplicitZeroMaxResponseSize(t *testing.T) {
-	c := DefaultConfig
-	zconfig.Merge(&c, Config{MaxResponseSize: new(int64(0))})
+	c := (Config{MaxResponseSize: new(int64(0))}).withDefaults()
 
 	zhtest.AssertNotNil(t, c.MaxResponseSize)
 	zhtest.AssertEqual(t, int64(0), *c.MaxResponseSize)

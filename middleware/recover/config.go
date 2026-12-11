@@ -29,3 +29,23 @@ var DefaultConfig = Config{
 	EnableStackTrace: new(true),
 	RequestIDHeader:  "X-Request-Id",
 }
+
+// WithDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) WithDefaults() Config {
+	d := DefaultConfig
+	if c.Logger != nil {
+		d.Logger = c.Logger
+	}
+	if c.StackSize != 0 {
+		d.StackSize = c.StackSize
+	}
+	if c.EnableStackTrace != nil {
+		d.EnableStackTrace = c.EnableStackTrace
+	}
+	if c.RequestIDHeader != "" {
+		d.RequestIDHeader = c.RequestIDHeader
+	}
+	return d
+}

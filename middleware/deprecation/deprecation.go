@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
-	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 )
 
@@ -17,7 +16,7 @@ import (
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
 	if len(cfg) > 0 {
-		zconfig.Merge(&c, cfg[0])
+		c = cfg[0].withDefaults()
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Deprecation")

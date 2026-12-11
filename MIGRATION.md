@@ -3,6 +3,26 @@
 zerohttp v2 requires Go 1.27 or later and moves every library module to a `/v2`
 import path. This guide records the public API changes as v2 work lands.
 
+## Configuration defaults
+
+Config types apply their defaults per package. A zero field keeps the package
+default. A non-nil slice or map is used as-is, so passing an empty non-nil value
+clears a default:
+
+```go
+app.Use(cors.New(cors.Config{
+    AllowedOrigins: []string{}, // allow no origins instead of the default "*"
+}))
+```
+
+Pointer fields distinguish unset from an explicit zero:
+
+```go
+csrf.New(csrf.Config{
+    CookieMaxAge: new(0), // session cookie instead of the default 24 hours
+})
+```
+
 ## Logging
 
 zerohttp v2 uses [`log/slog`](https://pkg.go.dev/log/slog) as its only logging

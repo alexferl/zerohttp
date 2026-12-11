@@ -168,6 +168,95 @@ var DefaultConfig = Config{
 	RetryAfter:        new(time.Second),
 }
 
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.MinLimit != 0 {
+		d.MinLimit = c.MinLimit
+	}
+	if c.MaxLimit != 0 {
+		d.MaxLimit = c.MaxLimit
+	}
+	if c.InitialLimit != 0 {
+		d.InitialLimit = c.InitialLimit
+	}
+	if c.TargetLatency != 0 {
+		d.TargetLatency = c.TargetLatency
+	}
+	if c.Window != 0 {
+		d.Window = c.Window
+	}
+	if c.LongWindow != 0 {
+		d.LongWindow = c.LongWindow
+	}
+	if c.IncreaseThreshold != 0 {
+		d.IncreaseThreshold = c.IncreaseThreshold
+	}
+	if c.DecreaseThreshold != 0 {
+		d.DecreaseThreshold = c.DecreaseThreshold
+	}
+	if c.MinSamples != 0 {
+		d.MinSamples = c.MinSamples
+	}
+	if c.MaxSamples != 0 {
+		d.MaxSamples = c.MaxSamples
+	}
+	if c.IncreaseStep != 0 {
+		d.IncreaseStep = c.IncreaseStep
+	}
+	if c.DecreaseFactor != 0 {
+		d.DecreaseFactor = c.DecreaseFactor
+	}
+	if c.MaxProbes != 0 {
+		d.MaxProbes = c.MaxProbes
+	}
+	if c.ProbeProbability != 0 {
+		d.ProbeProbability = c.ProbeProbability
+	}
+	if c.FailureThreshold != 0 {
+		d.FailureThreshold = c.FailureThreshold
+	}
+	if c.Warmup != 0 {
+		d.Warmup = c.Warmup
+	}
+	if c.WarmupFactor != 0 {
+		d.WarmupFactor = c.WarmupFactor
+	}
+	if c.Jitter != 0 {
+		d.Jitter = c.Jitter
+	}
+	if c.KeyExtractor != nil {
+		d.KeyExtractor = c.KeyExtractor
+	}
+	if c.MaxKeys != 0 {
+		d.MaxKeys = c.MaxKeys
+	}
+	if c.PriorityFunc != nil {
+		d.PriorityFunc = c.PriorityFunc
+	}
+	if c.ReservedSlots != 0 {
+		d.ReservedSlots = c.ReservedSlots
+	}
+	if c.StatusCode != 0 {
+		d.StatusCode = c.StatusCode
+	}
+	if c.Message != "" {
+		d.Message = c.Message
+	}
+	if c.RetryAfter != nil {
+		d.RetryAfter = c.RetryAfter
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	return d
+}
+
 // normalizeConfig clamps values to safe ranges and fills in defaults.
 func normalizeConfig(c Config) Config {
 	if c.MinLimit <= 0 {

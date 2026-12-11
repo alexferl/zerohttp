@@ -133,6 +133,56 @@ var DefaultConfig = Config{
 	AllowedIPs:         []string{"127.0.0.1/8", "::1/128"}, // localhost only by default
 }
 
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.Prefix != "" {
+		d.Prefix = c.Prefix
+	}
+	if c.EnableIndex != nil {
+		d.EnableIndex = c.EnableIndex
+	}
+	if c.EnableCmdline != nil {
+		d.EnableCmdline = c.EnableCmdline
+	}
+	if c.EnableProfile != nil {
+		d.EnableProfile = c.EnableProfile
+	}
+	if c.EnableSymbol != nil {
+		d.EnableSymbol = c.EnableSymbol
+	}
+	if c.EnableTrace != nil {
+		d.EnableTrace = c.EnableTrace
+	}
+	if c.EnableHeap != nil {
+		d.EnableHeap = c.EnableHeap
+	}
+	if c.EnableAllocs != nil {
+		d.EnableAllocs = c.EnableAllocs
+	}
+	if c.EnableGoroutine != nil {
+		d.EnableGoroutine = c.EnableGoroutine
+	}
+	if c.EnableThreadCreate != nil {
+		d.EnableThreadCreate = c.EnableThreadCreate
+	}
+	if c.EnableBlock != nil {
+		d.EnableBlock = c.EnableBlock
+	}
+	if c.EnableMutex != nil {
+		d.EnableMutex = c.EnableMutex
+	}
+	if c.Auth != nil {
+		d.Auth = c.Auth
+	}
+	if c.AllowedIPs != nil {
+		d.AllowedIPs = c.AllowedIPs
+	}
+	return d
+}
+
 // New creates and registers all pprof endpoints with the provided configuration.
 // Uses DefaultConfig if no config is provided, or merges user config with defaults.
 // Returns a PProf struct containing the configuration and actual auth credentials used.
@@ -141,7 +191,7 @@ var DefaultConfig = Config{
 func New(app *zh.Server, cfg ...Config) *PProf {
 	c := DefaultConfig
 	if len(cfg) > 0 {
-		zconfig.Merge(&c, cfg[0])
+		c = cfg[0].withDefaults()
 	}
 
 	prefix := c.Prefix

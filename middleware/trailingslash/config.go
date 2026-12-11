@@ -35,3 +35,20 @@ var DefaultConfig = Config{
 	PreferTrailingSlash: false, // Most APIs prefer no trailing slash
 	RedirectCode:        http.StatusMovedPermanently,
 }
+
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.Action != "" {
+		d.Action = c.Action
+	}
+	if c.PreferTrailingSlash {
+		d.PreferTrailingSlash = true
+	}
+	if c.RedirectCode != 0 {
+		d.RedirectCode = c.RedirectCode
+	}
+	return d
+}

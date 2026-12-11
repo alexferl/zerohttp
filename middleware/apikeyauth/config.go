@@ -88,3 +88,38 @@ var DefaultConfig = Config{
 	ExcludedPaths: []string{},
 	IncludedPaths: []string{},
 }
+
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.Keys != nil {
+		d.Keys = c.Keys
+	}
+	if c.Lookup != nil {
+		d.Lookup = c.Lookup
+	}
+	if c.Extractor != nil {
+		d.Extractor = c.Extractor
+	}
+	if c.HeaderName != "" {
+		d.HeaderName = c.HeaderName
+	}
+	if c.QueryParam != "" {
+		d.QueryParam = c.QueryParam
+	}
+	if c.ErrorHandler != nil {
+		d.ErrorHandler = c.ErrorHandler
+	}
+	if c.OnSuccess != nil {
+		d.OnSuccess = c.OnSuccess
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	return d
+}

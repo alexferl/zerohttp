@@ -227,3 +227,77 @@ var DefaultConfig = Config{
 	HeaderStyle:          HeaderStyleStandard,
 	CacheName:            DefaultCacheName,
 }
+
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.CacheControl != "" {
+		d.CacheControl = c.CacheControl
+	}
+	if c.DefaultTTL != 0 {
+		d.DefaultTTL = c.DefaultTTL
+	}
+	if c.StaleTTL != 0 {
+		d.StaleTTL = c.StaleTTL
+	}
+	if c.RefreshTimeout != 0 {
+		d.RefreshTimeout = c.RefreshTimeout
+	}
+	if c.Singleflight != nil {
+		d.Singleflight = c.Singleflight
+	}
+	if c.MaxBodySize != 0 {
+		d.MaxBodySize = c.MaxBodySize
+	}
+	if c.MaxEntries != nil {
+		d.MaxEntries = c.MaxEntries
+	}
+	if c.ETag != nil {
+		d.ETag = c.ETag
+	}
+	if c.LastModified != nil {
+		d.LastModified = c.LastModified
+	}
+	if c.Vary != nil {
+		d.Vary = c.Vary
+	}
+	if c.CacheAuthenticated != nil {
+		d.CacheAuthenticated = c.CacheAuthenticated
+	}
+	if c.BypassRequestHeaders != nil {
+		d.BypassRequestHeaders = c.BypassRequestHeaders
+	}
+	if c.Store != nil {
+		d.Store = c.Store
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	if c.StatusCodes != nil {
+		d.StatusCodes = c.StatusCodes
+	}
+	if c.RespectOrigin != nil {
+		d.RespectOrigin = c.RespectOrigin
+	}
+	if c.CachePrivate != nil {
+		d.CachePrivate = c.CachePrivate
+	}
+	if c.CacheSetCookie != nil {
+		d.CacheSetCookie = c.CacheSetCookie
+	}
+	if c.CacheStatusHeader != nil {
+		d.CacheStatusHeader = c.CacheStatusHeader
+	}
+	if c.HeaderStyle != "" {
+		d.HeaderStyle = c.HeaderStyle
+	}
+	if c.CacheName != "" {
+		d.CacheName = c.CacheName
+	}
+	return d
+}

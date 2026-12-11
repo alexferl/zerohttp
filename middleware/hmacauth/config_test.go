@@ -119,3 +119,14 @@ func TestHMACAuthConfig_ZeroDuration(t *testing.T) {
 	zhtest.AssertEqual(t, time.Duration(0), cfg.MaxSkew)
 	zhtest.AssertEqual(t, time.Duration(0), cfg.ClockSkewGrace)
 }
+
+func TestHMACAuthConfig_withDefaults_RequiredHeaders(t *testing.T) {
+	// nil keeps the default list.
+	cfg := Config{}.withDefaults()
+	zhtest.AssertEqual(t, DefaultConfig.RequiredHeaders, cfg.RequiredHeaders)
+
+	// An empty non-nil slice clears it.
+	cfg = Config{RequiredHeaders: []string{}}.withDefaults()
+	zhtest.AssertNotNil(t, cfg.RequiredHeaders)
+	zhtest.AssertEmpty(t, cfg.RequiredHeaders)
+}

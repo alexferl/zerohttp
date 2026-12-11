@@ -65,6 +65,44 @@ var DefaultConfig = Config{
 	BindHost:       new(true),
 }
 
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.Secret != nil {
+		d.Secret = c.Secret
+	}
+	if c.Secrets != nil {
+		d.Secrets = c.Secrets
+	}
+	if c.ActiveKeyID != "" {
+		d.ActiveKeyID = c.ActiveKeyID
+	}
+	if c.KeyIDParam != "" {
+		d.KeyIDParam = c.KeyIDParam
+	}
+	if c.SignatureParam != "" {
+		d.SignatureParam = c.SignatureParam
+	}
+	if c.ExpiresParam != "" {
+		d.ExpiresParam = c.ExpiresParam
+	}
+	if c.BindHost != nil {
+		d.BindHost = c.BindHost
+	}
+	if c.Leeway != 0 {
+		d.Leeway = c.Leeway
+	}
+	if c.ErrorHandler != nil {
+		d.ErrorHandler = c.ErrorHandler
+	}
+	if c.Now != nil {
+		d.Now = c.Now
+	}
+	return d
+}
+
 func normalizeConfig(c Config) Config {
 	if c.KeyIDParam == "" {
 		c.KeyIDParam = DefaultConfig.KeyIDParam

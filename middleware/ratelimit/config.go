@@ -128,3 +128,50 @@ var DefaultConfig = Config{
 	IncludedPaths:  []string{},
 	MaxKeys:        new(DefaultMaxKeys),
 }
+
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig
+	if c.Rate != 0 {
+		d.Rate = c.Rate
+	}
+	if c.Window != 0 {
+		d.Window = c.Window
+	}
+	if c.Algorithm != "" {
+		d.Algorithm = c.Algorithm
+	}
+	if c.KeyExtractor != nil {
+		d.KeyExtractor = c.KeyExtractor
+	}
+	if c.StatusCode != 0 {
+		d.StatusCode = c.StatusCode
+	}
+	if c.Message != "" {
+		d.Message = c.Message
+	}
+	if c.IncludeHeaders != nil {
+		d.IncludeHeaders = c.IncludeHeaders
+	}
+	if c.HeaderStyle != "" {
+		d.HeaderStyle = c.HeaderStyle
+	}
+	if c.PolicyName != "" {
+		d.PolicyName = c.PolicyName
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	if c.Store != nil {
+		d.Store = c.Store
+	}
+	if c.MaxKeys != nil {
+		d.MaxKeys = c.MaxKeys
+	}
+	return d
+}

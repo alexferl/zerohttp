@@ -12,7 +12,7 @@ import (
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
 	if len(cfg) > 0 {
-		zconfig.Merge(&c, cfg[0])
+		c = cfg[0].WithDefaults()
 	}
 
 	return func(next http.Handler) http.Handler {

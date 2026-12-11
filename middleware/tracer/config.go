@@ -39,6 +39,26 @@ var DefaultConfig = Config{
 	SpanNameFormatter: nil,
 }
 
+// WithDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) WithDefaults() Config {
+	d := DefaultConfig
+	if c.TracerField != nil {
+		d.TracerField = c.TracerField
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = c.ExcludedPaths
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = c.IncludedPaths
+	}
+	if c.SpanNameFormatter != nil {
+		d.SpanNameFormatter = c.SpanNameFormatter
+	}
+	return d
+}
+
 // DefaultSpanNameFormatter returns the default span name for a request.
 // Format: "{method} {path}"
 func DefaultSpanNameFormatter(r *http.Request) string {

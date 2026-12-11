@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/problem"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 )
@@ -64,7 +63,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 func NewSigner(cfg ...Config) *Signer {
 	c := DefaultConfig
 	if len(cfg) > 0 {
-		zconfig.Merge(&c, cfg[0])
+		c = cfg[0].withDefaults()
 	}
 	c = normalizeConfig(c)
 

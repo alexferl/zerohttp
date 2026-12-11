@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"time"
 
-	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/storage"
 )
 
@@ -43,6 +42,23 @@ var DefaultStorageAdapterConfig = StorageAdapterConfig{
 	Codec:     JSONCodec{},
 }
 
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c StorageAdapterConfig) withDefaults() StorageAdapterConfig {
+	d := DefaultStorageAdapterConfig
+	if c.KeyPrefix != "" {
+		d.KeyPrefix = c.KeyPrefix
+	}
+	if c.LockTTL != 0 {
+		d.LockTTL = c.LockTTL
+	}
+	if c.Codec != nil {
+		d.Codec = c.Codec
+	}
+	return d
+}
+
 // StorageAdapter wraps a storage.Storage to implement the idempotency.Store interface.
 type StorageAdapter struct {
 	store     storage.Storage
@@ -62,7 +78,7 @@ func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) (Store, e
 
 	c := DefaultStorageAdapterConfig
 	if len(cfg) > 0 {
-		zconfig.Merge(&c, cfg[0])
+		c = cfg[0].withDefaults()
 	}
 
 	return &StorageAdapter{
