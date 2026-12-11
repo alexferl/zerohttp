@@ -368,6 +368,21 @@ The `uri` rule now accepts any absolute URI with a scheme, including
 RFC 1123 with a 253 character limit, and `len` is documented as counting runes
 for strings and items for collections.
 
+Validation error keys now use the `json` tag name when present, otherwise the
+snake_case form of the Go field name. Previously, fields without a JSON tag
+were reported under their Go names. The same fallback is used by form and
+query binding, so error keys and input keys agree. Nested paths become
+`address.city` and `items[0].name`.
+
+`validator.New` accepts zero or one `validator.Config`. `Config.MaxDepth`
+bounds recursive validation; the default is `validator.DefaultMaxDepth`.
+Pointer cycles are stopped by a visited set, and exceeding the depth limit
+adds an error instead of recursing further.
+
+```go
+v := validator.New(validator.Config{MaxDepth: 100})
+```
+
 `problem.AcceptsJSON` now matches media types case-insensitively and honors
 `application/*` and `application/*+json` ranges. Versioning uses the same
 Accept parser.

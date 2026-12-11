@@ -267,6 +267,11 @@
 //	    return err
 //	}
 //
+// Validation descends at most validator.DefaultMaxDepth levels by default.
+// Create an isolated validator with a configured depth:
+//
+//	v := validator.New(validator.Config{MaxDepth: 100})
+//
 // # Available Validators
 //
 // Core validators: required, omitempty, eq, ne
@@ -366,7 +371,8 @@
 //	    }
 //	}
 //
-// Errors use JSON field names when available.
+// Errors use the JSON tag name when available, otherwise the snake_case form
+// of the Go field name. The same fallback is used by form and query binding.
 //
 // # Response Rendering
 //

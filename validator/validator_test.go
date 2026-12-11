@@ -92,19 +92,19 @@ func TestGetJSONFieldName(t *testing.T) {
 			name:      "empty json tag",
 			jsonTag:   "",
 			fieldName: "Name",
-			expected:  "Name",
+			expected:  "name",
 		},
 		{
 			name:      "json tag with dash (ignored field)",
 			jsonTag:   "-",
 			fieldName: "Internal",
-			expected:  "Internal",
+			expected:  "internal",
 		},
 		{
 			name:      "json tag with only options (empty name)",
 			jsonTag:   ",omitempty",
 			fieldName: "Description",
-			expected:  "Description",
+			expected:  "description",
 		},
 	}
 
@@ -202,7 +202,7 @@ func TestValidatorInterface(t *testing.T) {
 		zhtest.AssertError(t, err)
 		var ve ValidationErrors
 		errors.As(err, &ve)
-		zhtest.AssertLen(t, ve.FieldErrors("User"), 1)
+		zhtest.AssertLen(t, ve.FieldErrors("user"), 1)
 	})
 
 	t.Run("invalid user - bad email", func(t *testing.T) {
@@ -211,7 +211,7 @@ func TestValidatorInterface(t *testing.T) {
 		zhtest.AssertError(t, err)
 		var ve ValidationErrors
 		errors.As(err, &ve)
-		zhtest.AssertLen(t, ve.FieldErrors("User"), 1)
+		zhtest.AssertLen(t, ve.FieldErrors("user"), 1)
 	})
 }
 
@@ -225,7 +225,7 @@ func TestUnknownValidatorEdgeCases(t *testing.T) {
 		zhtest.AssertError(t, err)
 		var ve ValidationErrors
 		zhtest.AssertTrue(t, errors.As(err, &ve))
-		zhtest.AssertLen(t, ve.FieldErrors("Value"), 1)
+		zhtest.AssertLen(t, ve.FieldErrors("value"), 1)
 	})
 
 	t.Run("unknown validator in each slice", func(t *testing.T) {
@@ -237,7 +237,7 @@ func TestUnknownValidatorEdgeCases(t *testing.T) {
 		zhtest.AssertError(t, err)
 		var ve ValidationErrors
 		zhtest.AssertTrue(t, errors.As(err, &ve))
-		errs := ve.FieldErrors("Items[0]")
+		errs := ve.FieldErrors("items[0]")
 		zhtest.AssertGreater(t, len(errs), 0)
 	})
 
@@ -250,7 +250,7 @@ func TestUnknownValidatorEdgeCases(t *testing.T) {
 		zhtest.AssertError(t, err)
 		var ve ValidationErrors
 		zhtest.AssertTrue(t, errors.As(err, &ve))
-		errs := ve.FieldErrors("Items[key]")
+		errs := ve.FieldErrors("items[key]")
 		zhtest.AssertGreater(t, len(errs), 0)
 	})
 }
@@ -383,7 +383,7 @@ func TestPointerFields(t *testing.T) {
 			input:   testPointers{},
 			wantErr: true,
 			errors: map[string][]string{
-				"Name": {"required"},
+				"name": {"required"},
 			},
 		},
 		{
@@ -396,7 +396,7 @@ func TestPointerFields(t *testing.T) {
 			input:   testPointers{Name: &shortName},
 			wantErr: true,
 			errors: map[string][]string{
-				"Name": {"must be at least 2 characters"},
+				"name": {"must be at least 2 characters"},
 			},
 		},
 		{
@@ -464,7 +464,7 @@ func TestNestedStructs(t *testing.T) {
 			input:   testNested{},
 			wantErr: true,
 			errors: map[string][]string{
-				"User": {"required"},
+				"user": {"required"},
 			},
 		},
 	}
@@ -515,7 +515,7 @@ func TestSliceValidation(t *testing.T) {
 			input:   testSlice{},
 			wantErr: true,
 			errors: map[string][]string{
-				"Tags": {"must have at least 1 items"},
+				"tags": {"must have at least 1 items"},
 			},
 		},
 		{
@@ -532,7 +532,7 @@ func TestSliceValidation(t *testing.T) {
 			},
 			wantErr: true,
 			errors: map[string][]string{
-				"Tags": {"must have at most 5 items"},
+				"tags": {"must have at most 5 items"},
 			},
 		},
 	}
@@ -697,7 +697,7 @@ func TestEmbeddedStruct(t *testing.T) {
 		zhtest.AssertError(t, err)
 		var ve ValidationErrors
 		errors.As(err, &ve)
-		zhtest.AssertLen(t, ve.FieldErrors("Name"), 1)
+		zhtest.AssertLen(t, ve.FieldErrors("name"), 1)
 	})
 }
 
@@ -879,19 +879,19 @@ func TestAnonymousEmbeddedStruct(t *testing.T) {
 			name:     "embedded field invalid",
 			input:    testAnonymous{Embedded: Embedded{Value: ""}, Name: "test"},
 			wantErr:  true,
-			errField: "Value",
+			errField: "value",
 		},
 		{
 			name:     "regular field invalid",
 			input:    testAnonymous{Embedded: Embedded{Value: "embedded"}, Name: ""},
 			wantErr:  true,
-			errField: "Name",
+			errField: "name",
 		},
 		{
 			name:     "both invalid",
 			input:    testAnonymous{Embedded: Embedded{Value: ""}, Name: ""},
 			wantErr:  true,
-			errField: "Value",
+			errField: "value",
 		},
 	}
 
@@ -1049,7 +1049,7 @@ func TestDeepNesting(t *testing.T) {
 		err := New().Struct(&input)
 		zhtest.AssertError(t, err)
 		if ve, ok := errors.AsType[ValidationErrors](err); ok {
-			errs := ve.FieldErrors("Level1.Level2.Level3.Name")
+			errs := ve.FieldErrors("level1.level2.level3.name")
 			zhtest.AssertGreater(t, len(errs), 0)
 		}
 	})
@@ -1120,7 +1120,7 @@ func TestZeroValueNestedStructSkipping(t *testing.T) {
 		err := New().Struct(&input)
 		zhtest.AssertError(t, err)
 		if ve, ok := errors.AsType[ValidationErrors](err); ok {
-			errs := ve.FieldErrors("Inner.Name")
+			errs := ve.FieldErrors("inner.name")
 			zhtest.AssertGreater(t, len(errs), 0)
 		}
 	})
@@ -1138,7 +1138,7 @@ func TestZeroValueNestedStructSkipping(t *testing.T) {
 		zhtest.AssertError(t, err)
 		if ve, ok := errors.AsType[ValidationErrors](err); ok {
 			// Should have both the "required" error on Inner and field errors
-			errs := ve.FieldErrors("Inner")
+			errs := ve.FieldErrors("inner")
 			zhtest.AssertGreater(t, len(errs), 0)
 		}
 	})
@@ -1176,7 +1176,7 @@ func TestUnexportedEmbeddedStruct(t *testing.T) {
 		zhtest.AssertError(t, err)
 		var ve ValidationErrors
 		zhtest.AssertTrue(t, errors.As(err, &ve))
-		zhtest.AssertNotEqual(t, 0, len(ve["Value"]))
+		zhtest.AssertNotEqual(t, 0, len(ve["value"]))
 	})
 
 	t.Run("valid values pass", func(t *testing.T) {
@@ -1203,7 +1203,7 @@ func TestPointerEmbeddedStruct(t *testing.T) {
 		zhtest.AssertError(t, err)
 		var ve ValidationErrors
 		zhtest.AssertTrue(t, errors.As(err, &ve))
-		zhtest.AssertNotEqual(t, 0, len(ve["Value"]))
+		zhtest.AssertNotEqual(t, 0, len(ve["value"]))
 	})
 
 	t.Run("valid non-nil embed passes", func(t *testing.T) {

@@ -1027,3 +1027,22 @@ func TestRenderAndValidate_ValidatesStructElements(t *testing.T) {
 		})
 	}
 }
+
+func TestBindAndValidate_FieldNamesMatchBinding(t *testing.T) {
+	type Request struct {
+		UserName string `validate:"required"`
+	}
+
+	// The binder maps this field to user_name by default. Validation errors
+	// use the same canonical name.
+	req := httptest.NewRequest(http.MethodPost, "/test?user_name=", nil)
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationFormURLEncoded)
+
+	var dst Request
+	err := BindAndValidate(req, &dst)
+
+	var ve validator.ValidationErrors
+	zhtest.AssertTrue(t, errors.As(err, &ve))
+	zhtest.AssertGreater(t, len(ve.FieldErrors("user_name")), 0)
+	zhtest.AssertEqual(t, 0, len(ve.FieldErrors("UserName")))
+}

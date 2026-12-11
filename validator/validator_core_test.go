@@ -344,43 +344,43 @@ func TestMinMaxValidator(t *testing.T) {
 			name:     "string too short",
 			input:    TestMinMax{Name: "J", Age: 25, Score: 85, Rate: 0.5},
 			wantErr:  true,
-			errField: "Name",
+			errField: "name",
 		},
 		{
 			name:     "string too long",
 			input:    TestMinMax{Name: "a very long name that exceeds the maximum allowed length of fifty characters", Age: 25, Score: 85, Rate: 0.5},
 			wantErr:  true,
-			errField: "Name",
+			errField: "name",
 		},
 		{
 			name:     "int too small",
 			input:    TestMinMax{Name: "John", Age: 10, Score: 85, Rate: 0.5},
 			wantErr:  true,
-			errField: "Age",
+			errField: "age",
 		},
 		{
 			name:     "int too large",
 			input:    TestMinMax{Name: "John", Age: 150, Score: 85, Rate: 0.5},
 			wantErr:  true,
-			errField: "Age",
+			errField: "age",
 		},
 		{
 			name:     "uint exceeds max",
 			input:    TestMinMax{Name: "John", Age: 25, Score: 101, Rate: 0.5},
 			wantErr:  true,
-			errField: "Score",
+			errField: "score",
 		},
 		{
 			name:     "float exceeds max",
 			input:    TestMinMax{Name: "John", Age: 25, Score: 85, Rate: 1.5},
 			wantErr:  true,
-			errField: "Rate",
+			errField: "rate",
 		},
 		{
 			name:     "float below min",
 			input:    TestMinMax{Name: "John", Age: 25, Score: 85, Rate: -0.5},
 			wantErr:  true,
-			errField: "Rate",
+			errField: "rate",
 		},
 	}
 
@@ -1248,19 +1248,19 @@ func TestCoreValidatorsCombined(t *testing.T) {
 			name:     "missing name",
 			input:    TestUser{Email: "john@example.com", Age: 25},
 			wantErr:  true,
-			errField: "Name",
+			errField: "name",
 		},
 		{
 			name:     "name too short",
 			input:    TestUser{Name: "J", Email: "john@example.com", Age: 25},
 			wantErr:  true,
-			errField: "Name",
+			errField: "name",
 		},
 		{
 			name:     "age too small",
 			input:    TestUser{Name: "John", Email: "john@example.com", Age: 10},
 			wantErr:  true,
-			errField: "Age",
+			errField: "age",
 		},
 	}
 

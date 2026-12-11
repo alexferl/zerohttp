@@ -66,6 +66,18 @@
 //	each   - Validate each element
 //	anyof  - At least one element matches (space-separated, for slices/arrays)
 //
+// # Field Names
+//
+// Error keys use the json tag name when present, otherwise the snake_case form
+// of the Go field name. Nested fields are joined with dots and collection
+// elements use brackets (address.city, items[0].name).
+//
+// # Depth
+//
+// Recursive validation stops at [DefaultMaxDepth] levels by default. Use
+// New(Config{MaxDepth: n}) to change the limit. Cycles through pointers are
+// always stopped by a visited set.
+//
 // # Usage
 //
 //	type User struct {

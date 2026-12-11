@@ -393,29 +393,6 @@ func TestAllSkippedFields(t *testing.T) {
 	zhtest.AssertEqual(t, 0, len(info.formBindableFields))
 }
 
-// TestSnakeCaseConversion verifies camelToSnake behavior.
-// NOTE: Current implementation doesn't handle consecutive capitals well.
-func TestSnakeCaseConversion(t *testing.T) {
-	tests := []struct {
-		input    string
-		expected string
-	}{
-		{"UserName", "user_name"},
-		{"Simple", "simple"},
-		{"A", "a"},
-		{"", ""},
-		// These demonstrate the current behavior with consecutive capitals:
-		{"UserID", "user_i_d"},           // NOT "user_id" - known limitation
-		{"HTTPServer", "h_t_t_p_server"}, // NOT "http_server" - known limitation
-		{"XMLData", "x_m_l_data"},        // NOT "xml_data" - known limitation
-	}
-
-	for _, tc := range tests {
-		result := camelToSnake(tc.input)
-		zhtest.AssertEqual(t, tc.expected, result)
-	}
-}
-
 func TestEmbeddedWithFormTag(t *testing.T) {
 	type Inner struct {
 		Field string `form:"inner_field"`
@@ -605,25 +582,4 @@ func TestFileBindableField_DefaultTag(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, 1, len(info.FileBindableFields))
 	zhtest.AssertEqual(t, "my_file", info.FileBindableFields[0].Tag)
-}
-
-func TestCamelToSnake(t *testing.T) {
-	tests := []struct {
-		input    string
-		expected string
-	}{
-		{"Name", "name"},
-		{"UserName", "user_name"},
-		{"EmailAddress", "email_address"},
-		{"ID", "i_d"},
-		{"Simple", "simple"},
-		{"", ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			result := camelToSnake(tt.input)
-			zhtest.AssertEqual(t, tt.expected, result)
-		})
-	}
 }
