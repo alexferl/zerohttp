@@ -391,6 +391,9 @@
 //	// Return validation errors (422 Unprocessable Entity)
 //	return zh.Validate.Struct(&req)
 //
+// Set [Config.ErrorHandler] to render these errors yourself. Errors returned
+// after the handler has committed a response are logged, not rewritten.
+//
 // # Middleware
 //
 // Apply middleware at application, group, or route level:

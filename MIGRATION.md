@@ -271,6 +271,28 @@ served by `Files` and `FilesDir` use the router's NotFound handler. Legitimate
 file names containing `..` are served normally; path traversal is rejected by
 filesystem path cleaning and `os.Root`.
 
+### Handler errors and committed responses
+
+`Config.ErrorHandler` renders errors returned by `HandlerFunc`:
+
+```go
+app := zh.New(zh.Config{
+    ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+        http.Error(w, "request failed", http.StatusInternalServerError)
+    },
+})
+```
+
+The handler is not called after the response has been committed. If a handler
+writes a status or body and then returns an error, the error is logged through
+the request logger and the response is not rewritten. This also applies to a
+flushed or hijacked response. Return nil after a successful WebSocket upgrade.
+
+HEAD responses are no longer buffered or committed early. Handlers write the
+same body as GET, body-aware middleware such as ETag and compression runs
+normally, and net/http discards the body for HEAD. A panic before the response
+is committed produces a 500.
+
 ### Server lifecycle
 
 `Start` now takes a context and is the only high-level entry point. It runs the

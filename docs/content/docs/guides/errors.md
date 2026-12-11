@@ -32,6 +32,28 @@ The conversion rules:
 
 Errors with status 500 and above are also logged.
 
+## Custom error handler
+
+Set `Config.ErrorHandler` to render handler errors yourself:
+
+```go
+app := zh.New(zh.Config{
+    ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+        if errors.Is(err, ErrRateLimited) {
+            w.WriteHeader(http.StatusTooManyRequests)
+            return
+        }
+        zh.NewProblemDetail(http.StatusInternalServerError, "internal error").Render(w)
+    },
+})
+```
+
+The handler runs only when the `zh.HandlerFunc` has not written a response yet.
+If a handler writes a status or body and then returns an error, the framework
+logs the error and leaves the committed response unchanged. The configured
+logger is available through `log.FromContext(r.Context())`. Panics, 404, and
+405 responses are handled by recover and the router error handlers instead.
+
 ## Problem Details
 
 `zh.NewProblemDetail` builds an RFC 9457 response. Set extra fields directly:

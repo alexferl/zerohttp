@@ -55,6 +55,44 @@ func TestNewResponseWriter(t *testing.T) {
 	zhtest.AssertFalse(t, rw.HeaderWritten())
 }
 
+func TestResponseWriter_Committed(t *testing.T) {
+	t.Run("write header", func(t *testing.T) {
+		rw := NewResponseWriter(httptest.NewRecorder())
+		zhtest.AssertFalse(t, rw.Committed())
+
+		rw.WriteHeader(http.StatusNotFound)
+		zhtest.AssertTrue(t, rw.Committed())
+	})
+
+	t.Run("write", func(t *testing.T) {
+		rw := NewResponseWriter(httptest.NewRecorder())
+		_, _ = rw.Write([]byte("body"))
+		zhtest.AssertTrue(t, rw.Committed())
+	})
+
+	t.Run("flush", func(t *testing.T) {
+		rec := &flusherRecorder{ResponseRecorder: httptest.NewRecorder()}
+		rw := NewResponseWriter(rec)
+		rw.Flush()
+		zhtest.AssertTrue(t, rw.Committed())
+	})
+
+	t.Run("hijack", func(t *testing.T) {
+		rec := &hijackerRecorder{ResponseRecorder: httptest.NewRecorder()}
+		rw := NewResponseWriter(rec)
+		_, _, err := rw.Hijack()
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertTrue(t, rw.Committed())
+	})
+
+	t.Run("failed hijack does not commit", func(t *testing.T) {
+		rw := NewResponseWriter(httptest.NewRecorder())
+		_, _, err := rw.Hijack()
+		zhtest.AssertError(t, err)
+		zhtest.AssertFalse(t, rw.Committed())
+	})
+}
+
 func TestResponseWriter_WriteHeader(t *testing.T) {
 	rec := httptest.NewRecorder()
 	rw := NewResponseWriter(rec)
