@@ -589,10 +589,13 @@
 // Configure the server using [Config]:
 //
 //	app := zh.New(zh.Config{
-//	    Server: &http.Server{
-//	        ReadTimeout:    10 * time.Second,
-//	        WriteTimeout:   15 * time.Second,
-//	        MaxHeaderBytes: 1 << 20,
+//	    HTTP: zh.HTTPConfig{
+//	        Addr: ":8080",
+//	        Server: &http.Server{
+//	            ReadTimeout:    10 * time.Second,
+//	            WriteTimeout:   15 * time.Second,
+//	            MaxHeaderBytes: 1 << 20,
+//	        },
 //	    },
 //	})
 //

@@ -141,7 +141,7 @@ log.Fatal(app.Start(context.Background()))
 ### With Configuration
 ```go
 app := zerohttp.New(zh.Config{
-    Addr: ":3000",
+    HTTP: zh.HTTPConfig{Addr: ":3000"},
     TLS: zh.TLSConfig{
         Addr: ":3443",
     },

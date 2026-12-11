@@ -131,7 +131,11 @@ func TestServer_ListenerAddr(t *testing.T) {
 		zhtest.AssertNoError(t, listener.Close())
 	}()
 
-	server = New(Config{Listener: listener})
+	server = New(Config{
+		HTTP: HTTPConfig{
+			Listener: listener,
+		},
+	})
 	addr := server.ListenerAddr()
 	zhtest.AssertNotNil(t, addr)
 	zhtest.AssertEqual(t, listener.Addr().String(), addr.String())
@@ -360,7 +364,11 @@ func TestServer_ConcurrentAccess(t *testing.T) {
 func TestServer_ListenAndServe_WithListener(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	zhtest.AssertNoError(t, err)
-	server := New(Config{Listener: listener})
+	server := New(Config{
+		HTTP: HTTPConfig{
+			Listener: listener,
+		},
+	})
 
 	// Start server in goroutine
 	done := make(chan error, 1)
@@ -391,7 +399,11 @@ func TestServer_ListenAndServe_WithListener(t *testing.T) {
 
 func TestServer_ListenAndServe_CreatesListener(t *testing.T) {
 	// Test the path where ListenAndServe creates its own listener
-	server := New(Config{Server: &http.Server{Addr: "127.0.0.1:0"}})
+	server := New(Config{
+		HTTP: HTTPConfig{
+			Server: &http.Server{Addr: "127.0.0.1:0"},
+		},
+	})
 
 	// Start server in goroutine
 	done := make(chan error, 1)
@@ -679,7 +691,11 @@ func TestServer_RedirectHTTPByDefault(t *testing.T) {
 
 func TestServer_RedirectHTTPPartialConfig(t *testing.T) {
 	// A partial config must not reset the secure default.
-	server := New(Config{Addr: ":8080"})
+	server := New(Config{
+		HTTP: HTTPConfig{
+			Addr: ":8080",
+		},
+	})
 
 	zhtest.AssertTrue(t, server.redirectHTTP)
 }
@@ -804,7 +820,9 @@ func TestServer_TLSVersionEnforced(t *testing.T) {
 	certFile, keyFile := writeTestCertFiles(t)
 
 	server := New(Config{
-		Addr: "127.0.0.1:0",
+		HTTP: HTTPConfig{
+			Addr: "127.0.0.1:0",
+		},
 		TLS: TLSConfig{
 			Addr:       "127.0.0.1:0",
 			CertFile:   certFile,
@@ -1026,7 +1044,9 @@ func TestApplyHTTP3TLSConfig(t *testing.T) {
 func TestServer_Start_AutoTLS_AppliesTLSOptionsToH3(t *testing.T) {
 	h3 := &quicTLSConfigServer{}
 	server := New(Config{
-		Addr: "localhost:0",
+		HTTP: HTTPConfig{
+			Addr: "localhost:0",
+		},
 		TLS: TLSConfig{
 			Addr:                   "localhost:0",
 			SessionTicketsDisabled: true,
@@ -1068,9 +1088,9 @@ func configWithListener(t *testing.T, cfg Config) Config {
 	zhtest.AssertNoError(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
 
-	cfg.Listener = ln
-	if cfg.Server == nil {
-		cfg.Server = &http.Server{Addr: ln.Addr().String()}
+	cfg.HTTP.Listener = ln
+	if cfg.HTTP.Server == nil {
+		cfg.HTTP.Server = &http.Server{Addr: ln.Addr().String()}
 	}
 	return cfg
 }
@@ -1081,7 +1101,7 @@ func testServerWithListener(t *testing.T, cfg Config) (*Server, net.Listener) {
 	t.Helper()
 
 	cfg = configWithListener(t, cfg)
-	return New(cfg), cfg.Listener
+	return New(cfg), cfg.HTTP.Listener
 }
 
 func TestServer_Start_UsesConfiguredListener(t *testing.T) {
@@ -1089,7 +1109,11 @@ func TestServer_Start_UsesConfiguredListener(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 
-	app := New(Config{Listener: listener})
+	app := New(Config{
+		HTTP: HTTPConfig{
+			Listener: listener,
+		},
+	})
 	app.GET("/ping", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		return R.Text(w, http.StatusOK, "pong")
 	}))
@@ -1111,7 +1135,11 @@ func TestServer_Start_UsesConfiguredListener(t *testing.T) {
 }
 
 func TestServer_Start_EphemeralPort(t *testing.T) {
-	app := New(Config{Addr: "127.0.0.1:0"})
+	app := New(Config{
+		HTTP: HTTPConfig{
+			Addr: "127.0.0.1:0",
+		},
+	})
 	app.GET("/ping", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		return R.Text(w, http.StatusOK, "pong")
 	}))
@@ -1148,7 +1176,11 @@ func TestServer_Start_HTTPBindError(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 	defer func() { _ = occupied.Close() }()
 
-	app := New(Config{Addr: occupied.Addr().String()})
+	app := New(Config{
+		HTTP: HTTPConfig{
+			Addr: occupied.Addr().String(),
+		},
+	})
 
 	err = app.Start(context.Background())
 	zhtest.AssertError(t, err)
@@ -1193,7 +1225,9 @@ func TestServer_Start_StopsAllServersOnFatalError(t *testing.T) {
 	listener := &failAcceptListener{Listener: realListener, fail: make(chan struct{})}
 
 	app := New(Config{
-		Listener: listener,
+		HTTP: HTTPConfig{
+			Listener: listener,
+		},
 		Metrics: metrics.Config{
 			Enabled:    new(true),
 			ServerAddr: new("127.0.0.1:0"),

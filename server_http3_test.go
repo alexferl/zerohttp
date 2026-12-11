@@ -277,7 +277,9 @@ func TestServer_Start_WithHTTP3(t *testing.T) {
 
 	mockH3 := &mockHTTP3Server{}
 	server := New(Config{
-		Addr: "127.0.0.1:0",
+		HTTP: HTTPConfig{
+			Addr: "127.0.0.1:0",
+		},
 		TLS: TLSConfig{
 			Addr:     "127.0.0.1:0",
 			CertFile: certFile,
@@ -360,7 +362,9 @@ func TestServer_Close_DuringBlockedHTTP3Serve(t *testing.T) {
 	certFile, keyFile := writeTestCertFiles(t)
 	h3Server := newBlockingHTTP3Server()
 	app := New(Config{
-		Addr: "127.0.0.1:0",
+		HTTP: HTTPConfig{
+			Addr: "127.0.0.1:0",
+		},
 		TLS: TLSConfig{
 			Addr:     "127.0.0.1:0",
 			CertFile: certFile,
@@ -409,7 +413,9 @@ func TestServer_Start_HTTP3ErrorIsTracked(t *testing.T) {
 
 	h3 := &mockHTTP3ServerWithError{shouldErr: true, errMsg: "h3 boom"}
 	app := New(Config{
-		Addr: "127.0.0.1:0",
+		HTTP: HTTPConfig{
+			Addr: "127.0.0.1:0",
+		},
 		TLS: TLSConfig{
 			Addr:     "127.0.0.1:0",
 			CertFile: certFile,

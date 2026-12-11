@@ -233,7 +233,7 @@ zerohttp uses struct-based configuration:
 
 ```go
 app := zh.New(zh.Config{
-    Addr: ":8080",
+    HTTP: zh.HTTPConfig{Addr: ":8080"},
     TLS: zh.TLSConfig{
         Addr:     ":8443",
         CertFile: "cert.pem",

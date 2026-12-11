@@ -115,7 +115,9 @@ func TestServer_MetricsDedicatedServer(t *testing.T) {
 	zhtest.AssertNoError(t, metricsListener.Close())
 
 	srv := New(Config{
-		Addr: mainAddr,
+		HTTP: HTTPConfig{
+			Addr: mainAddr,
+		},
 		Metrics: metrics.Config{
 			Enabled:    new(true), // Explicitly enable metrics
 			ServerAddr: new(metricsAddr),
@@ -193,7 +195,9 @@ func TestServer_MetricsDedicatedServerNotExposedOnMainServer(t *testing.T) {
 	zhtest.AssertNoError(t, metricsListener.Close())
 
 	srv := New(Config{
-		Addr: mainAddr,
+		HTTP: HTTPConfig{
+			Addr: mainAddr,
+		},
 		Metrics: metrics.Config{
 			Enabled:    new(true), // Explicitly enable metrics
 			ServerAddr: new(metricsAddr),
@@ -239,7 +243,11 @@ func TestServer_Shutdown_DrainsRequestsBeforeCancel(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 
-	server := New(Config{Listener: listener})
+	server := New(Config{
+		HTTP: HTTPConfig{
+			Listener: listener,
+		},
+	})
 
 	server.GET("/wait", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		close(requestStarted)

@@ -739,7 +739,11 @@ func TestServer_Shutdown_Idempotent(t *testing.T) {
 }
 
 func TestServer_Shutdown_CanceledContextStopsServers(t *testing.T) {
-	app := New(Config{Addr: "127.0.0.1:0"})
+	app := New(Config{
+		HTTP: HTTPConfig{
+			Addr: "127.0.0.1:0",
+		},
+	})
 	app.GET("/ping", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		return R.Text(w, http.StatusOK, "pong")
 	}))
@@ -788,7 +792,9 @@ func TestServer_StartupHooksRunBeforeAccepting(t *testing.T) {
 	release := make(chan struct{})
 
 	app := New(Config{
-		Addr: "127.0.0.1:0",
+		HTTP: HTTPConfig{
+			Addr: "127.0.0.1:0",
+		},
 		Lifecycle: LifecycleConfig{
 			StartupHooks: []StartupHookConfig{
 				{Name: "gate", Hook: func(ctx context.Context) error {

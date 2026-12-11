@@ -1377,5 +1377,5 @@ func TestDefaultMethodNotAllowedHandler_PlainText(t *testing.T) {
 
 func TestConfigHolderNil(t *testing.T) {
 	var h *configHolder
-	zhtest.AssertEqual(t, "", h.get().Addr)
+	zhtest.AssertEqual(t, "", h.get().HTTP.Addr)
 }

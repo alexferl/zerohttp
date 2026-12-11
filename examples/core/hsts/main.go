@@ -12,7 +12,7 @@ import (
 func main() {
 	app := zh.New(
 		zh.Config{
-			Addr: "localhost:8080",
+			HTTP: zh.HTTPConfig{Addr: "localhost:8080"},
 			TLS: zh.TLSConfig{
 				Addr:     "localhost:8443",
 				CertFile: "cert.pem",

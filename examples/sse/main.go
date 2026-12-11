@@ -26,7 +26,7 @@ func main() {
 
 	app := zh.New(
 		zh.Config{
-			Server:                    customServer,
+			HTTP:                      zh.HTTPConfig{Server: customServer},
 			DisableDefaultMiddlewares: true,
 			Extensions: zh.ExtensionsConfig{
 				SSEProvider: sse.NewDefaultProvider(),

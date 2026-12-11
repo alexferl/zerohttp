@@ -20,11 +20,15 @@ app := zh.New(zh.Config{
 Long-lived connections need a server without a write timeout:
 
 ```go
-&http.Server{
-    Addr:         ":8080",
-    WriteTimeout: 0,
-    IdleTimeout:  120 * time.Second,
-}
+app := zh.New(zh.Config{
+    HTTP: zh.HTTPConfig{
+        Server: &http.Server{
+            Addr:         ":8080",
+            WriteTimeout: 0,
+            IdleTimeout:  120 * time.Second,
+        },
+    },
+})
 ```
 
 If you install the `timeout` or `bulkhead` middleware, exclude SSE routes from them, since both assume short-lived requests.

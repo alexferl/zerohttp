@@ -156,7 +156,9 @@ func TestStart_AutoTLS_WarmUpAfterStart(t *testing.T) {
 	h3Server := &mockHTTP3ServerWithAutocert{}
 
 	server := New(Config{
-		Addr: "localhost:0",
+		HTTP: HTTPConfig{
+			Addr: "localhost:0",
+		},
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
@@ -206,7 +208,9 @@ func TestStart_AutoTLS_SyncOnceSignalsOnce(t *testing.T) {
 	wtServer := &mockWebTransportServerWithAutocert{}
 
 	server := New(Config{
-		Addr: "localhost:0",
+		HTTP: HTTPConfig{
+			Addr: "localhost:0",
+		},
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
@@ -241,7 +245,9 @@ func TestStart_AutoTLS_MultipleConsumersUnblock(t *testing.T) {
 	h3Server := &mockHTTP3ServerWithAutocert{}
 	wtServer := &mockWebTransportServerWithAutocert{}
 	server := New(Config{
-		Addr: "localhost:0",
+		HTTP: HTTPConfig{
+			Addr: "localhost:0",
+		},
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
@@ -289,7 +295,9 @@ func TestStart_AutoTLS_WarmUpTimeout(t *testing.T) {
 	h3Server := &mockHTTP3ServerWithAutocert{}
 
 	server := New(Config{
-		Addr: "localhost:0",
+		HTTP: HTTPConfig{
+			Addr: "localhost:0",
+		},
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
@@ -363,7 +371,9 @@ func TestStart_AutoTLS_EmptyHostnames(t *testing.T) {
 	h3Server := &mockHTTP3ServerWithAutocert{}
 
 	server := New(Config{
-		Addr: "localhost:0",
+		HTTP: HTTPConfig{
+			Addr: "localhost:0",
+		},
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
@@ -388,7 +398,9 @@ func TestStart_AutoTLS_NoHostnamesProvider(t *testing.T) {
 	h3Server := &mockHTTP3ServerWithAutocert{}
 
 	server := New(Config{
-		Addr: "localhost:0",
+		HTTP: HTTPConfig{
+			Addr: "localhost:0",
+		},
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
@@ -497,7 +509,9 @@ func TestServer_Shutdown_WithTLSServer(t *testing.T) {
 	})
 
 	server := New(Config{
-		Listener: httpListener,
+		HTTP: HTTPConfig{
+			Listener: httpListener,
+		},
 		TLS: TLSConfig{
 			Listener: tlsListener,
 			Server:   &http.Server{Addr: tlsListener.Addr().String()},
@@ -728,7 +742,9 @@ func TestAddACMEALPNProto(t *testing.T) {
 func TestStart_AutoTLS_CompletesTLSALPNChallenge(t *testing.T) {
 	mgr := &mockAutocertManager{}
 	server := New(Config{
-		Addr: "localhost:0",
+		HTTP: HTTPConfig{
+			Addr: "localhost:0",
+		},
 		TLS: TLSConfig{
 			Addr: "127.0.0.1:18444",
 		},
@@ -778,7 +794,9 @@ func TestStart_AutoTLS_PreservesCustomNextProtos(t *testing.T) {
 		NextProtos: []string{"h2"},
 	}
 	server := New(Config{
-		Addr: "localhost:0",
+		HTTP: HTTPConfig{
+			Addr: "localhost:0",
+		},
 		TLS: TLSConfig{
 			Addr:   "127.0.0.1:18445",
 			Server: &http.Server{Addr: "127.0.0.1:18445", TLSConfig: tlsCfg},
@@ -915,7 +933,9 @@ func TestServer_Start_AdoptsTLSListener(t *testing.T) {
 	t.Cleanup(func() { _ = ln.Close() })
 
 	app := New(Config{
-		Addr: "127.0.0.1:0",
+		HTTP: HTTPConfig{
+			Addr: "127.0.0.1:0",
+		},
 		TLS: TLSConfig{
 			Listener: tls.NewListener(ln, &tls.Config{}),
 			CertFile: certFile,
@@ -938,7 +958,9 @@ func TestServer_Start_AdoptsTLSListener(t *testing.T) {
 func TestServer_Start_AutoTLS_GracefulShutdown(t *testing.T) {
 	mgr := &mockAutocertManager{}
 	app := New(Config{
-		Addr:       "127.0.0.1:0",
+		HTTP: HTTPConfig{
+			Addr: "127.0.0.1:0",
+		},
 		Extensions: ExtensionsConfig{AutocertManager: mgr},
 	})
 
