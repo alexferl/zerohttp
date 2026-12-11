@@ -39,7 +39,7 @@ Paths stay public as written in the router (`/v1/users`); the middleware maps a 
 
 When the path has no version, the middleware rewrites it before routing. `OriginalPath(r)` returns the path the client requested, for logging and signed URL validation. Redirect `Location` headers are rewritten back to the public path.
 
-Header negotiation adds `Vary: API-Version`. Media type negotiation adds `Vary: Accept` and rewrites successful `application/json` responses to the negotiated vendor media type; Problem Details keep `application/problem+json`.
+Header negotiation adds `Vary: API-Version`. Media type negotiation adds `Vary: Accept` and rewrites JSON responses that carry a body to the negotiated vendor media type, preserving parameters such as `charset`. Informational responses, `204 No Content`, `205 Reset Content`, and `304 Not Modified` are left unchanged. Problem Details keep `application/problem+json`.
 
 ## Configuration
 
@@ -54,6 +54,22 @@ Header negotiation adds `Vary: API-Version`. Media type negotiation adds `Vary: 
 | `ExcludedPaths` | nil | Unversioned paths, such as health checks, metrics, and OpenAPI |
 
 `ExcludedPaths` supports exact matches, prefixes ending in `/`, and wildcards ending in `*`. `New` panics on invalid configuration.
+
+Version names are normalized to lower case and gain a leading `v` when missing. The normalized name may contain only letters, digits, dots, hyphens, and underscores after the leading `v`, and it may be at most 64 characters. `New` panics on names such as `v1?x`, `v1 beta`, or `..`.
+
+## Statuses
+
+| Situation | Status |
+|---|---|
+| Unsupported `API-Version` value | `400 Bad Request` |
+| No acceptable vendor media type | `406 Not Acceptable` |
+| Retired version | `410 Gone` |
+
+All three use a Problem Details body by default, or `Config.ErrorHandler` when set.
+
+## Static files
+
+`Static` and `StaticDir` serve at the root and are not scoped to the version prefix. Register them once, and include their paths in `ExcludedPaths` when version negotiation should not rewrite them. `Files` and `FilesDir` do honor the version prefix.
 
 ## Deprecation and retirement
 

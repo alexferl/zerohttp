@@ -1,11 +1,13 @@
 package versioning
 
 import (
-	"embed"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2"
@@ -330,6 +332,17 @@ func TestNew_Panics(t *testing.T) {
 		{name: "current not registered", cfg: Config{Current: "v2", Versions: []Version{{Name: "v1"}}}},
 		{name: "duplicate version", cfg: Config{Current: "v1", Versions: []Version{{Name: "v1"}, {Name: "1"}}}},
 		{name: "invalid version name", cfg: Config{Current: "v1", Versions: []Version{{Name: "v/1"}}}},
+		{name: "space in version name", cfg: Config{Current: "v1", Versions: []Version{{Name: "v1 beta"}}}},
+		{name: "query in version name", cfg: Config{Current: "v1", Versions: []Version{{Name: "v1?x"}}}},
+		{name: "fragment in version name", cfg: Config{Current: "v1", Versions: []Version{{Name: "v1#x"}}}},
+		{name: "percent in version name", cfg: Config{Current: "v1", Versions: []Version{{Name: "v1%20"}}}},
+		{name: "wildcard in version name", cfg: Config{Current: "v1", Versions: []Version{{Name: "v1*"}}}},
+		{name: "brace in version name", cfg: Config{Current: "v1", Versions: []Version{{Name: "v{1}"}}}},
+		{name: "dot only", cfg: Config{Current: "v1", Versions: []Version{{Name: "."}}}},
+		{name: "double dot only", cfg: Config{Current: "v1", Versions: []Version{{Name: ".."}}}},
+		{name: "bare v", cfg: Config{Current: "v1", Versions: []Version{{Name: "v"}}}},
+		{name: "unicode version name", cfg: Config{Current: "v1", Versions: []Version{{Name: "v1é"}}}},
+		{name: "version name too long", cfg: Config{Current: "v1", Versions: []Version{{Name: "v" + strings.Repeat("1", maxVersionNameLength)}}}},
 	}
 
 	for _, tt := range tests {
@@ -428,6 +441,123 @@ func TestMiddleware_UnsupportedAccept(t *testing.T) {
 	zhtest.AssertTrue(t, strings.Contains(body, "supported_media_types"))
 	zhtest.AssertTrue(t, strings.Contains(body, "application/vnd.example.v1+json"))
 	zhtest.AssertTrue(t, strings.Contains(body, "application/vnd.example.v2+json"))
+}
+
+func TestMiddleware_AcceptPreservesContentTypeParameters(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v2/data", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentType, "application/json; charset=utf-8")
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	v := newMediaTypeVersioning()
+	handler := v.Middleware()(mux)
+
+	req := httptest.NewRequest(http.MethodGet, "/data", nil)
+	req.Header.Set(httpx.HeaderAccept, "application/vnd.example.v2+json")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+	zhtest.AssertEqual(t, "application/vnd.example.v2+json; charset=utf-8", rec.Header().Get(httpx.HeaderContentType))
+}
+
+func TestMiddleware_AcceptDoesNotRewriteBodylessResponses(t *testing.T) {
+	for _, code := range []int{
+		http.StatusNoContent,
+		http.StatusResetContent,
+		http.StatusNotModified,
+	} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /v2/status", func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set(httpx.HeaderContentType, "application/json; charset=utf-8")
+				w.WriteHeader(code)
+			})
+
+			v := newMediaTypeVersioning()
+			handler := v.Middleware()(mux)
+
+			req := httptest.NewRequest(http.MethodGet, "/status", nil)
+			req.Header.Set(httpx.HeaderAccept, "application/vnd.example.v2+json")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			zhtest.AssertEqual(t, code, rec.Code)
+			zhtest.AssertEqual(t, "application/json; charset=utf-8", rec.Header().Get(httpx.HeaderContentType))
+		})
+	}
+}
+
+func TestMiddleware_AcceptRewritesErrorJSON(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v2/fail", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"boom"}`))
+	})
+
+	v := newMediaTypeVersioning()
+	handler := v.Middleware()(mux)
+
+	req := httptest.NewRequest(http.MethodGet, "/fail", nil)
+	req.Header.Set(httpx.HeaderAccept, "application/vnd.example.v2+json")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertEqual(t, http.StatusInternalServerError, rec.Code)
+	zhtest.AssertEqual(t, "application/vnd.example.v2+json", rec.Header().Get(httpx.HeaderContentType))
+}
+
+func TestMiddleware_DefaultErrorStatuses(t *testing.T) {
+	tests := []struct {
+		name    string
+		request func(*http.Request)
+		want    int
+	}{
+		{
+			name: "unsupported version header",
+			request: func(r *http.Request) {
+				r.Header.Set(DefaultHeader, "v9")
+			},
+			want: http.StatusBadRequest,
+		},
+		{
+			name: "unsupported media type",
+			request: func(r *http.Request) {
+				r.Header.Set(httpx.HeaderAccept, "application/vnd.example.v9+json")
+			},
+			want: http.StatusNotAcceptable,
+		},
+		{
+			name: "retired version",
+			request: func(r *http.Request) {
+				r.Header.Set(DefaultHeader, "v1")
+			},
+			want: http.StatusGone,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := New(Config{
+				Current: "v2",
+				Versions: []Version{
+					{Name: "v1", Retired: tt.want == http.StatusGone},
+					{Name: "v2"},
+				},
+				MediaType: "application/vnd.example.{version}+json",
+			})
+			handler := v.Middleware()(versionMux())
+
+			req := httptest.NewRequest(http.MethodGet, "/users", nil)
+			tt.request(req)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			zhtest.AssertEqual(t, tt.want, rec.Code)
+		})
+	}
 }
 
 func TestMiddleware_AcceptPreservesProblemContentType(t *testing.T) {
@@ -618,17 +748,46 @@ func TestNew_CurrentRetiredPanics(t *testing.T) {
 	})
 }
 
-func TestGroup_StaticPanics(t *testing.T) {
+func TestGroup_StaticServesAtRoot(t *testing.T) {
 	v := newTestVersioning()
 	app := zerohttp.New()
 	v1 := v.Group(app, "v1")
 
-	zhtest.AssertPanic(t, func() {
-		v1.Static(embed.FS{}, "", zerohttp.StaticConfig{Fallback: true})
-	})
-	zhtest.AssertPanic(t, func() {
-		v1.StaticDir("", zerohttp.StaticConfig{Fallback: true})
-	})
+	fsys := fstest.MapFS{
+		"index.html": &fstest.MapFile{Data: []byte("index")},
+		"app.js":     &fstest.MapFile{Data: []byte("js")},
+	}
+	v1.Static(fsys, "", zerohttp.StaticConfig{Fallback: true})
+
+	tests := map[string]string{
+		"/":           "index",
+		"/app.js":     "js",
+		"/client/run": "index",
+	}
+	for path, want := range tests {
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+		zhtest.AssertEqual(t, want, rec.Body.String())
+	}
+}
+
+func TestGroup_StaticDirServesAtRoot(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("dir-index"), 0o644); err != nil {
+		t.Fatalf("write index.html: %v", err)
+	}
+
+	v := newTestVersioning()
+	app := zerohttp.New()
+	v1 := v.Group(app, "v1")
+	v1.StaticDir(dir, zerohttp.StaticConfig{})
+
+	rec := httptest.NewRecorder()
+	app.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+	zhtest.AssertEqual(t, "dir-index", rec.Body.String())
 }
 
 func TestMiddleware_CustomErrorHandler(t *testing.T) {
