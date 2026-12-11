@@ -65,9 +65,10 @@ app.Group(func(api zh.Router) {
 })
 ```
 
-Group middleware runs for routes registered inside the group. Middleware added
-with `Use` applies to routes registered after the call, so call `Use` before
-registering routes.
+Group middleware runs for routes registered inside the group. Call `Use`
+before registering any routes in that scope or its nested groups. It panics
+otherwise, so middleware and the chain that handles 404 and 405 responses stay
+consistent.
 
 ## Per-route middleware
 
@@ -93,7 +94,9 @@ app.MethodNotAllowed(zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request)
 }))
 ```
 
-By default both return RFC 9457 Problem Details responses.
+By default both return RFC 9457 Problem Details responses. Set them on the root
+router. Calling either on a group panics, because a group has no path scope and
+the catch-all serves the whole router.
 
 ## Static files
 

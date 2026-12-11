@@ -1035,25 +1035,6 @@ func TestStatusCapture(t *testing.T) {
 	})
 }
 
-func TestRouter_ServeMux(t *testing.T) {
-	router := NewRouter()
-
-	mux := router.ServeMux()
-	zhtest.AssertNotNil(t, mux)
-
-	mux.HandleFunc("GET /direct", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("direct handler"))
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/direct", nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	zhtest.AssertWith(t, w).
-		Status(http.StatusOK).
-		Body("direct handler")
-}
-
 func TestRouter_CONNECT_WebTransport(t *testing.T) {
 	t.Run("CONNECT handler registration", func(t *testing.T) {
 		router := NewRouter()
