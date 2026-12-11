@@ -17,7 +17,7 @@ import (
 // and responds with 415 Unsupported Media Type on mismatch.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("mediatype.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("mediatype.New", cfg); ok {
 		c = user.withDefaults()
 	}
 

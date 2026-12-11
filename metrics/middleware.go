@@ -108,7 +108,7 @@ type Middleware struct {
 // Uses default config if none provided, or merges user config with defaults.
 func NewMiddleware(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("metrics.NewMiddleware", cfg); ok {
+	if user, ok := zconfig.SingleConfig("metrics.NewMiddleware", cfg); ok {
 		c = user.WithDefaults()
 	}
 

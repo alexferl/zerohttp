@@ -12,7 +12,7 @@ import (
 // New creates a request size limiting middleware with the provided configuration
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("requestbodysize.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("requestbodysize.New", cfg); ok {
 		c = user.WithDefaults()
 	}
 

@@ -83,7 +83,7 @@ func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) Revocatio
 
 func newStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) *StorageAdapter {
 	c := DefaultStorageAdapterConfig
-	if user, ok := zconfig.OneConfig("jwtauth.NewStorageAdapter", cfg); ok {
+	if user, ok := zconfig.SingleConfig("jwtauth.NewStorageAdapter", cfg); ok {
 		c = user.withDefaults()
 	}
 

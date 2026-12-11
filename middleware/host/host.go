@@ -22,7 +22,7 @@ import (
 //	})
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("host.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("host.New", cfg); ok {
 		c = user.withDefaults()
 	}
 

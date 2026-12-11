@@ -28,7 +28,7 @@ import (
 // methods, and coalesces concurrent misses.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("cache.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("cache.New", cfg); ok {
 		c = user.withDefaults()
 	}
 

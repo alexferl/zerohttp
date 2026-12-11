@@ -13,7 +13,7 @@ import (
 // New creates a tracer middleware with the provided configuration that traces HTTP requests
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("tracer.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("tracer.New", cfg); ok {
 		c = user.WithDefaults()
 	}
 

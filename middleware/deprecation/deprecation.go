@@ -16,7 +16,7 @@ import (
 // Link header with rel="deprecation" to matching responses.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("deprecation.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("deprecation.New", cfg); ok {
 		c = user.withDefaults()
 	}
 

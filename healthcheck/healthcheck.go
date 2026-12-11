@@ -103,7 +103,7 @@ func (c Config) withDefaults() Config {
 //	})
 func New(app *zh.Server, cfg ...Config) {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("healthcheck.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("healthcheck.New", cfg); ok {
 		c = user.withDefaults()
 	}
 	app.GET(c.LivenessEndpoint, c.LivenessHandler)

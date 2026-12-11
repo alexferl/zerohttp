@@ -11,7 +11,7 @@ import (
 // on every response to prevent caching and deletes ETag headers.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("nocache.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("nocache.New", cfg); ok {
 		c = user.withDefaults()
 	}
 

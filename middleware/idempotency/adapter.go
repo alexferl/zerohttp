@@ -78,7 +78,7 @@ func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) (Store, e
 	}
 
 	c := DefaultStorageAdapterConfig
-	if user, ok := zconfig.OneConfig("idempotency.NewStorageAdapter", cfg); ok {
+	if user, ok := zconfig.SingleConfig("idempotency.NewStorageAdapter", cfg); ok {
 		c = user.withDefaults()
 	}
 

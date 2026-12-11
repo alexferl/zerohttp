@@ -190,7 +190,7 @@ func (c Config) withDefaults() Config {
 // See package documentation for usage examples.
 func New(app *zh.Server, cfg ...Config) *PProf {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("pprof.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("pprof.New", cfg); ok {
 		c = user.withDefaults()
 	}
 

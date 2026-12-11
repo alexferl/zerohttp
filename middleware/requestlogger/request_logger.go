@@ -19,7 +19,7 @@ import (
 // The logger comes from [Config.Logger] and defaults to [slog.Default].
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("requestlogger.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("requestlogger.New", cfg); ok {
 		c = user.WithDefaults()
 	}
 

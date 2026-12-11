@@ -62,7 +62,7 @@ type StorageAdapter struct {
 // NewStorageAdapter creates a cache.Store from a storage.Storage.
 func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) Store {
 	c := DefaultStorageAdapterConfig
-	if user, ok := zconfig.OneConfig("cache.NewStorageAdapter", cfg); ok {
+	if user, ok := zconfig.SingleConfig("cache.NewStorageAdapter", cfg); ok {
 		c = user.withDefaults()
 	}
 	return &StorageAdapter{

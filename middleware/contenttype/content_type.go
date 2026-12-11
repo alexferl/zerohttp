@@ -14,7 +14,7 @@ import (
 // of request Content-Types otherwise responds with a 415 Unsupported Media Type status.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("contenttype.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("contenttype.New", cfg); ok {
 		c = user.withDefaults()
 	}
 

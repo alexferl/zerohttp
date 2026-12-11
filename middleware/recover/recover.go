@@ -24,7 +24,7 @@ import (
 // This middleware only catches actual panics from unexpected errors or explicit panic() calls.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("recover.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("recover.New", cfg); ok {
 		c = user.WithDefaults()
 	}
 

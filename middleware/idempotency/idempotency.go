@@ -24,7 +24,7 @@ import (
 // them for identical requests.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("idempotency.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("idempotency.New", cfg); ok {
 		c = user.withDefaults()
 	}
 

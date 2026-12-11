@@ -63,7 +63,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 // ActiveKeyID.
 func NewSigner(cfg ...Config) *Signer {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("signedurl.NewSigner", cfg); ok {
+	if user, ok := zconfig.SingleConfig("signedurl.NewSigner", cfg); ok {
 		c = user.withDefaults()
 	}
 	c = normalizeConfig(c)

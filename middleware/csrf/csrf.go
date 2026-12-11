@@ -36,7 +36,7 @@ const (
 // using the double-submit cookie pattern
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("csrf.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("csrf.New", cfg); ok {
 		c = user.withDefaults()
 	}
 

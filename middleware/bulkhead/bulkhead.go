@@ -33,7 +33,7 @@ import (
 //	}))
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("bulkhead.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("bulkhead.New", cfg); ok {
 		c = user.withDefaults()
 	}
 	c = normalizeConfig(c)

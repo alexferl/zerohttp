@@ -12,10 +12,10 @@ func OrDefault[T any](p *T, defaultVal T) T {
 	return *p
 }
 
-// OneConfig returns the single config from cfg and reports whether one was
+// SingleConfig returns the single config from cfg and reports whether one was
 // supplied. Constructors accept zero or one config; passing more is a
 // programming error and panics instead of silently dropping the extras.
-func OneConfig[T any](name string, cfg []T) (T, bool) {
+func SingleConfig[T any](name string, cfg []T) (T, bool) {
 	if len(cfg) > 1 {
 		panic(name + ": accepts at most one config, got " + strconv.Itoa(len(cfg)))
 	}

@@ -15,7 +15,7 @@ import (
 // New creates a basic authentication middleware with the provided configuration
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("basicauth.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("basicauth.New", cfg); ok {
 		c = user.withDefaults()
 	}
 

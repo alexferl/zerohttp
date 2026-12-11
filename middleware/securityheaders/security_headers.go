@@ -17,7 +17,7 @@ import (
 // that adds various security-related HTTP headers to responses
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("securityheaders.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("securityheaders.New", cfg); ok {
 		c = user.WithDefaults()
 	}
 

@@ -18,7 +18,7 @@ import (
 // Bad:   router.GET("/docs/", handler) // ServeMux handles the redirect
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("trailingslash.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("trailingslash.New", cfg); ok {
 		c = user.withDefaults()
 	}
 

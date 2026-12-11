@@ -165,7 +165,7 @@ var preferencesKey = contextKey{}
 // context, where handlers can retrieve it with FromContext.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
-	if user, ok := zconfig.OneConfig("prefer.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig("prefer.New", cfg); ok {
 		c = user.withDefaults()
 	}
 
