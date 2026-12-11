@@ -137,30 +137,10 @@ type Config struct {
 	Logger *slog.Logger
 
 	// DisableBuiltinMiddlewares disables the built-in middleware chain when true.
-	// Set ExtraMiddlewares to provide a replacement chain; a non-nil
-	// ExtraMiddlewares is still applied when this is true.
+	// Middleware added with Pre and route middleware are still applied, so
+	// they can provide a replacement chain.
 	// Default: false (built-in middlewares are enabled)
 	DisableBuiltinMiddlewares bool
-
-	// ExtraMiddlewares adds middleware to the server-level chain that wraps
-	// the router, so it also runs for 404 responses and pre-router errors.
-	// If nil, the built-in middlewares are used. If non-nil, these middleware
-	// run after the built-in middlewares, unless DisableBuiltinMiddlewares is
-	// true, in which case only this list is used.
-	// Default: nil (means use built-in middlewares)
-	ExtraMiddlewares []MiddlewareFunc
-
-	// ServerMiddleware wraps the router before routing. It runs inside the
-	// server-level default middleware chain, so responses it writes still get
-	// request IDs, security headers, request logging, metrics, and panic
-	// recovery. Unlike Router.Use, it is not tied to a registered route.
-	//
-	// It is included in RouteMiddleware introspection, so OpenAPI security
-	// inference can see authentication middleware installed here.
-	//
-	// Middleware is applied in order, so the first entry is the outermost.
-	// Default: nil
-	ServerMiddleware []MiddlewareFunc
 
 	// Recover holds the configuration for the panic recovery middleware.
 	Recover recover.Config
@@ -448,7 +428,6 @@ func DefaultConfig() Config {
 			RedirectHTTP: new(true),
 		},
 		DisableBuiltinMiddlewares: false,
-		ExtraMiddlewares:          nil, // means use BuiltinMiddlewares
 		Recover:                   recover.DefaultConfig(),
 		RequestBodySize:           requestbodysize.DefaultConfig(),
 		RequestID:                 requestid.DefaultConfig(),
@@ -479,12 +458,6 @@ func (c Config) withDefaults() Config {
 	}
 	if c.DisableBuiltinMiddlewares {
 		d.DisableBuiltinMiddlewares = true
-	}
-	if c.ExtraMiddlewares != nil {
-		d.ExtraMiddlewares = slices.Clone(c.ExtraMiddlewares)
-	}
-	if c.ServerMiddleware != nil {
-		d.ServerMiddleware = slices.Clone(c.ServerMiddleware)
 	}
 	d.Recover = c.Recover.WithDefaults()
 	d.RequestBodySize = c.RequestBodySize.WithDefaults()

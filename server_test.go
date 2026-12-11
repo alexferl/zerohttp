@@ -106,17 +106,14 @@ func TestNew_MiddlewareScenarios(t *testing.T) {
 		})
 	}
 
-	server := New(Config{
-		DisableBuiltinMiddlewares: true,
-		ExtraMiddlewares:          []MiddlewareFunc{customMiddleware},
-	})
+	server := New(Config{DisableBuiltinMiddlewares: true})
+	server.Pre(customMiddleware)
 
 	zhtest.AssertNotNil(t, server)
 
-	// Test with custom default middlewares combined with defaults
-	server2 := New(Config{
-		ExtraMiddlewares: []MiddlewareFunc{customMiddleware},
-	})
+	// Test with Pre middleware combined with the built-ins
+	server2 := New()
+	server2.Pre(customMiddleware)
 
 	zhtest.AssertNotNil(t, server2)
 }

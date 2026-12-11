@@ -53,21 +53,19 @@ app := zh.New(zh.Config{
 })
 ```
 
-You can also replace the built-in chain while keeping your own chain:
+You can also replace the built-in chain and install your own server-level
+middleware:
 
 ```go
-app := zh.New(zh.Config{
-    DisableBuiltinMiddlewares: true,
-    ExtraMiddlewares: []zh.MiddlewareFunc{
-        requestid.New(),
-        recover.New(),
-    },
-})
+app := zh.New(zh.Config{DisableBuiltinMiddlewares: true})
+app.Pre(
+    requestid.New(),
+    recover.New(),
+)
 ```
 
-Server-level middleware wraps the router, so it also runs for 404 responses and
-pre-router errors. Use `ServerMiddleware` for that; use `Use` for route-level
-middleware.
+`Pre` middleware wraps the router, so it runs before routing and also for 404
+responses and pre-router errors. Use `Use` for route-level middleware.
 
 ## Writing middleware
 

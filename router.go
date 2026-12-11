@@ -327,10 +327,10 @@ type RouteInspector interface {
 	RouteHandler(method, pattern string) (http.Handler, bool)
 
 	// RouteMiddleware returns the middleware chain applied to the given method
-	// and registered path pattern. The chain includes the built-in server-level
-	// default middleware, Config.ExtraMiddlewares, Config.ServerMiddleware,
-	// the router's global middleware at registration time, followed by any
-	// route-specific middleware, in execution order.
+	// and registered path pattern. The chain includes the built-in and optional
+	// server-level middleware, middleware added with Pre, the router's global
+	// middleware at registration time, followed by any route-specific
+	// middleware, in execution order.
 	//
 	// Middleware applied by manually wrapping the server or router in your own
 	// handler is not visible to introspection.
@@ -390,8 +390,9 @@ type defaultRouter struct {
 	chain []MiddlewareFunc
 
 	// defaultChain contains the server-level middleware applied around the
-	// router (defaults, BuiltinMiddlewares, and ServerMiddleware). It is not
-	// applied per route; it is kept for RouteMiddleware introspection.
+	// router (built-ins, optional metrics and tracing, and middleware added
+	// with Pre). It is not applied per route; it is kept for RouteMiddleware
+	// introspection.
 	defaultChain []MiddlewareFunc
 
 	// handlerMu protects notFoundHandler and methodNotAllowedHandler.

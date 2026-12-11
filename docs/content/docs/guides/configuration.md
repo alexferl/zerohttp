@@ -91,28 +91,27 @@ app := zh.New(zh.Config{
 Disable them all, or replace the chain:
 
 ```go
-app := zh.New(zh.Config{
-    DisableBuiltinMiddlewares: true,
-    ExtraMiddlewares: []zh.MiddlewareFunc{
-        requestid.New(),
-        recover.New(),
-    },
-})
+app := zh.New(zh.Config{DisableBuiltinMiddlewares: true})
+app.Pre(
+    requestid.New(),
+    recover.New(),
+)
 ```
 
-## Server middleware
+## Pre-routing middleware
 
-`ServerMiddleware` wraps the router before routing. Unlike `Use`, it also runs
-for unmatched routes and pre-router errors:
+`app.Pre` installs middleware that wraps the router before routing. Unlike
+`Use`, it also runs for unmatched routes and pre-router errors, and it can
+rewrite the request path before the router selects a route:
 
 ```go
-reg := metrics.NewRegistry()
+app := zh.New()
+app.Pre(
+    versioningMiddleware,
+    authMiddleware,
+)
 
-app := zh.New(zh.Config{
-    ServerMiddleware: []zh.MiddlewareFunc{
-        metrics.NewMiddleware(metrics.Config{Registry: reg}),
-    },
-})
+app.Use(routeOnlyMiddleware)
 ```
 
 ## Defaults and unset fields
