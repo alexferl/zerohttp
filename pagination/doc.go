@@ -17,12 +17,23 @@
 //	        return err
 //	    }
 //
-//	    params := req.Request.Params().Defaults()
-//	    items, total := fetchItems(params.Offset(), params.PerPage)
+//	    params := req.Params()
+//	    limit, skip := params.LimitSkip()
+//	    items, total := fetchItems(limit, skip)
 //
 //	    params.WriteHeaders(w, r.URL, total)
 //	    return zh.R.JSON(w, http.StatusOK, items)
 //	}
+//
+// Defaults and limits are applied by Defaults, Offset, LimitSkip, TotalPages,
+// Headers, and WriteHeaders, so the values used for the query and the response
+// headers always agree. DefaultPerPage and DefaultMaxPerPage are constants.
+//
+// Use Config when a handler needs different defaults:
+//
+//	cfg := pagination.Config{PerPage: 50, MaxPerPage: 200}
+//	limit, skip := cfg.LimitSkip(params)
+//	cfg.WriteHeaders(w, r.URL, params, total)
 //
 // Response Headers:
 //

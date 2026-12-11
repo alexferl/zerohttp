@@ -3,6 +3,9 @@ package pagination
 import (
 	"net/http/httptest"
 	"net/url"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
@@ -46,15 +49,7 @@ func TestRequest_Params(t *testing.T) {
 	}
 }
 
-func TestDefaultPerPage(t *testing.T) {
-	// Save original values and restore after test
-	originalDefault := DefaultPerPage
-	originalMax := DefaultMaxPerPage
-	defer func() {
-		DefaultPerPage = originalDefault
-		DefaultMaxPerPage = originalMax
-	}()
-
+func TestConfig_DefaultPerPage(t *testing.T) {
 	tests := []struct {
 		name           string
 		defaultPerPage int
@@ -83,22 +78,14 @@ func TestDefaultPerPage(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			DefaultPerPage = tt.defaultPerPage
-			result := tt.input.Defaults()
+			cfg := Config{PerPage: tt.defaultPerPage}
+			result := cfg.Defaults(tt.input)
 			zhtest.AssertEqual(t, tt.expectedPage, result.PerPage)
 		})
 	}
 }
 
-func TestDefaultMaxPerPage(t *testing.T) {
-	// Save original values and restore after test
-	originalDefault := DefaultPerPage
-	originalMax := DefaultMaxPerPage
-	defer func() {
-		DefaultPerPage = originalDefault
-		DefaultMaxPerPage = originalMax
-	}()
-
+func TestConfig_DefaultMaxPerPage(t *testing.T) {
 	tests := []struct {
 		name        string
 		maxPerPage  int
@@ -129,12 +116,18 @@ func TestDefaultMaxPerPage(t *testing.T) {
 			input:       Params{Page: 1, PerPage: 50},
 			expectedMax: 50,
 		},
+		{
+			name:        "default per page is capped by max",
+			maxPerPage:  10,
+			input:       Params{Page: 1},
+			expectedMax: 10,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			DefaultMaxPerPage = tt.maxPerPage
-			result := tt.input.Defaults()
+			cfg := Config{MaxPerPage: tt.maxPerPage}
+			result := cfg.Defaults(tt.input)
 			zhtest.AssertEqual(t, tt.expectedMax, result.PerPage)
 		})
 	}
@@ -234,6 +227,60 @@ func TestParams_LimitSkip(t *testing.T) {
 
 	zhtest.AssertEqual(t, 25, limit)
 	zhtest.AssertEqual(t, 50, skip)
+}
+
+func TestParams_LimitSkip_AppliesDefaults(t *testing.T) {
+	tests := []struct {
+		name      string
+		params    Params
+		wantLimit int
+		wantSkip  int
+	}{
+		{
+			name:      "zero values use defaults",
+			params:    Params{},
+			wantLimit: DefaultPerPage,
+			wantSkip:  0,
+		},
+		{
+			name:      "page only uses default per page",
+			params:    Params{Page: 3},
+			wantLimit: DefaultPerPage,
+			wantSkip:  50,
+		},
+		{
+			name:      "negative per page uses default",
+			params:    Params{Page: 2, PerPage: -1},
+			wantLimit: DefaultPerPage,
+			wantSkip:  DefaultPerPage,
+		},
+		{
+			name:      "per page above max is capped",
+			params:    Params{Page: 2, PerPage: 500},
+			wantLimit: DefaultMaxPerPage,
+			wantSkip:  DefaultMaxPerPage,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			limit, skip := tt.params.LimitSkip()
+			zhtest.AssertEqual(t, tt.wantLimit, limit)
+			zhtest.AssertEqual(t, tt.wantSkip, skip)
+		})
+	}
+}
+
+func TestConfig_LimitSkip(t *testing.T) {
+	cfg := Config{PerPage: 10, MaxPerPage: 20}
+
+	limit, skip := cfg.LimitSkip(Params{Page: 3})
+	zhtest.AssertEqual(t, 10, limit)
+	zhtest.AssertEqual(t, 20, skip)
+
+	limit, skip = cfg.LimitSkip(Params{Page: 3, PerPage: 100})
+	zhtest.AssertEqual(t, 20, limit)
+	zhtest.AssertEqual(t, 40, skip)
 }
 
 func TestParams_TotalPages(t *testing.T) {
@@ -471,6 +518,110 @@ func TestParams_WriteHeaders_SinglePage(t *testing.T) {
 
 	zhtest.AssertEmpty(t, headers.Get(httpx.HeaderXPrevPage))
 	zhtest.AssertEmpty(t, headers.Get(httpx.HeaderXNextPage))
+}
+
+func TestParams_Headers_AppliesDefaults(t *testing.T) {
+	headers := Params{}.Headers(50)
+
+	zhtest.AssertEqual(t, 1, headers.Page)
+	zhtest.AssertEqual(t, DefaultPerPage, headers.PerPage)
+	totalPages := 50 / DefaultPerPage
+	if 50%DefaultPerPage != 0 {
+		totalPages++
+	}
+	zhtest.AssertEqual(t, totalPages, headers.TotalPages)
+	zhtest.AssertTrue(t, headers.HasNext)
+	zhtest.AssertEqual(t, 2, headers.NextPage)
+}
+
+func TestConfig_Headers(t *testing.T) {
+	cfg := Config{PerPage: 10, MaxPerPage: 20}
+	headers := cfg.Headers(Params{PerPage: 100}, 95)
+
+	zhtest.AssertEqual(t, 1, headers.Page)
+	zhtest.AssertEqual(t, 20, headers.PerPage)
+	zhtest.AssertEqual(t, 5, headers.TotalPages)
+	zhtest.AssertTrue(t, headers.HasNext)
+	zhtest.AssertEqual(t, 2, headers.NextPage)
+}
+
+func TestParams_WriteHeaders_AppliesDefaults(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Params{}.WriteHeaders(rec, mustParseURL(t, "http://example.com/items"), 50)
+
+	headers := rec.Header()
+	zhtest.AssertEqual(t, "50", headers.Get(httpx.HeaderXTotal))
+	zhtest.AssertEqual(t, "2", headers.Get(httpx.HeaderXTotalPages))
+	zhtest.AssertEqual(t, "1", headers.Get(httpx.HeaderXPage))
+	zhtest.AssertEqual(t, strconv.Itoa(DefaultPerPage), headers.Get(httpx.HeaderXPerPage))
+	zhtest.AssertEqual(t, "2", headers.Get(httpx.HeaderXNextPage))
+	zhtest.AssertTrue(t, strings.Contains(headers.Get(httpx.HeaderLink), "per_page="+strconv.Itoa(DefaultPerPage)))
+}
+
+func TestParams_WriteHeaders_NilURL(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Params{}.WriteHeaders(rec, nil, 50)
+
+	headers := rec.Header()
+	zhtest.AssertEqual(t, "50", headers.Get(httpx.HeaderXTotal))
+	zhtest.AssertEqual(t, "2", headers.Get(httpx.HeaderXTotalPages))
+	zhtest.AssertEqual(t, "1", headers.Get(httpx.HeaderXPage))
+	zhtest.AssertEmpty(t, headers.Get(httpx.HeaderLink))
+}
+
+func TestConfig_WriteHeaders(t *testing.T) {
+	cfg := Config{PerPage: 10, MaxPerPage: 20}
+	rec := httptest.NewRecorder()
+	cfg.WriteHeaders(rec, mustParseURL(t, "http://example.com/items?search=x"), Params{PerPage: 100}, 95)
+
+	headers := rec.Header()
+	zhtest.AssertEqual(t, "95", headers.Get(httpx.HeaderXTotal))
+	zhtest.AssertEqual(t, "5", headers.Get(httpx.HeaderXTotalPages))
+	zhtest.AssertEqual(t, "20", headers.Get(httpx.HeaderXPerPage))
+	zhtest.AssertEqual(t, "2", headers.Get(httpx.HeaderXNextPage))
+	link := headers.Get(httpx.HeaderLink)
+	zhtest.AssertTrue(t, strings.Contains(link, "per_page=20"))
+	zhtest.AssertTrue(t, strings.Contains(link, "search=x"))
+}
+
+func TestConfig_ConcurrentUse(t *testing.T) {
+	cfg := Config{PerPage: 20, MaxPerPage: 50}
+	params := Params{Page: 2}
+	u := mustParseURL(t, "http://example.com/items")
+
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			for range 100 {
+				_ = cfg.Defaults(params)
+				_ = cfg.Offset(params)
+				_, _ = cfg.LimitSkip(params)
+				_ = cfg.TotalPages(params, 100)
+				_ = cfg.Headers(params, 100)
+				_ = cfg.BuildLinkHeader(u, 2, 0, 5)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func mustParseURL(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatalf("url.Parse(%q) error = %v", raw, err)
+	}
+	return u
+}
+
+func TestBuildLinkHeader_NilURL(t *testing.T) {
+	zhtest.AssertEmpty(t, BuildLinkHeader(nil, 1, 20, 5))
+}
+
+func TestBuildLinkHeader_DefaultPerPage(t *testing.T) {
+	u := mustParseURL(t, "http://example.com/items")
+	got := BuildLinkHeader(u, 1, 0, 5)
+	zhtest.AssertTrue(t, strings.Contains(got, "per_page="+strconv.Itoa(DefaultPerPage)))
 }
 
 func TestBuildLinkHeader(t *testing.T) {
