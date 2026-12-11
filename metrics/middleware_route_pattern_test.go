@@ -15,8 +15,8 @@ func TestMiddleware_RoutePattern(t *testing.T) {
 		SizeBuckets:     []float64{100},
 		// PathLabelFunc is the fallback when RoutePattern has no match.
 		PathLabelFunc: func(string) string { return "fallback" },
-		RoutePattern: func(method, path string) (string, bool) {
-			if method == http.MethodGet && path == "/users/42" {
+		RoutePattern: func(r *http.Request) (string, bool) {
+			if r.Method == http.MethodGet && r.URL.Path == "/users/42" {
 				return "/users/{id}", true
 			}
 			return "", false
@@ -46,7 +46,7 @@ func TestMiddleware_UnmatchedPathsUseConstant(t *testing.T) {
 		DurationBuckets: []float64{0.001},
 		SizeBuckets:     []float64{100},
 		PathLabelFunc:   func(p string) string { return p },
-		RoutePattern: func(method, path string) (string, bool) {
+		RoutePattern: func(r *http.Request) (string, bool) {
 			return "", false
 		},
 	}
@@ -70,8 +70,8 @@ func TestMiddleware_HeadUsesGetRoutePattern(t *testing.T) {
 		DurationBuckets: []float64{0.001},
 		SizeBuckets:     []float64{100},
 		PathLabelFunc:   func(p string) string { return p },
-		RoutePattern: func(method, path string) (string, bool) {
-			if method == http.MethodGet && path == "/users/42" {
+		RoutePattern: func(r *http.Request) (string, bool) {
+			if r.Method == http.MethodGet && r.URL.Path == "/users/42" {
 				return "/users/{id}", true
 			}
 			return "", false

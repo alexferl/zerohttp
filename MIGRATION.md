@@ -202,6 +202,33 @@ handler := versioningMiddleware(app)
 The router cannot be replaced after `zh.New`, so routing and introspection
 always observe the same router.
 
+### Route matching and introspection
+
+`RoutePattern` now takes the request so it can report the pattern ServeMux
+actually matched:
+
+```go
+pattern, ok := app.RoutePattern(r)
+```
+
+Use `RoutePatternPath` when only a method and path are available. It is an
+approximation that resolves against the same ServeMux semantics but cannot see
+the pattern matched by an in-flight request.
+
+The `RoutePattern` callback in `metrics.Config` has the same request-based
+signature:
+
+```go
+metrics.New(metrics.Config{
+    RoutePattern: func(r *http.Request) (string, bool) { ... },
+})
+```
+
+Route matching now follows ServeMux semantics. Trailing-slash patterns
+register a subtree, `{$}` matches only the end of the path, and `{name...}` is
+the only wildcard form. A trailing bare `...` segment is no longer treated as
+a wildcard; use `{rest...}` instead.
+
 ### Server lifecycle
 
 `Start` now takes a context and is the only high-level entry point. It runs the

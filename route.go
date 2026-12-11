@@ -55,43 +55,33 @@ func (r *defaultRouter) Routes() []Route {
 	return routes
 }
 
-// RoutePattern returns the registered path pattern that matches the given
-// method and concrete path, e.g. "/users/{id}" for GET /users/42.
+// RoutePattern returns the registered path pattern for the request, e.g.
+// "/users/{id}" for GET /users/42.
 //
-// It is intended for low-cardinality labels in metrics and logs. When several
-// patterns match, the most specific one (the one with the most literal
-// segments) is returned. It returns false when no route is registered for the
-// method and path.
+// When the request has already been routed by the server, the pattern
+// ServeMux matched is returned. Before routing, the request is resolved
+// against the same ServeMux semantics used for dispatch. Implicit HEAD
+// requests resolve to their GET route, and OPTIONS requests resolve to the
+// path's route because the router generates OPTIONS responses automatically.
+// Unmatched requests return false.
+//
+// It is intended for low-cardinality labels in metrics and logs.
 //
 // Example:
 //
-//	pattern, ok := app.RoutePattern(r.Method, r.URL.Path)
-func (r *defaultRouter) RoutePattern(method, path string) (string, bool) {
-	r.routesMu.RLock()
-	defer r.routesMu.RUnlock()
+//	pattern, ok := app.RoutePattern(r)
+func (r *defaultRouter) RoutePattern(req *http.Request) (string, bool) {
+	return r.match.resolveRequest(req)
+}
 
-	// Fast path: exact match for static routes.
-	if methods, ok := r.registeredRoutes[path]; ok {
-		if methods[method] {
-			return path, true
-		}
-		return "", false
-	}
-
-	// Parameterized match. Prefer the most specific pattern when several match.
-	var best string
-	bestScore := 0
-	for pattern, methods := range r.registeredRoutes {
-		if !methods[method] || !matchPattern(pattern, path) {
-			continue
-		}
-		score := patternSpecificity(pattern)
-		if best == "" || score > bestScore || (score == bestScore && pattern < best) {
-			best, bestScore = pattern, score
-		}
-	}
-
-	return best, best != ""
+// RoutePatternPath returns the registered path pattern for a method and
+// concrete path, e.g. "/users/{id}" for GET /users/42.
+//
+// It is an approximation of [RoutePattern] for callers that do not have a
+// request: it cannot see the pattern ServeMux matched. Prefer RoutePattern
+// whenever a request is available.
+func (r *defaultRouter) RoutePatternPath(method, path string) (string, bool) {
+	return r.match.resolveMethod(method, path)
 }
 
 // RouteHandler returns the handler registered for the given method and
@@ -130,15 +120,21 @@ func (r *defaultRouter) RouteMiddleware(method, pattern string) []MiddlewareFunc
 	return append(defaults, chain...)
 }
 
-// patternSpecificity scores a pattern by how specific it is. Literal segments
-// score higher than parameters, which score higher than wildcards.
+// patternSpecificity scores a path pattern by how specific it is. Literal
+// segments score higher than parameters, which score higher than wildcards.
+// It is only used to pick a deterministic representative when a concrete path
+// matches patterns registered for different methods; ServeMux itself decides
+// which route handles a request.
 func patternSpecificity(pattern string) int {
 	score := 0
 	for segment := range strings.SplitSeq(strings.Trim(pattern, "/"), "/") {
 		switch {
 		case segment == "":
 			continue
-		case segment == "..." || (strings.HasPrefix(segment, "{") && strings.HasSuffix(segment, "...}")):
+		case segment == "{$}":
+			// Matches only the end of the path, so it behaves like a literal.
+			score++
+		case strings.HasSuffix(segment, "...}") && strings.HasPrefix(segment, "{"):
 			score -= 2
 		case strings.HasPrefix(segment, "{") && strings.HasSuffix(segment, "}"):
 			score--
