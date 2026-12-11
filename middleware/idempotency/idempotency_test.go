@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
+	"net/textproto"
 	"strings"
 	"testing"
 	"time"
@@ -1107,4 +1109,61 @@ func TestIdempotency_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 			IncludedPaths: []string{"/api"},
 		})
 	})
+}
+
+type tracedResponse struct {
+	status int
+	oneXX  []int
+	body   string
+	header http.Header
+}
+
+func doTracedRequest(t *testing.T, handler http.Handler, method string, header http.Header) tracedResponse {
+	t.Helper()
+
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	var oneXX []int
+	trace := &httptrace.ClientTrace{
+		Got1xxResponse: func(code int, _ textproto.MIMEHeader) error {
+			oneXX = append(oneXX, code)
+			return nil
+		},
+	}
+	req, err := http.NewRequestWithContext(
+		httptrace.WithClientTrace(context.Background(), trace),
+		method, srv.URL+"/", nil,
+	)
+	zhtest.AssertNoError(t, err)
+	req.Header = header.Clone()
+
+	resp, err := http.DefaultClient.Do(req)
+	zhtest.AssertNoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(resp.Body)
+	zhtest.AssertNoError(t, err)
+
+	return tracedResponse{
+		status: resp.StatusCode,
+		oneXX:  oneXX,
+		body:   string(body),
+		header: resp.Header.Clone(),
+	}
+}
+
+func TestIdempotency_EarlyHintsForwardedOnce(t *testing.T) {
+	handler := New(Config{TTL: time.Hour})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add(httpx.HeaderLink, `</style.css>; rel="preload"; as="style"`)
+		w.WriteHeader(http.StatusEarlyHints)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte("created"))
+	}))
+
+	header := http.Header{httpx.HeaderIdempotencyKey: {"trace"}}
+	resp := doTracedRequest(t, handler, http.MethodPost, header)
+	zhtest.AssertEqual(t, http.StatusCreated, resp.status)
+	zhtest.AssertEqual(t, []int{http.StatusEarlyHints}, resp.oneXX)
+	zhtest.AssertEqual(t, "created", resp.body)
 }

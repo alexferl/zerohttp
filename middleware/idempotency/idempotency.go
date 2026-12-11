@@ -207,6 +207,13 @@ var skippedReplayHeaders = map[string]struct{}{
 }
 
 func (i *idempotencyResponseRecorder) WriteHeader(statusCode int) {
+	// Informational responses are forwarded once and never become the cached
+	// final status or headers of the idempotency record.
+	if rwutil.IsInformational(statusCode) {
+		i.ResponseWriter.WriteHeader(statusCode)
+		return
+	}
+
 	if i.HasWritten {
 		return
 	}

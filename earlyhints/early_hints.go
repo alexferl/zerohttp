@@ -33,10 +33,10 @@
 //
 // # Middleware
 //
-// The framework's response writer helpers forward 1xx responses immediately,
-// so Early Hints work with middleware built on them. Middleware with its own
-// response writer may treat 103 as the final status; avoid such middleware on
-// routes that send Early Hints.
+// The framework's first-party middleware forwards 1xx responses immediately,
+// so Early Hints work with the default stack. Third-party middleware with its
+// own response writer may treat 103 as the final status; verify such middleware
+// on routes that send Early Hints.
 package earlyhints
 
 import (

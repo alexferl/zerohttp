@@ -15,6 +15,7 @@ import (
 	"github.com/alexferl/zerohttp/httpx"
 	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/internal/mwutil"
+	"github.com/alexferl/zerohttp/internal/rwutil"
 	"github.com/alexferl/zerohttp/metrics"
 )
 
@@ -302,6 +303,13 @@ func (cw *compressResponseWriter) shouldCompress(code int) bool {
 }
 
 func (cw *compressResponseWriter) WriteHeader(code int) {
+	// Informational responses are sent immediately and do not commit the
+	// final status or select a compression encoding.
+	if rwutil.IsInformational(code) {
+		cw.ResponseWriter.WriteHeader(code)
+		return
+	}
+
 	if cw.wroteHeader {
 		return
 	}
