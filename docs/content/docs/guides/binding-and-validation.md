@@ -137,6 +137,10 @@ zerohttp ships with a built-in validator supporting common rules, including
 `gte`, `lte`, and numeric comparisons. Validation errors include the field and
 message, which is what the automatic 422 response renders.
 
+Validation error keys use the `json` tag name when present, otherwise the
+snake_case form of the Go field name. Form and query binding use the same
+fallback, so the error key matches the input key.
+
 You can swap the validator through `zh.Config.Validator` if you prefer a
 different implementation. The configured
 validator applies to `zh.BindAndValidate` and typed OpenAPI handlers on that

@@ -264,7 +264,7 @@ func TestEachValidator(t *testing.T) {
 					if tt.errIdx >= 0 {
 						var ve ValidationErrors
 						zhtest.AssertTrue(t, errors.As(err, &ve))
-						fieldName := "Tags[" + string(rune('0'+tt.errIdx)) + "]"
+						fieldName := "tags[" + string(rune('0'+tt.errIdx)) + "]"
 						zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors(fieldName)))
 					}
 				} else {
@@ -297,7 +297,7 @@ func TestEachValidator(t *testing.T) {
 					if tt.errIdx >= 0 {
 						var ve ValidationErrors
 						zhtest.AssertTrue(t, errors.As(err, &ve))
-						fieldName := "Emails[" + string(rune('0'+tt.errIdx)) + "]"
+						fieldName := "emails[" + string(rune('0'+tt.errIdx)) + "]"
 						zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors(fieldName)))
 					}
 				} else {
@@ -356,7 +356,7 @@ func TestEachValidator(t *testing.T) {
 					if tt.errIdx >= 0 {
 						var ve ValidationErrors
 						zhtest.AssertTrue(t, errors.As(err, &ve))
-						fieldName := "Tags[" + string(rune('0'+tt.errIdx)) + "]"
+						fieldName := "tags[" + string(rune('0'+tt.errIdx)) + "]"
 						zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors(fieldName)))
 					}
 				} else {
@@ -450,13 +450,13 @@ func TestEachValidator(t *testing.T) {
 				name:     "invalid score",
 				grades:   map[string]ScoreEntry{"math": {Score: 105, Name: "Math"}},
 				wantErr:  true,
-				errField: "Grades[math].Score",
+				errField: "grades[math].score",
 			},
 			{
 				name:     "missing required",
 				grades:   map[string]ScoreEntry{"math": {Score: 90, Name: ""}},
 				wantErr:  true,
-				errField: "Grades[math].Name",
+				errField: "grades[math].name",
 			},
 		}
 		for _, tt := range tests {
@@ -497,13 +497,13 @@ func TestEachValidator(t *testing.T) {
 				name:     "score too low",
 				scores:   map[string]int{"math": -5, "science": 85},
 				wantErr:  true,
-				errField: "Scores[math]",
+				errField: "scores[math]",
 			},
 			{
 				name:     "score too high",
 				scores:   map[string]int{"math": 90, "science": 105},
 				wantErr:  true,
-				errField: "Scores[science]",
+				errField: "scores[science]",
 			},
 			{
 				name:    "empty map",

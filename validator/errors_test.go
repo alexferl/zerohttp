@@ -27,8 +27,8 @@ func TestValidationErrors_MissingRequired(t *testing.T) {
 	zhtest.AssertError(t, err)
 	var ve ValidationErrors
 	zhtest.AssertTrue(t, errors.As(err, &ve))
-	zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors("Name")))
-	zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors("Email")))
+	zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors("name")))
+	zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors("email")))
 }
 
 func TestValidationErrors_InvalidEmail(t *testing.T) {
@@ -37,7 +37,7 @@ func TestValidationErrors_InvalidEmail(t *testing.T) {
 	zhtest.AssertError(t, err)
 	var ve ValidationErrors
 	errors.As(err, &ve)
-	errs := ve.FieldErrors("Email")
+	errs := ve.FieldErrors("email")
 	found := false
 	for _, e := range errs {
 		if strings.Contains(e, "invalid email") {
@@ -54,7 +54,7 @@ func TestValidationErrors_MinLength(t *testing.T) {
 	zhtest.AssertError(t, err)
 	var ve ValidationErrors
 	errors.As(err, &ve)
-	errs := ve.FieldErrors("Name")
+	errs := ve.FieldErrors("name")
 	found := false
 	for _, e := range errs {
 		if strings.Contains(e, "at least 2") {
@@ -71,7 +71,7 @@ func TestValidationErrors_MaxLength(t *testing.T) {
 	zhtest.AssertError(t, err)
 	var ve ValidationErrors
 	errors.As(err, &ve)
-	errs := ve.FieldErrors("Name")
+	errs := ve.FieldErrors("name")
 	found := false
 	for _, e := range errs {
 		if strings.Contains(e, "at most 50") {
@@ -88,9 +88,9 @@ func TestValidationErrors_Multiple(t *testing.T) {
 	zhtest.AssertError(t, err)
 	var ve ValidationErrors
 	errors.As(err, &ve)
-	zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors("Name")))
-	zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors("Email")))
-	zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors("Age")))
+	zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors("name")))
+	zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors("email")))
+	zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors("age")))
 }
 
 func TestValidationErrors_Error(t *testing.T) {

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"go.zerohttp.dev/zerohttp/v2/internal/naming"
 )
 
 var (
@@ -267,7 +269,7 @@ func collectCandidates(root reflect.Type, tagName string, class fieldClass) ([]f
 
 				tagged := name != ""
 				if name == "" {
-					name = camelToSnake(sf.Name)
+					name = naming.SnakeCase(sf.Name)
 				}
 
 				candidates = append(candidates, fieldCandidate{
@@ -362,16 +364,4 @@ func isStructOrPointerToStruct(t reflect.Type) bool {
 		return t.Elem().Kind() == reflect.Struct
 	}
 	return t.Kind() == reflect.Struct
-}
-
-// camelToSnake converts CamelCase to snake_case.
-func camelToSnake(s string) string {
-	var result strings.Builder
-	for i, r := range s {
-		if i > 0 && r >= 'A' && r <= 'Z' {
-			result.WriteByte('_')
-		}
-		result.WriteRune(r)
-	}
-	return strings.ToLower(result.String())
 }

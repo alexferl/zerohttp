@@ -239,7 +239,7 @@ func TestMinMaxOnUnsupportedTypes(t *testing.T) {
 		var ve ValidationErrors
 		ok := errors.As(err, &ve)
 		zhtest.AssertTrue(t, ok)
-		errs := ve.FieldErrors("Value")
+		errs := ve.FieldErrors("value")
 		zhtest.AssertNotEqual(t, 0, len(errs))
 		// Verify error message mentions min
 		if len(errs) > 0 {
@@ -257,7 +257,7 @@ func TestMinMaxOnUnsupportedTypes(t *testing.T) {
 		var ve ValidationErrors
 		ok := errors.As(err, &ve)
 		zhtest.AssertTrue(t, ok)
-		errs := ve.FieldErrors("Value")
+		errs := ve.FieldErrors("value")
 		zhtest.AssertNotEqual(t, 0, len(errs))
 		// Verify error message mentions max
 		if len(errs) > 0 {

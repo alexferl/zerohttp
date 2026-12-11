@@ -22,12 +22,20 @@ type validatedFieldInfo struct {
 	isSlice    bool
 	isArray    bool
 	isMap      bool
+
+	// nestedType is the struct type reached by recursing into this field, or
+	// nil when the field cannot contain struct values.
+	nestedType reflect.Type
 }
 
 // typeInfo stores cached reflection information for a struct type.
 type typeInfo struct {
+	typ               reflect.Type
 	fields            []validatedFieldInfo
 	hasCustomValidate bool
+
+	needsValidationOnce  sync.Once
+	needsValidationValue bool
 }
 
 // typeRegistry caches reflection information for struct types using sync.Map.
@@ -66,6 +74,7 @@ var timeType = reflect.TypeFor[time.Time]()
 // analyzeType analyzes a struct type and extracts all field information.
 func (tr *typeRegistry) analyzeType(t reflect.Type) *typeInfo {
 	info := &typeInfo{
+		typ:    t,
 		fields: make([]validatedFieldInfo, 0, t.NumField()),
 	}
 
@@ -100,19 +109,25 @@ func (tr *typeRegistry) analyzeType(t reflect.Type) *typeInfo {
 			isPtr:      isPtr,
 		}
 
-		// Set type flags after unwrapping pointer
-		// Only set these for non-embedded fields; embedded fields have separate handling
-		if !fi.isEmbedded {
+		// Set type flags after unwrapping pointer.
+		// Only set these for non-embedded fields; embedded fields have separate handling.
+		if fi.isEmbedded {
+			fi.nestedType = fieldType
+		} else {
 			switch fieldType.Kind() {
 			case reflect.Struct:
 				fi.isStruct = true
 				fi.isTimeTime = fieldType == timeType
+				fi.nestedType = fieldType
 			case reflect.Slice:
 				fi.isSlice = true
+				fi.nestedType = structElemType(fieldType.Elem())
 			case reflect.Array:
 				fi.isArray = true
+				fi.nestedType = structElemType(fieldType.Elem())
 			case reflect.Map:
 				fi.isMap = true
+				fi.nestedType = structElemType(fieldType.Elem())
 			}
 		}
 
@@ -146,4 +161,53 @@ func (tr *typeRegistry) analyzeType(t reflect.Type) *typeInfo {
 	}
 
 	return info
+}
+
+// structElemType returns t without pointer indirection when it is a struct,
+// or nil when it is not.
+func structElemType(t reflect.Type) reflect.Type {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return nil
+	}
+	return t
+}
+
+// needsValidation reports whether validating this type can produce any error.
+// A type needs validation when it or any reachable nested struct has a rule or
+// a custom Validate method. Types with nothing to validate are skipped during
+// recursion, which bounds traversal cost for large object graphs.
+func (ti *typeInfo) needsValidation() bool {
+	ti.needsValidationOnce.Do(func() {
+		ti.needsValidationValue = typeNeedsValidation(ti.typ, make(map[reflect.Type]bool))
+	})
+	return ti.needsValidationValue
+}
+
+// typeNeedsValidation walks the reachable struct graph. A type already on the
+// current path contributes no new rules, so cycles terminate without forcing
+// validation of a rules-free recursive model.
+func typeNeedsValidation(t reflect.Type, visiting map[reflect.Type]bool) bool {
+	if visiting[t] {
+		return false
+	}
+	visiting[t] = true
+	defer delete(visiting, t)
+
+	info := Registry.GetTypeInfo(t)
+	if info.hasCustomValidate {
+		return true
+	}
+	for i := range info.fields {
+		fi := &info.fields[i]
+		if len(fi.rules) > 0 {
+			return true
+		}
+		if fi.nestedType != nil && typeNeedsValidation(fi.nestedType, visiting) {
+			return true
+		}
+	}
+	return false
 }

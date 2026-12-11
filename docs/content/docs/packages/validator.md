@@ -53,7 +53,27 @@ if errors.As(err, &verrs) {
 }
 ```
 
-`ValidationErrors` maps a field path (`Address.City`, `Items[0].Name`) to a list of messages. Methods: `HasErrors`, `FieldErrors`, `Add`, and `ValidationErrors`.
+`ValidationErrors` maps a field path to a list of messages. Methods:
+`HasErrors`, `FieldErrors`, `Add`, and `ValidationErrors`.
+
+Field paths use the `json` tag name when one is present, otherwise the
+snake_case form of the Go field name. The same fallback is used by form and
+query binding, so an error key and the corresponding input key agree. Nested
+fields are joined with dots and collection elements use brackets:
+
+```go
+type Address struct {
+    City string `json:"city" validate:"required"`
+}
+
+type Request struct {
+    UserName string    `validate:"required"`    // "user_name"
+    Items    []Address `validate:"each"`        // "items[0].city"
+}
+```
+
+A custom `Validate() error` on the root struct reports under the struct type
+name; on a nested struct it reports under that field's path.
 
 ## Custom rules
 
@@ -74,6 +94,21 @@ err := v.Struct(&req)
 ```
 
 Validation functions receive the field value and the rule parameter, for example the `2` in `min=2`.
+
+## Depth limit
+
+Recursive validation follows nested structs, slices, and maps. A visited
+pointer set stops cycles, and `Config.MaxDepth` bounds acyclic but deeply
+nested values:
+
+```go
+v := validator.New(validator.Config{MaxDepth: 100})
+```
+
+The default is `validator.DefaultMaxDepth` (1000). Exceeding the limit adds a
+`maximum validation depth` error at the current field path.
+
+## Rule registration
 
 `Register` panics when the name already exists, including a built-in rule.
 Pass `validator.WithOverride()` (or `zh.WithOverride()` for the shared
