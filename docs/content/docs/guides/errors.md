@@ -26,6 +26,7 @@ The conversion rules:
 | Error | Response |
 |---|---|
 | `*ProblemDetail` or a type implementing `ProblemDetailer` | Its own status and body |
+| Unsupported or malformed `Content-Type` | `415` with the media type |
 | Validation error | `422` with field errors |
 | Unknown JSON field | `422` |
 | Any other error | `500` |

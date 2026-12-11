@@ -28,21 +28,30 @@ The returned error already has the right status:
 | Error | Status |
 |---|---|
 | Malformed body or wrong type | `400 Bad Request` |
+| Unsupported or malformed `Content-Type` | `415 Unsupported Media Type` |
 | Validation failure | `422 Unprocessable Entity` |
-| Unknown JSON field | `422 Unprocessable Entity` |
+| Unknown field | `422 Unprocessable Entity` |
 
 You can check the kind of error with `zh.IsBindError`,
-`zh.IsValidationError`, and `zh.IsUnknownFieldError`.
+`zh.IsValidationError`, `zh.IsUnknownFieldError`, and
+`zh.IsUnsupportedMediaTypeError`.
 
 ## Content type selection
 
+The media type is parsed with `mime.ParseMediaType`, so parameters such as
+`charset` are allowed and the type is matched case-insensitively.
+
 | `Content-Type` | Source | Struct tags |
 |---|---|---|
-| `application/json` | JSON body | `json:"..."` |
-| `application/x-www-form-urlencoded` | Form values | `form:"..."` |
-| `multipart/form-data` | Multipart form | `form:"..."` |
+| `application/json` and vendor `+json` types | JSON body | `json:"..."` |
+| `application/x-www-form-urlencoded` | Form values and query | `form:"..."` |
+| `multipart/form-data` | Multipart values and files | `form:"..."` |
 | none, `GET` or `HEAD` | Query parameters | `query:"..."` |
 | none, other methods | JSON body | `json:"..."` |
+
+Vendor types such as `application/vnd.api+json` and
+`application/problem+json` are decoded as JSON. Any other media type returns
+`415 Unsupported Media Type`; there is no fallback to JSON.
 
 For example, a query-bound handler:
 
@@ -59,6 +68,66 @@ app.GET("/search", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) e
     }
     return zh.R.JSON(w, http.StatusOK, zh.M{"results": []string{}})
 }))
+```
+
+## Unknown fields
+
+JSON binding rejects unknown members by default and returns
+`422 Unprocessable Entity`. Form, query, and multipart binding ignore unknown
+keys by default. Pass options to change the policy for one call:
+
+```go
+// Allow extra JSON members.
+if err := zh.BindAndValidate(r, &req, zh.WithUnknownFields(zh.UnknownFieldsIgnore)); err != nil {
+    return err
+}
+
+// Reject unknown form or query keys with the same 422 response.
+if err := zh.Bind.Query(r, &req, zh.WithUnknownFields(zh.UnknownFieldsReject)); err != nil {
+    return err
+}
+```
+
+For a form request, the binder sees both the body and the query string, so
+strict mode checks both. Multipart strict mode checks value parts and file
+parts.
+
+Options are accepted by `zh.Bind.JSON`, `zh.Bind.Form`, `zh.Bind.Multipart`,
+`zh.Bind.Query`, and `zh.BindAndValidate`.
+
+## Multipart uploads
+
+Bind a multipart form with `zh.Bind.Multipart`. Memory and file-count limits
+are per call:
+
+```go
+type UploadForm struct {
+    Description string           `form:"description"`
+    Document    *zh.FileHeader   `form:"document"`
+    Images      []*zh.FileHeader `form:"images"`
+}
+
+var form UploadForm
+err := zh.Bind.Multipart(r, &form,
+    zh.WithMaxMemory(32<<20), // keep up to 32 MB in memory
+    zh.WithMaxFiles(10),      // reject more than 10 file parts
+)
+```
+
+Files are opened lazily. `zh.FileHeader` exposes `Filename`, `Size`, and
+`Header`; call `Open` for a streaming handle, `ReadAll` for the whole content,
+and `Close` to release handles early. `ReadAll` reads one byte past the declared
+size and returns an error if the content is larger, and it does not close the
+`FileHeader`, so the file can be read again. The HTTP server removes the
+temporary files when the request finishes. Opening a closed `FileHeader`
+returns `zh.ErrFileClosed`.
+
+```go
+content, err := form.Document.ReadAll()
+if err != nil {
+    return err
+}
+defer form.Document.Close()
 ```
 
 ## Validation tags

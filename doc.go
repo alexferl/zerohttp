@@ -131,7 +131,7 @@
 //	}
 //
 //	// maxMemory: bytes to store in memory before temp files
-//	if err := zh.Bind.MultipartForm(r, &form, 32<<20); err != nil {
+//	if err := zh.Bind.Multipart(r, &form, zh.WithMaxMemory(32<<20)); err != nil {
 //	    return err
 //	}
 //
@@ -203,7 +203,7 @@
 //	    ID     int    `path:"id"`
 //	    Action string `path:"action"`
 //	}
-//	if err := zh.BindPath(r, &params); err != nil {
+//	if err := zh.Bind.Path(r, &params); err != nil {
 //	    return err
 //	}
 //
@@ -222,18 +222,21 @@
 //
 // # Custom Binders
 //
-// Implement the [Binder] interface for custom binding logic:
+// Implement the [Binder] interface for custom binding logic. Embed the
+// default binder to delegate the methods you do not replace:
 //
-//	type MyBinder struct{}
+//	type MyBinder struct {
+//	    zh.Binder
+//	}
 //
-//	func (b *MyBinder) JSON(r io.Reader, dst any) error {
+//	func (b *MyBinder) JSON(r io.Reader, dst any, opts ...zh.BindOption) error {
 //	    decoder := json.NewDecoder(r)
 //	    decoder.UseNumber() // Use json.Number instead of float64
 //	    return decoder.Decode(dst)
 //	}
 //
 //	// Replace default binder
-//	zh.Bind = &MyBinder{}
+//	zh.Bind = &MyBinder{Binder: zh.Bind}
 //
 // # Type Conversion
 //

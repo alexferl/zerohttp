@@ -78,7 +78,7 @@ func (h *typedHandler[Req, Resp]) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		var req Req
 		if reqType != noBodyType {
 			if reqType.Kind() == reflect.Struct {
-				if err := bindError(zh.BindPath(r, &req)); err != nil {
+				if err := bindError(zh.Bind.Path(r, &req)); err != nil {
 					return err
 				}
 				if err := bindError(zh.Bind.Query(r, &req)); err != nil {

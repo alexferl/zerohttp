@@ -1,8 +1,10 @@
 package bind
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -13,60 +15,16 @@ var (
 	fileHeaderSliceType = reflect.TypeFor[[]*FileHeader]()
 )
 
-// fieldPath represents the path to a field, including through embedded structs.
-// For a top-level field, path is []int{index}.
-// For an embedded field, path is []int{embeddedIndex, fieldIndex}.
-// Uses a fixed-size array instead of slice to enforce immutability by value.
-// The len field indicates how many indices are valid (up to 4 levels deep).
-type fieldPath struct {
-	indices [4]int
-	len     int
-}
-
-// ToSlice returns the valid portion of the path as a slice for FieldByIndex.
-// This creates a new slice header but shares the underlying array (safe because
-// the array is fixed-size and value-copied).
-func (fp fieldPath) ToSlice() []int {
-	return fp.indices[:fp.len]
-}
-
-// append creates a new fieldPath with an additional index.
-// The original path is unchanged (immutability by value).
-// Returns false if max nesting depth (4) is exceeded.
-func (fp fieldPath) append(idx int) (fieldPath, bool) {
-	if fp.len >= len(fp.indices) {
-		return fp, false
-	}
-	newPath := fieldPath{len: fp.len + 1}
-	copy(newPath.indices[:], fp.indices[:fp.len])
-	newPath.indices[fp.len] = idx
-	return newPath, true
-}
-
-// single creates a new fieldPath with a single index.
-func singleFieldPath(idx int) fieldPath {
-	return fieldPath{indices: [4]int{idx}, len: 1}
-}
-
-// fieldInfo stores cached reflection information for a single struct field.
-type fieldInfo struct {
-	index      int
-	name       string
-	fieldType  reflect.StructField
-	isEmbedded bool
-	canSet     bool
-}
-
 // bindableField represents a field that can be bound from form/query values.
 type bindableField struct {
-	Path fieldPath
+	Path []int // index sequence for reflect.Value.FieldByIndex
 	Name string
 	Tag  string
 }
 
 // fileBindableField represents a field that can be bound from multipart file uploads.
 type fileBindableField struct {
-	Path    fieldPath
+	Path    []int
 	Tag     string
 	IsSlice bool // true for []*FileHeader, false for *FileHeader
 }
@@ -74,14 +32,12 @@ type fileBindableField struct {
 // typeInfo stores cached reflection information for a struct type.
 // All bindable fields are pre-computed during analysis to avoid lazy writes.
 type typeInfo struct {
-	typ    reflect.Type
-	fields []fieldInfo
-	// Pre-computed bindable fields for all supported tag/allowFiles combinations.
-	// Populated once during analyzeType - read-only after that.
-	formBindableFields  []bindableField // tag="form", allowFiles=false
-	formWithFilesFields []bindableField // tag="form", allowFiles=true
-	queryBindableFields []bindableField // tag="query", allowFiles=false
-	pathBindableFields  []bindableField // tag="path", allowFiles=false
+	typ reflect.Type
+	// Pre-computed bindable fields. Populated once during analyzeType and
+	// read-only after that.
+	formBindableFields  []bindableField
+	queryBindableFields []bindableField
+	pathBindableFields  []bindableField
 	FileBindableFields  []fileBindableField
 }
 
@@ -122,256 +78,290 @@ func (tr *typeRegistry) analyzeType(t reflect.Type) (*typeInfo, error) {
 		typ: t,
 	}
 
-	// First pass: collect field metadata
-	for i := 0; i < t.NumField(); i++ {
-		field := t.Field(i)
-
-		fi := fieldInfo{
-			index:      i,
-			name:       field.Name,
-			fieldType:  field,
-			isEmbedded: field.Anonymous && field.Type.Kind() == reflect.Struct,
-			canSet:     field.IsExported(),
-		}
-
-		info.fields = append(info.fields, fi)
-	}
-
-	// Second pass: pre-compute all bindable field combinations
-	// This happens during construction, before the typeInfo is visible to other goroutines.
 	var err error
-	info.formBindableFields, err = info.computeBindableFields("form", false)
+	info.formBindableFields, err = computeValueFields(t, "form")
 	if err != nil {
 		return nil, err
 	}
-	info.formWithFilesFields, err = info.computeBindableFields("form", true)
+	info.queryBindableFields, err = computeValueFields(t, "query")
 	if err != nil {
 		return nil, err
 	}
-	info.queryBindableFields, err = info.computeBindableFields("query", false)
+	info.pathBindableFields, err = computeValueFields(t, "path")
 	if err != nil {
 		return nil, err
 	}
-	info.pathBindableFields, err = info.computeBindableFields("path", false)
+	info.FileBindableFields, err = computeFileFields(t)
 	if err != nil {
 		return nil, err
 	}
-
-	fileFields, err := info.computeFileBindableFields()
-	if err != nil {
-		return nil, err
-	}
-	info.FileBindableFields = fileFields
 
 	return info, nil
 }
 
 // GetBindableFields returns all bindable fields for a given tag name.
 // Uses pre-computed slices - no lazy initialization.
-func (ti *typeInfo) GetBindableFields(tagName string, allowFiles bool) []bindableField {
+func (ti *typeInfo) GetBindableFields(tagName string) []bindableField {
 	switch tagName {
 	case "form":
-		if allowFiles {
-			return ti.formWithFilesFields
-		}
 		return ti.formBindableFields
 	case "query":
 		return ti.queryBindableFields
 	case "path":
 		return ti.pathBindableFields
 	default:
-		// Fallback for unknown tags - compute on the fly (shouldn't happen in practice)
-		// Return empty list on error rather than silently using partial results
-		fields, err := ti.computeBindableFields(tagName, allowFiles)
-		if err != nil {
-			return nil
-		}
+		// Fallback for unknown tags - compute on the fly. The type was
+		// already validated by analyzeType, so an error cannot occur here.
+		fields, _ := computeValueFields(ti.typ, tagName)
 		return fields
 	}
 }
 
-// computeBindableFields computes bindable fields for a tag/allowFiles combination.
-func (ti *typeInfo) computeBindableFields(tagName string, allowFiles bool) ([]bindableField, error) {
-	result := make([]bindableField, 0, len(ti.fields))
-	for i := range ti.fields {
-		var err error
-		result, err = ti.collectFieldsRecursive(singleFieldPath(i), tagName, allowFiles, result)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
+type fieldClass int
+
+const (
+	valueFields fieldClass = iota
+	fileFields
+)
+
+// fieldCandidate is a field found during the embedding-aware traversal.
+type fieldCandidate struct {
+	path    []int
+	name    string
+	tag     string
+	tagged  bool
+	isSlice bool
 }
 
-// computeFileBindableFields computes file-bindable fields.
-func (ti *typeInfo) computeFileBindableFields() ([]fileBindableField, error) {
-	result := make([]fileBindableField, 0)
-	for i := range ti.fields {
-		var err error
-		result, err = ti.collectFileFieldsRecursive(singleFieldPath(i), result)
-		if err != nil {
-			return nil, err
+// computeValueFields computes value-bindable fields for a tag name.
+func computeValueFields(t reflect.Type, tagName string) ([]bindableField, error) {
+	candidates, err := collectCandidates(t, tagName, valueFields)
+	if err != nil {
+		return nil, err
+	}
+	candidates = resolveCandidates(candidates)
+
+	fields := make([]bindableField, len(candidates))
+	for i, c := range candidates {
+		fields[i] = bindableField{
+			Path: c.path,
+			Name: c.name,
+			Tag:  c.tag,
 		}
 	}
-	return result, nil
+	return fields, nil
 }
 
-// getTagValue returns the tag value for a specific tag name.
-// No per-field caching - tag resolution is fast enough.
-func (fi *fieldInfo) getTagValue(tagName string) string {
-	return fi.fieldType.Tag.Get(tagName)
+// computeFileFields computes file-bindable fields from the form tag namespace.
+func computeFileFields(t reflect.Type) ([]fileBindableField, error) {
+	candidates, err := collectCandidates(t, "form", fileFields)
+	if err != nil {
+		return nil, err
+	}
+	candidates = resolveCandidates(candidates)
+
+	fields := make([]fileBindableField, len(candidates))
+	for i, c := range candidates {
+		fields[i] = fileBindableField{
+			Path:    c.path,
+			Tag:     c.tag,
+			IsSlice: c.isSlice,
+		}
+	}
+	return fields, nil
 }
 
-// collectFieldsRecursive recursively collects fields, expanding embedded structs.
-// The path accumulates field indices for proper v.FieldByIndex access.
-// Each index in the path is relative to its parent struct type.
-func (ti *typeInfo) collectFieldsRecursive(path fieldPath, tagName string, allowFiles bool, result []bindableField) ([]bindableField, error) {
-	fieldIdx := path.indices[path.len-1]
-	fi := &ti.fields[fieldIdx]
+// collectCandidates walks a struct type breadth-first, following the field
+// selection rules of encoding/json:
+//
+//   - Anonymous struct and pointer-to-struct fields are flattened unless the
+//     tag gives them a name.
+//   - Unexported non-anonymous fields are skipped.
+//   - Unexported anonymous structs are traversed because they may contain
+//     exported fields.
+//   - Name conflicts are resolved by depth first, then by an explicit tag,
+//     matching encoding/json's dominance rules.
+//
+// The traversal is breadth-first so that shallower fields dominate deeper
+// ones regardless of declaration order, and a visited set prevents cycles
+// such as an anonymous self-embedding pointer.
+func collectCandidates(root reflect.Type, tagName string, class fieldClass) ([]fieldCandidate, error) {
+	type queued struct {
+		typ  reflect.Type
+		path []int
+	}
 
-	// Handle embedded structs recursively BEFORE other checks
-	// This allows embedded structs to be traversed even if they have tags.
-	// Note: We recurse into embedded structs even if they're unexported
-	// because their exported fields are still accessible via reflection.
-	if fi.isEmbedded {
-		embeddedType := fi.fieldType.Type
-		embeddedInfo, err := TypeRegistry.GetTypeInfo(embeddedType)
-		if err != nil {
-			return result, fmt.Errorf("embedded struct %s: %w", fi.fieldType.Type.Name(), err)
-		}
-		for j := range embeddedInfo.fields {
-			// Build path relative to the TOP-LEVEL struct:
-			// []int{topLevelIdx, embeddedFieldIdx, ...}
-			newPath, ok := path.append(j)
-			if !ok {
-				return result, fmt.Errorf("max nesting depth (4) exceeded in embedded struct %s", fi.fieldType.Type.Name())
+	var current []queued
+	next := []queued{{typ: root}}
+	var count, nextCount map[reflect.Type]int
+	visited := make(map[reflect.Type]bool)
+	var candidates []fieldCandidate
+
+	for len(next) > 0 {
+		current, next = next, current[:0]
+		count, nextCount = nextCount, map[reflect.Type]int{}
+
+		for _, q := range current {
+			if visited[q.typ] {
+				continue
 			}
-			result, err = embeddedInfo.collectFieldsRecursive(newPath, tagName, allowFiles, result)
-			if err != nil {
-				return result, err
+			visited[q.typ] = true
+
+			for i := range q.typ.NumField() {
+				sf := q.typ.Field(i)
+				if sf.Anonymous {
+					t := sf.Type
+					if t.Kind() == reflect.Pointer {
+						t = t.Elem()
+					}
+					if !sf.IsExported() && t.Kind() != reflect.Struct {
+						// Ignore embedded fields of unexported non-struct types.
+						continue
+					}
+					// Unexported embedded structs may contain exported fields.
+				} else if !sf.IsExported() {
+					continue
+				}
+
+				if sf.Type == fileHeaderType {
+					return nil, fmt.Errorf("field %s: FileHeader must be a pointer (*FileHeader)", sf.Name)
+				}
+
+				tag := sf.Tag.Get(tagName)
+				if tag == "-" {
+					continue
+				}
+				name, _ := parseTag(tag)
+				path := appendPath(q.path, i)
+
+				fieldType := sf.Type
+				if fieldType.Name() == "" && fieldType.Kind() == reflect.Pointer {
+					fieldType = fieldType.Elem()
+				}
+
+				if sf.Anonymous && name == "" && fieldType.Kind() == reflect.Struct {
+					// Record a new anonymous struct to explore at the next level.
+					nextCount[fieldType]++
+					if nextCount[fieldType] == 1 {
+						next = append(next, queued{typ: fieldType, path: path})
+					}
+					continue
+				}
+
+				// Named or non-anonymous fields are candidates. Struct values
+				// cannot be bound from string values; a tag on an anonymous
+				// struct names it instead of flattening it, matching
+				// encoding/json.
+				if isFileFieldType(sf.Type) {
+					if class != fileFields {
+						continue
+					}
+				} else {
+					if class == fileFields {
+						continue
+					}
+					if isStructOrPointerToStruct(sf.Type) {
+						continue
+					}
+				}
+
+				tagged := name != ""
+				if name == "" {
+					name = camelToSnake(sf.Name)
+				}
+
+				candidates = append(candidates, fieldCandidate{
+					path:    path,
+					name:    sf.Name,
+					tag:     name,
+					tagged:  tagged,
+					isSlice: sf.Type == fileHeaderSliceType,
+				})
+				// If the same embedded type appeared more than once at
+				// this level, record the field twice so the dominance
+				// rules see a conflict, matching encoding/json.
+				if count[q.typ] > 1 {
+					candidates = append(candidates, candidates[len(candidates)-1])
+				}
 			}
 		}
-		return result, nil
 	}
 
-	// Skip unexported fields (for non-embedded fields)
-	if !fi.canSet {
-		return result, nil
-	}
-
-	// Consolidate tag lookup: single Tag.Get call per field
-	tag := fi.fieldType.Tag.Get(tagName)
-	if tag == "-" {
-		return result, nil
-	}
-
-	// Strip tag options (e.g., "name,omitempty" -> "name")
-	if idx := strings.Index(tag, ","); idx != -1 {
-		tag = tag[:idx]
-	}
-
-	// Check for file fields first (before pointer-to-struct guard)
-	fieldType := fi.fieldType.Type
-	isFileField := fieldType == fileHeaderPtrType || fieldType == fileHeaderSliceType
-
-	// Skip file fields when not allowing files
-	if !allowFiles && isFileField {
-		return result, nil
-	}
-
-	// Skip pointer-to-struct fields (except file fields); they are not bindable
-	// primitives and pointer embeds are not expanded (Kind() == Ptr bypassed isEmbedded check).
-	if !isFileField && fieldType.Kind() == reflect.Pointer &&
-		fieldType.Elem().Kind() == reflect.Struct {
-		return result, nil
-	}
-
-	// Use field name as default if tag is empty
-	if tag == "" {
-		tag = camelToSnake(fi.name)
-	}
-
-	bf := bindableField{
-		Path: path,
-		Name: fi.name,
-		Tag:  tag,
-	}
-
-	result = append(result, bf)
-	return result, nil
+	return candidates, nil
 }
 
-// collectFileFieldsRecursive recursively collects file-bindable fields.
-// The path accumulates field indices for proper v.FieldByIndex access.
-func (ti *typeInfo) collectFileFieldsRecursive(path fieldPath, result []fileBindableField) ([]fileBindableField, error) {
-	fieldIdx := path.indices[path.len-1]
-	fi := &ti.fields[fieldIdx]
-
-	// Handle embedded structs recursively
-	// Note: We recurse into embedded structs even if they're unexported
-	// because their exported fields are still accessible via reflection.
-	if fi.isEmbedded {
-		embeddedType := fi.fieldType.Type
-		embeddedInfo, err := TypeRegistry.GetTypeInfo(embeddedType)
-		if err != nil {
-			return result, fmt.Errorf("embedded struct %s: %w", fi.fieldType.Type.Name(), err)
+// resolveCandidates applies encoding/json's dominance rules to fields that
+// share a tag name. A shallower field wins. At the same depth, a field with
+// an explicit tag wins over a defaulted name. Two fields at the same depth
+// with the same precedence cancel each other out and are dropped.
+func resolveCandidates(candidates []fieldCandidate) []fieldCandidate {
+	slices.SortFunc(candidates, func(a, b fieldCandidate) int {
+		if c := strings.Compare(a.tag, b.tag); c != 0 {
+			return c
 		}
-		for j := range embeddedInfo.fields {
-			newPath, ok := path.append(j)
-			if !ok {
-				return result, fmt.Errorf("max nesting depth (4) exceeded in embedded struct %s", fi.fieldType.Type.Name())
-			}
-			result, err = embeddedInfo.collectFileFieldsRecursive(newPath, result)
-			if err != nil {
-				return nil, err
-			}
+		if c := cmp.Compare(len(a.path), len(b.path)); c != 0 {
+			return c
 		}
-		return result, nil
+		if a.tagged != b.tagged {
+			if a.tagged {
+				return -1
+			}
+			return 1
+		}
+		return slices.Compare(a.path, b.path)
+	})
+
+	resolved := candidates[:0]
+	for i := 0; i < len(candidates); {
+		j := i + 1
+		for j < len(candidates) && candidates[j].tag == candidates[i].tag {
+			j++
+		}
+		group := candidates[i:j]
+		switch {
+		case len(group) == 1:
+			resolved = append(resolved, group[0])
+		case len(group[0].path) != len(group[1].path) || group[0].tagged != group[1].tagged:
+			resolved = append(resolved, group[0])
+			// Otherwise the fields are ambiguous and all are dropped.
+		}
+		i = j
 	}
 
-	// Skip unexported fields
-	if !fi.canSet {
-		return result, nil
-	}
+	slices.SortFunc(resolved, func(a, b fieldCandidate) int {
+		return slices.Compare(a.path, b.path)
+	})
+	return resolved
+}
 
-	// Check if field is a file header type (before pointer-to-struct guard)
-	fieldType := fi.fieldType.Type
-	isFileField := false
-	isSlice := false
-
-	switch fieldType {
-	case fileHeaderPtrType:
-		isFileField = true
-		isSlice = false
-	case fileHeaderSliceType:
-		isFileField = true
-		isSlice = true
-	case fileHeaderType:
-		// Non-pointer FileHeader is a configuration error
-		return nil, fmt.Errorf("field %s: FileHeader must be a pointer (*FileHeader)", fi.name)
+// parseTag splits a struct tag into its name and options.
+func parseTag(tag string) (name, opts string) {
+	if before, after, ok := strings.Cut(tag, ","); ok {
+		return before, after
 	}
+	return tag, ""
+}
 
-	if !isFileField {
-		return result, nil
-	}
+// appendPath returns a new path with idx appended. Paths are never mutated in
+// place, so cached field information cannot be changed by a later traversal.
+func appendPath(path []int, idx int) []int {
+	next := make([]int, len(path)+1)
+	copy(next, path)
+	next[len(path)] = idx
+	return next
+}
 
-	// Get form tag (file binding only uses "form" tag)
-	tag := fi.getTagValue("form")
-	if tag == "-" {
-		return result, nil
-	}
-	if tag == "" {
-		tag = camelToSnake(fi.name)
-	}
+// isFileFieldType reports whether t is a supported multipart file field type.
+func isFileFieldType(t reflect.Type) bool {
+	return t == fileHeaderPtrType || t == fileHeaderSliceType
+}
 
-	bff := fileBindableField{
-		Path:    path,
-		Tag:     tag,
-		IsSlice: isSlice,
+// isStructOrPointerToStruct reports whether t is a struct or a pointer to one.
+func isStructOrPointerToStruct(t reflect.Type) bool {
+	if t.Kind() == reflect.Pointer {
+		return t.Elem().Kind() == reflect.Struct
 	}
-
-	result = append(result, bff)
-	return result, nil
+	return t.Kind() == reflect.Struct
 }
 
 // camelToSnake converts CamelCase to snake_case.

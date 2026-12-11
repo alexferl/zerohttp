@@ -71,7 +71,7 @@ Validation functions receive the field value and the rule parameter, for example
 
 ## Binding integration
 
-`zh.BindAndValidate` binds path, query, and JSON body values and then validates the result. Validation failures render `422 Unprocessable Entity` with the field errors. Malformed JSON and unknown fields are reported as binding errors and render `400 Bad Request`; use `validator.IsBindError` and `validator.IsUnknownFieldError` to distinguish them.
+`zh.BindAndValidate` binds body, form, or query values based on the request and then validates the result. Validation failures and unknown fields render `422 Unprocessable Entity`; malformed bodies render `400 Bad Request`, and an unsupported `Content-Type` renders `415 Unsupported Media Type`. Use `validator.IsBindError`, `validator.IsUnknownFieldError`, and `validator.IsUnsupportedMediaTypeError` to distinguish them.
 
 ## API reference
 
