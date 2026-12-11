@@ -19,16 +19,6 @@ import (
 	"github.com/alexferl/zerohttp/zhtest"
 )
 
-// flusherRecorder is a test ResponseWriter that implements http.Flusher
-type flusherRecorder struct {
-	*httptest.ResponseRecorder
-	flushed bool
-}
-
-func (f *flusherRecorder) Flush() {
-	f.flushed = true
-}
-
 func testMiddleware(name string, calls *[]string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -144,73 +134,26 @@ func TestHandlerFunc(t *testing.T) {
 
 	t.Run("HEAD request discards body writes", func(t *testing.T) {
 		handler := HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-			// Try to write body - should be discarded for HEAD requests
-			// but headers should still be set
+			// Headers are still sent for HEAD; net/http discards the body.
 			return R.Text(w, http.StatusOK, "this should not appear in HEAD response")
 		})
 
 		router := NewRouter()
 		router.GET("/", handler)
 
-		// Make a HEAD request
-		req := httptest.NewRequest(http.MethodHead, "/", nil)
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
+		srv := httptest.NewServer(router)
+		defer srv.Close()
 
-		zhtest.AssertWith(t, w).
-			Status(http.StatusOK).
-			Header(httpx.HeaderContentType, httpx.MIMETextPlainCharset).
-			BodyEmpty()
-	})
+		resp, err := http.Head(srv.URL + "/")
+		zhtest.AssertNoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
 
-	t.Run("headResponseWriter Unwrap", func(t *testing.T) {
-		recorder := httptest.NewRecorder()
-		hrw := &headResponseWriter{ResponseWriter: recorder}
+		body, err := io.ReadAll(resp.Body)
+		zhtest.AssertNoError(t, err)
 
-		// Test that Unwrap returns the underlying ResponseWriter
-		unwrapped, ok := hrw.Unwrap().(*httptest.ResponseRecorder)
-		zhtest.AssertTrue(t, ok)
-		zhtest.AssertEqual(t, unwrapped, recorder)
-	})
-
-	// Test that headResponseWriter calls WriteHeader on underlying ResponseWriter
-	// This ensures middleware like compress can set headers even for HEAD requests
-	t.Run("headResponseWriter calls WriteHeader", func(t *testing.T) {
-		recorder := httptest.NewRecorder()
-		hrw := &headResponseWriter{ResponseWriter: recorder}
-
-		// Write without calling WriteHeader first
-		_, _ = hrw.Write([]byte("test"))
-
-		// Verify WriteHeader was called (status should be 200)
-		zhtest.AssertEqual(t, recorder.Code, http.StatusOK)
-	})
-
-	t.Run("headResponseWriter Content-Length matches GET", func(t *testing.T) {
-		handler := HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-			w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
-			return R.JSON(w, http.StatusOK, map[string]string{"message": "hello"})
-		})
-
-		router := NewRouter()
-		router.GET("/test", handler)
-
-		// GET request
-		getReq := httptest.NewRequest(http.MethodGet, "/test", nil)
-		getRec := httptest.NewRecorder()
-		router.ServeHTTP(getRec, getReq)
-		// Use actual body size since httptest doesn't auto-set Content-Length
-		getSize := len(getRec.Body.Bytes())
-
-		// HEAD request
-		headReq := httptest.NewRequest(http.MethodHead, "/test", nil)
-		headRec := httptest.NewRecorder()
-		router.ServeHTTP(headRec, headReq)
-		headCL := headRec.Header().Get(httpx.HeaderContentLength)
-
-		// HEAD Content-Length should match GET body size
-		zhtest.AssertTrue(t, headCL != "")
-		zhtest.AssertEqual(t, headCL, fmt.Sprintf("%d", getSize))
+		zhtest.AssertEqual(t, http.StatusOK, resp.StatusCode)
+		zhtest.AssertEqual(t, httpx.MIMETextPlainCharset, resp.Header.Get(httpx.HeaderContentType))
+		zhtest.AssertEqual(t, "", string(body))
 	})
 
 	t.Run("interface compatibility", func(t *testing.T) {
@@ -2068,52 +2011,6 @@ func TestRouter_ConcurrentMixedOperations(t *testing.T) {
 
 		wg.Wait()
 	})
-}
-
-func TestHeadResponseWriter_Flush(t *testing.T) {
-	tests := []struct {
-		name              string
-		underlyingFlusher bool
-		expectFlushCalled bool
-	}{
-		{
-			name:              "flush passes through to underlying Flusher",
-			underlyingFlusher: true,
-			expectFlushCalled: true,
-		},
-		{
-			name:              "flush no-op when underlying doesn't implement Flusher",
-			underlyingFlusher: false,
-			expectFlushCalled: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var base http.ResponseWriter
-			var flushCalled *bool
-
-			if tt.underlyingFlusher {
-				rec := &flusherRecorder{ResponseRecorder: httptest.NewRecorder()}
-				base = rec
-				flushCalled = &rec.flushed
-			} else {
-				rec := httptest.NewRecorder()
-				base = rec
-				flushCalled = new(bool)
-			}
-
-			// Wrap with headResponseWriter
-			hrw := &headResponseWriter{
-				ResponseWriter: base,
-			}
-
-			// Call Flush
-			hrw.Flush()
-
-			zhtest.AssertEqual(t, *flushCalled, tt.expectFlushCalled)
-		})
-	}
 }
 
 // TestDefaultNotFoundHandler_AcceptJSON verifies that the default NotFound handler

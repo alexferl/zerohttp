@@ -80,16 +80,12 @@ type (
 
 // ServeHTTP implements http.Handler interface.
 // It handles all errors directly; no panic propagation is used.
+//
+// HEAD responses rely on net/http discarding body writes, so handlers can use
+// the same rendering path as GET. Because the framework no longer buffers the
+// body or commits the status early, panics reach the recover middleware and
+// produce a 500 when the response has not been committed.
 func (h HandlerFunc) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// For HEAD requests, wrap the response writer to discard body writes.
-	// This prevents HTTP/2 "request body closed" errors when handlers
-	// (like templ) try to write during HEAD requests.
-	if r.Method == http.MethodHead {
-		hrw := &headResponseWriter{ResponseWriter: w}
-		w = hrw
-		defer func() { _ = hrw.Close() }() // Ensure Content-Length is set after handler completes
-	}
-
 	if err := h(w, r); err != nil {
 		// Handle all errors directly - no panic propagation
 		handleHandlerError(w, err)
@@ -199,54 +195,6 @@ func handleHandlerError(w http.ResponseWriter, err error) {
 	if encErr := json.NewEncoder(w).Encode(response); encErr != nil {
 		log.GetGlobalLogger().Error("Failed to encode internal server error response", log.E(encErr))
 	}
-}
-
-// headResponseWriter wraps a ResponseWriter and discards body writes for HEAD requests.
-// It buffers the response to determine Content-Length before writing headers.
-type headResponseWriter struct {
-	http.ResponseWriter
-	buf  []byte
-	code int
-}
-
-// Ensure headResponseWriter implements http.ResponseWriter
-var _ http.ResponseWriter = (*headResponseWriter)(nil)
-
-func (h *headResponseWriter) Write(p []byte) (int, error) {
-	// Buffer the data instead of discarding immediately
-	h.buf = append(h.buf, p...)
-	return len(p), nil
-}
-
-func (h *headResponseWriter) WriteHeader(code int) {
-	h.code = code
-	// Don't write headers yet - we'll do it in Close()
-}
-
-// Close writes the headers with Content-Length and discards the body.
-// This must be called after the handler completes.
-func (h *headResponseWriter) Close() error {
-	if h.code == 0 {
-		h.code = http.StatusOK
-	}
-	// Set Content-Length based on buffered bytes
-	if len(h.buf) > 0 {
-		h.Header().Set(httpx.HeaderContentLength, fmt.Sprintf("%d", len(h.buf)))
-	}
-	h.ResponseWriter.WriteHeader(h.code)
-	return nil
-}
-
-// Flush implements http.Flusher to support streaming responses like SSE.
-func (h *headResponseWriter) Flush() {
-	if f, ok := h.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-
-// Unwrap allows middleware to access the underlying ResponseWriter
-func (h *headResponseWriter) Unwrap() http.ResponseWriter {
-	return h.ResponseWriter
 }
 
 // Router interface defines the contract for HTTP routing operations.
