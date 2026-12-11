@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // BenchmarkCompress_Algorithms compares gzip vs deflate encoding speed

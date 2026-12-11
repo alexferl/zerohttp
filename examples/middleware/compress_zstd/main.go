@@ -5,11 +5,11 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/alexferl/zerohttp/httpx"
-	"github.com/alexferl/zerohttp/middleware/compress"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/middleware/compress"
 	"github.com/klauspost/compress/zstd"
 
-	"github.com/alexferl/zerohttp"
+	"go.zerohttp.dev/zerohttp/v2"
 )
 
 // ZstdEncoder implements config.CompressionEncoder

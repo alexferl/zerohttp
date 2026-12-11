@@ -3,8 +3,8 @@ package nocache
 import (
 	"net/http"
 
-	zconfig "github.com/alexferl/zerohttp/internal/config"
-	"github.com/alexferl/zerohttp/internal/mwutil"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 )
 
 // New creates a no-cache middleware with the provided configuration that sets headers

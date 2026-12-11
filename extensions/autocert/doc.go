@@ -9,7 +9,7 @@
 //
 //	import (
 //	    "golang.org/x/crypto/acme/autocert"
-//	    zh "github.com/alexferl/zerohttp"
+//	    zh "go.zerohttp.dev/zerohttp/v2"
 //	)
 //
 //	mgr := &autocert.Manager{

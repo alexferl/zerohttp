@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/requestbodysize"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/requestbodysize"
 //
 //	// Limit to 1MB (default)
 //	app.Use(requestbodysize.New())

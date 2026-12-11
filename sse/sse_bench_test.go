@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // BenchmarkSSE_Send measures the throughput of the Send() method

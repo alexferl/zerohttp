@@ -3,7 +3,7 @@ package basicauth
 import (
 	"testing"
 
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestBasicAuthConfig_DefaultValues(t *testing.T) {

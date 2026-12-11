@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/middleware/recover"
-	"github.com/alexferl/zerohttp/middleware/requestbodysize"
-	"github.com/alexferl/zerohttp/middleware/requestid"
-	"github.com/alexferl/zerohttp/sse"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/middleware/recover"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestbodysize"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestid"
+	"go.zerohttp.dev/zerohttp/v2/sse"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestDefaultConfigValues(t *testing.T) {

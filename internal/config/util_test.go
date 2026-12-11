@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestOrDefault(t *testing.T) {

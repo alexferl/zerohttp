@@ -41,6 +41,8 @@ dev: check-pre-commit
 audit:
 	go mod verify
 	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	cd examples && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	cd benchmarks && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
 cover:
 	$(GOTESTSUM) $(TESTFLAGS) $(COVERFLAGS)
@@ -60,12 +62,17 @@ pre-commit: check-pre-commit
 
 test:
 	$(GOTESTSUM) $(TESTFLAGS)
+	cd examples && $(GOTESTSUM) $(TESTFLAGS)
 
 bench:
 	go test -bench=. -benchmem -run=^$$ ./...
 
 tidy:
 	go mod tidy -v
+	cd examples && go mod tidy -v
+	cd benchmarks && go mod tidy -v
 
 update-deps: tidy
 	go get -u ./...
+	cd examples && go get -u ./...
+	cd benchmarks && go get -u ./...

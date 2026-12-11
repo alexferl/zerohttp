@@ -11,10 +11,10 @@ import (
 	"net/http"
 	"time"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/httpx"
-	"github.com/alexferl/zerohttp/middleware/idempotency"
-	"github.com/alexferl/zerohttp/storage"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/middleware/idempotency"
+	"go.zerohttp.dev/zerohttp/v2/storage"
 	"github.com/redis/go-redis/v9"
 )
 

@@ -3,7 +3,7 @@ package contentencoding
 import (
 	"testing"
 
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestContentEncodingConfig_DefaultValues(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	zconfig "github.com/alexferl/zerohttp/internal/config"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // Registry provides methods for creating and registering metrics.

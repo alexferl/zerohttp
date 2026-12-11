@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"time"
 
-	"github.com/alexferl/zerohttp/middleware/loadshed"
+	"go.zerohttp.dev/zerohttp/v2/middleware/loadshed"
 )
 
 func ExampleNew() {

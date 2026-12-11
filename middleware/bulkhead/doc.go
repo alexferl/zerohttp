@@ -25,7 +25,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/bulkhead"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/bulkhead"
 //
 //	app.Use(bulkhead.New(bulkhead.Config{
 //	    Limit:       20,

@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/alexferl/zerohttp/log"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/log"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestRequestLoggerConfig_DefaultValues(t *testing.T) {

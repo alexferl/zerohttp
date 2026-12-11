@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // RequestBuilder provides a fluent interface for building HTTP test requests.

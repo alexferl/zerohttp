@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	zconfig "github.com/alexferl/zerohttp/internal/config"
-	"github.com/alexferl/zerohttp/storage"
-	"github.com/alexferl/zerohttp/zhtest"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+	"go.zerohttp.dev/zerohttp/v2/storage"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestDefaultIdempotencyConfig(t *testing.T) {

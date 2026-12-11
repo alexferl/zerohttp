@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"sync"
 
-	zh "github.com/alexferl/zerohttp"
+	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 // User represents a user in our system

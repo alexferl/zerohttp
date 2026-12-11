@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alexferl/zerohttp/httpx"
-	zconfig "github.com/alexferl/zerohttp/internal/config"
-	"github.com/alexferl/zerohttp/internal/mwutil"
-	"github.com/alexferl/zerohttp/internal/problem"
-	"github.com/alexferl/zerohttp/metrics"
-	"github.com/alexferl/zerohttp/middleware/jwtauth"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
+	"go.zerohttp.dev/zerohttp/v2/internal/problem"
+	"go.zerohttp.dev/zerohttp/v2/metrics"
+	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 )
 
 // DefaultMaxKeys is the default maximum number of unique rate limit keys to store in memory.

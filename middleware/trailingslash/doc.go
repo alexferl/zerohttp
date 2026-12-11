@@ -4,7 +4,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/trailingslash"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/trailingslash"
 //
 //	// Remove trailing slashes (default)
 //	app.Use(trailingslash.New())

@@ -16,11 +16,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/alexferl/zerohttp/httpx"
-	"github.com/alexferl/zerohttp/internal/problem"
-	"github.com/alexferl/zerohttp/log"
-	"github.com/alexferl/zerohttp/middleware/etag"
-	"github.com/alexferl/zerohttp/validator"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/internal/problem"
+	"go.zerohttp.dev/zerohttp/v2/log"
+	"go.zerohttp.dev/zerohttp/v2/middleware/etag"
+	"go.zerohttp.dev/zerohttp/v2/validator"
 )
 
 var (

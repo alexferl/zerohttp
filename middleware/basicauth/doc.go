@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/basicauth"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/basicauth"
 //
 //	// With static credentials
 //	app.Use(basicauth.New(basicauth.Config{

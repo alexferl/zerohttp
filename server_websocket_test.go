@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/alexferl/zerohttp/extensions/websocket"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/extensions/websocket"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 // mockWebSocketConn is a mock implementation of WebSocketConn for testing.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 
-	"github.com/alexferl/zerohttp/extensions/autocert"
+	"go.zerohttp.dev/zerohttp/v2/extensions/autocert"
 )
 
 // Server is the interface that HTTP/3 servers must implement to be used with zerohttp.

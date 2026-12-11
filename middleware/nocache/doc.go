@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/nocache"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/nocache"
 //
 //	// Apply to all routes
 //	app.Use(nocache.New())

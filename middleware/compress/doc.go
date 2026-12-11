@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/compress"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/compress"
 //
 //	// Use defaults (gzip, level 6)
 //	app.Use(compress.New())

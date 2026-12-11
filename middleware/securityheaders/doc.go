@@ -10,7 +10,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/securityheaders"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/securityheaders"
 //
 //	// Use defaults (recommended security headers)
 //	app.Use(securityheaders.New())

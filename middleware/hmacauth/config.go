@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // HashAlgorithm represents the supported HMAC hash algorithms

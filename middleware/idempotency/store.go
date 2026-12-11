@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/alexferl/zerohttp/storage"
+	"go.zerohttp.dev/zerohttp/v2/storage"
 )
 
 // MemoryStore is an in-memory implementation of config.IdempotencyStore.

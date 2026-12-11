@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/csrf"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/csrf"
 //
 //	// Use defaults
 //	app.Use(csrf.New())

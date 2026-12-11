@@ -6,8 +6,8 @@ import (
 	"errors"
 	"net"
 
-	"github.com/alexferl/zerohttp/log"
-	"github.com/alexferl/zerohttp/metrics"
+	"go.zerohttp.dev/zerohttp/v2/log"
+	"go.zerohttp.dev/zerohttp/v2/metrics"
 )
 
 // Metrics returns the metrics registry for collecting custom metrics.

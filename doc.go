@@ -15,7 +15,7 @@
 //	    "log"
 //	    "net/http"
 //
-//	    zh "github.com/alexferl/zerohttp"
+//	    zh "go.zerohttp.dev/zerohttp/v2"
 //	)
 //
 //	func main() {

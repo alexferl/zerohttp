@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	zh "github.com/alexferl/zerohttp"
+	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 func main() {

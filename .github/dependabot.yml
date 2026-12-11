@@ -7,7 +7,12 @@ updates:
     open-pull-requests-limit: 10
 
   - package-ecosystem: gomod
-    directory: /docs
+    directory: /examples
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /benchmarks
     schedule:
       interval: weekly
 

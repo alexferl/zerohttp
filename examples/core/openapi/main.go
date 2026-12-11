@@ -6,8 +6,8 @@ import (
 	"sort"
 	"sync"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/openapi"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/openapi"
 )
 
 // User is the API representation of a user.

@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/sse"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/sse"
 )
 
 func main() {

@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/idempotency"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/idempotency"
 //
 //	// Use defaults (in-memory store)
 //	app.Use(idempotency.New())
@@ -29,8 +29,8 @@
 // Use [NewStorageAdapter] to wrap a [storage.Storage] implementation:
 //
 //	import (
-//	    "github.com/alexferl/zerohttp/middleware/idempotency"
-//	    "github.com/alexferl/zerohttp/storage"
+//	    "go.zerohttp.dev/zerohttp/v2/middleware/idempotency"
+//	    "go.zerohttp.dev/zerohttp/v2/storage"
 //	)
 //
 //	myStore := redis.New("localhost:6379") // implements storage.Storage and storage.Locker

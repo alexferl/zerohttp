@@ -13,10 +13,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alexferl/zerohttp/extensions/autocert"
-	"github.com/alexferl/zerohttp/extensions/http3"
-	"github.com/alexferl/zerohttp/extensions/webtransport"
-	"github.com/alexferl/zerohttp/log"
+	"go.zerohttp.dev/zerohttp/v2/extensions/autocert"
+	"go.zerohttp.dev/zerohttp/v2/extensions/http3"
+	"go.zerohttp.dev/zerohttp/v2/extensions/webtransport"
+	"go.zerohttp.dev/zerohttp/v2/log"
 )
 
 // ensureTLSListener returns the TLS listener, creating one from the configured

@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/extensions/http3"
-	"github.com/alexferl/zerohttp/httpx"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/extensions/http3"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestBuildAltSvcHeader(t *testing.T) {

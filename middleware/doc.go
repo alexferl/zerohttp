@@ -2,8 +2,8 @@
 //
 // Each middleware is in its own subpackage. Import the specific middleware you need:
 //
-//	import "github.com/alexferl/zerohttp/middleware/cors"
-//	import "github.com/alexferl/zerohttp/middleware/basicauth"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/cors"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/basicauth"
 //
 // Middleware can be applied at application, group, or route level:
 //
@@ -29,56 +29,56 @@
 // All middleware are in subpackages under middleware/:
 //
 // Authentication:
-//   - [github.com/alexferl/zerohttp/middleware/apikeyauth] - API key authentication with constant-time comparison
-//   - [github.com/alexferl/zerohttp/middleware/basicauth] - HTTP Basic Authentication
-//   - [github.com/alexferl/zerohttp/middleware/jwtauth] - JWT token authentication with pluggable TokenStore
-//   - [github.com/alexferl/zerohttp/middleware/hmacauth] - HMAC request signing (AWS Signature v4 style)
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/apikeyauth] - API key authentication with constant-time comparison
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/basicauth] - HTTP Basic Authentication
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/jwtauth] - JWT token authentication with pluggable TokenStore
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/hmacauth] - HMAC request signing (AWS Signature v4 style)
 //
 // Security:
-//   - [github.com/alexferl/zerohttp/middleware/cors] - Cross-Origin Resource Sharing
-//   - [github.com/alexferl/zerohttp/middleware/csrf] - Cross-Site Request Forgery protection
-//   - [github.com/alexferl/zerohttp/middleware/securityheaders] - Security headers (CSP, HSTS, X-Frame-Options, etc.)
-//   - [github.com/alexferl/zerohttp/middleware/requestbodysize] - Request body size limiting
-//   - [github.com/alexferl/zerohttp/middleware/host] - Host header validation
-//   - [github.com/alexferl/zerohttp/middleware/mtls] - Mutual TLS client certificate verification
-//   - [github.com/alexferl/zerohttp/middleware/signedurl] - HMAC-signed URLs for temporary access
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/cors] - Cross-Origin Resource Sharing
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/csrf] - Cross-Site Request Forgery protection
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/securityheaders] - Security headers (CSP, HSTS, X-Frame-Options, etc.)
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/requestbodysize] - Request body size limiting
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/host] - Host header validation
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/mtls] - Mutual TLS client certificate verification
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/signedurl] - HMAC-signed URLs for temporary access
 //
 // Traffic Management:
-//   - [github.com/alexferl/zerohttp/middleware/ratelimit] - Token bucket or sliding window rate limiting
-//   - [github.com/alexferl/zerohttp/middleware/bulkhead] - Fixed concurrency limiting with an optional wait queue
-//   - [github.com/alexferl/zerohttp/middleware/circuitbreaker] - Circuit breaker pattern for fault tolerance
-//   - [github.com/alexferl/zerohttp/middleware/loadshed] - Adaptive load shedding with an AIMD concurrency limit
-//   - [github.com/alexferl/zerohttp/middleware/timeout] - Request timeout handling
-//   - [github.com/alexferl/zerohttp/middleware/reverseproxy] - Reverse proxy with load balancing
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/ratelimit] - Token bucket or sliding window rate limiting
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/bulkhead] - Fixed concurrency limiting with an optional wait queue
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/circuitbreaker] - Circuit breaker pattern for fault tolerance
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/loadshed] - Adaptive load shedding with an AIMD concurrency limit
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/timeout] - Request timeout handling
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/reverseproxy] - Reverse proxy with load balancing
 //
 // Observability:
-//   - [github.com/alexferl/zerohttp/middleware/requestlogger] - HTTP request/response logging
-//   - [github.com/alexferl/zerohttp/middleware/requestid] - Request ID generation and propagation
-//   - [github.com/alexferl/zerohttp/middleware/realip] - Client IP extraction from proxy headers
-//   - [github.com/alexferl/zerohttp/middleware/tracer] - Distributed tracing support
-//   - [github.com/alexferl/zerohttp/middleware/servertiming] - Server-Timing response metrics
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/requestlogger] - HTTP request/response logging
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/requestid] - Request ID generation and propagation
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/realip] - Client IP extraction from proxy headers
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/tracer] - Distributed tracing support
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/servertiming] - Server-Timing response metrics
 //
 // Content:
-//   - [github.com/alexferl/zerohttp/middleware/compress] - Gzip/Brotli/Zstd compression with configurable levels
-//   - [github.com/alexferl/zerohttp/middleware/contenttype] - Content-Type header enforcement
-//   - [github.com/alexferl/zerohttp/middleware/contentencoding] - Content-Encoding negotiation
-//   - [github.com/alexferl/zerohttp/middleware/contentcharset] - Content-Type charset validation
-//   - [github.com/alexferl/zerohttp/middleware/mediatype] - Media type negotiation with wildcard and suffix support
-//   - [github.com/alexferl/zerohttp/middleware/digest] - Content-Digest and Repr-Digest (RFC 9530)
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/compress] - Gzip/Brotli/Zstd compression with configurable levels
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/contenttype] - Content-Type header enforcement
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/contentencoding] - Content-Encoding negotiation
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/contentcharset] - Content-Type charset validation
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/mediatype] - Media type negotiation with wildcard and suffix support
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/digest] - Content-Digest and Repr-Digest (RFC 9530)
 //
 // Caching:
-//   - [github.com/alexferl/zerohttp/middleware/cache] - Origin-driven HTTP caching with revalidation
-//   - [github.com/alexferl/zerohttp/middleware/etag] - ETag generation and conditional request handling
-//   - [github.com/alexferl/zerohttp/middleware/nocache] - Cache-Control headers for dynamic content
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/cache] - Origin-driven HTTP caching with revalidation
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/etag] - ETag generation and conditional request handling
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/nocache] - Cache-Control headers for dynamic content
 //
 // Utilities:
-//   - [github.com/alexferl/zerohttp/middleware/recover] - Panic recovery middleware
-//   - [github.com/alexferl/zerohttp/middleware/trailingslash] - Trailing slash normalization
-//   - [github.com/alexferl/zerohttp/middleware/setheader] - Custom response header injection
-//   - [github.com/alexferl/zerohttp/middleware/deprecation] - Deprecation and Sunset headers
-//   - [github.com/alexferl/zerohttp/middleware/prefer] - RFC 7240 Prefer header parsing
-//   - [github.com/alexferl/zerohttp/middleware/idempotency] - Idempotent request handling
-//   - [github.com/alexferl/zerohttp/middleware/value] - Context value injection
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/recover] - Panic recovery middleware
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/trailingslash] - Trailing slash normalization
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/setheader] - Custom response header injection
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/deprecation] - Deprecation and Sunset headers
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/prefer] - RFC 7240 Prefer header parsing
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/idempotency] - Idempotent request handling
+//   - [go.zerohttp.dev/zerohttp/v2/middleware/value] - Context value injection
 //
 // # Creating Custom Middleware
 //

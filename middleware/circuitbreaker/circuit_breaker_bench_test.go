@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/metrics"
+	"go.zerohttp.dev/zerohttp/v2/metrics"
 )
 
 // BenchmarkCircuitBreaker_States measures performance in different circuit states

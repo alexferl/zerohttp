@@ -11,7 +11,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/circuitbreaker"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/circuitbreaker"
 //
 //	app.Use(circuitbreaker.New(circuitbreaker.Config{
 //	    Threshold:   5,                // Open after 5 failures

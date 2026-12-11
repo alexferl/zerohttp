@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/alexferl/zerohttp/internal/bind"
-	"github.com/alexferl/zerohttp/validator"
+	"go.zerohttp.dev/zerohttp/v2/internal/bind"
+	"go.zerohttp.dev/zerohttp/v2/validator"
 )
 
 // FileHeader represents an uploaded file in a multipart form.

@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	zh "github.com/alexferl/zerohttp"
-	zhlog "github.com/alexferl/zerohttp/log"
-	"github.com/alexferl/zerohttp/middleware/requestlogger"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	zhlog "go.zerohttp.dev/zerohttp/v2/log"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestlogger"
 )
 
 var apiKeyToTenant = map[string]string{

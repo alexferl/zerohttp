@@ -4,10 +4,10 @@ import (
 	"log"
 	"net/http"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/middleware/basicauth"
-	"github.com/alexferl/zerohttp/middleware/ratelimit"
-	"github.com/alexferl/zerohttp/middleware/requestid"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/middleware/basicauth"
+	"go.zerohttp.dev/zerohttp/v2/middleware/ratelimit"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestid"
 )
 
 func main() {

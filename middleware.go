@@ -1,12 +1,12 @@
 package zerohttp
 
 import (
-	"github.com/alexferl/zerohttp/log"
-	"github.com/alexferl/zerohttp/middleware/recover"
-	"github.com/alexferl/zerohttp/middleware/requestbodysize"
-	"github.com/alexferl/zerohttp/middleware/requestid"
-	"github.com/alexferl/zerohttp/middleware/requestlogger"
-	"github.com/alexferl/zerohttp/middleware/securityheaders"
+	"go.zerohttp.dev/zerohttp/v2/log"
+	"go.zerohttp.dev/zerohttp/v2/middleware/recover"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestbodysize"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestid"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestlogger"
+	"go.zerohttp.dev/zerohttp/v2/middleware/securityheaders"
 )
 
 // DefaultMiddlewares returns the default set of middlewares with the provided configuration.

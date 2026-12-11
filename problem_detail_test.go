@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/alexferl/zerohttp/internal/problem"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/internal/problem"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestNewProblemDetail(t *testing.T) {

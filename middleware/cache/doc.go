@@ -7,7 +7,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/cache"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/cache"
 //
 //	// Use defaults (in-memory store)
 //	app.Use(cache.New())
@@ -133,8 +133,8 @@
 // Use [NewStorageAdapter] to wrap a [storage.Storage] implementation:
 //
 //	import (
-//	    "github.com/alexferl/zerohttp/middleware/cache"
-//	    "github.com/alexferl/zerohttp/storage"
+//	    "go.zerohttp.dev/zerohttp/v2/middleware/cache"
+//	    "go.zerohttp.dev/zerohttp/v2/storage"
 //	)
 //
 //	myStore := redis.New("localhost:6379") // implements storage.Storage

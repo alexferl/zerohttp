@@ -3,10 +3,10 @@
 package zerohttp
 
 import (
-	"github.com/alexferl/zerohttp/extensions/autocert"
-	"github.com/alexferl/zerohttp/extensions/http3"
-	"github.com/alexferl/zerohttp/extensions/webtransport"
-	"github.com/alexferl/zerohttp/log"
+	"go.zerohttp.dev/zerohttp/v2/extensions/autocert"
+	"go.zerohttp.dev/zerohttp/v2/extensions/http3"
+	"go.zerohttp.dev/zerohttp/v2/extensions/webtransport"
+	"go.zerohttp.dev/zerohttp/v2/log"
 )
 
 // applyHTTP3TLSConfig copies the TLS options from the server's TLSConfig to

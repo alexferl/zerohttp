@@ -6,8 +6,8 @@ import (
 	"net"
 	"net/http"
 
-	zh "github.com/alexferl/zerohttp"
-	zws "github.com/alexferl/zerohttp/extensions/websocket"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	zws "go.zerohttp.dev/zerohttp/v2/extensions/websocket"
 	"github.com/gorilla/websocket"
 )
 

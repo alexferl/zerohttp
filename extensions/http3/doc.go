@@ -8,8 +8,8 @@
 // Use with zerohttp's HTTP3Server config option:
 //
 //	import (
-//	    zh "github.com/alexferl/zerohttp"
-//	    "github.com/alexferl/zerohttp/extensions/http3"
+//	    zh "go.zerohttp.dev/zerohttp/v2"
+//	    "go.zerohttp.dev/zerohttp/v2/extensions/http3"
 //	    quichttp3 "github.com/quic-go/quic-go/http3"
 //	)
 //

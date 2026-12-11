@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/setheader"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/setheader"
 //
 //	// Set custom headers
 //	app.Use(setheader.New(setheader.Config{

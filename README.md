@@ -1,9 +1,8 @@
 # zerohttp
 
-[![CI](https://github.com/alexferl/zerohttp/actions/workflows/test.yaml/badge.svg)](https://github.com/alexferl/zerohttp/actions/workflows/test.yaml)
-[![Go Reference](https://pkg.go.dev/badge/github.com/alexferl/zerohttp.svg)](https://pkg.go.dev/github.com/alexferl/zerohttp)
-[![Coverage](https://coveralls.io/repos/github/alexferl/zerohttp/badge.svg?branch=master)](https://coveralls.io/github/alexferl/zerohttp?branch=master)
-[![Release](https://img.shields.io/github/v/release/alexferl/zerohttp)](https://github.com/alexferl/zerohttp/releases/latest)
+[![CI](https://github.com/zerohttp-dev/zerohttp/actions/workflows/test.yaml/badge.svg)](https://github.com/zerohttp-dev/zerohttp/actions/workflows/test.yaml)
+[![Go Reference](https://pkg.go.dev/badge/go.zerohttp.dev/zerohttp/v2.svg)](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2)
+[![Release](https://img.shields.io/github/v/release/zerohttp-dev/zerohttp)](https://github.com/zerohttp-dev/zerohttp/releases/latest)
 
 A lightweight, secure-by-default HTTP framework for Go. Built on `net/http` with zero external dependencies.
 
@@ -70,7 +69,7 @@ claiming full compliance:
 ## Installation
 
 ```shell
-go get github.com/alexferl/zerohttp
+go get go.zerohttp.dev/zerohttp/v2
 ```
 
 Requires Go 1.27 or later.
@@ -84,7 +83,7 @@ import (
     "log"
     "net/http"
 
-    zh "github.com/alexferl/zerohttp"
+    zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 func main() {
@@ -109,27 +108,27 @@ curl http://localhost:8080/hello/world
 
 See the [`examples/`](examples/) directory for focused examples.
 
-Start from [`zerohttp-starter`](https://github.com/alexferl/zerohttp-starter):
+Start from [`starter`](https://github.com/zerohttp-dev/starter):
 a minimal API starter with typed CRUD, validation, Problem Details, OpenAPI,
 health probes, configuration, metrics, tracing, and Docker.
 
 Example applications built on the starter:
 
-- [`zerohttp-example-fullstack`](https://github.com/alexferl/zerohttp-example-fullstack):
+- [`example-fullstack`](https://github.com/zerohttp-dev/example-fullstack):
   a full-stack starter with a Solid SPA embedded in the Go binary, cookie JWT
   sessions with CSRF, MongoDB and Redis support, and observability.
-- [`zerohttp-example-gateway`](https://github.com/alexferl/zerohttp-example-gateway):
+- [`example-gateway`](https://github.com/zerohttp-dev/example-gateway):
   an API gateway with routing, authentication, weighted traffic, resilience,
   and tracing.
-- [`zerohttp-example-edge-cache`](https://github.com/alexferl/zerohttp-example-edge-cache):
+- [`example-edge-cache`](https://github.com/zerohttp-dev/example-edge-cache):
   an RFC 9111 edge cache with Redis, purge, signed URLs, and tracing.
-- [`zerohttp-example-jobs`](https://github.com/alexferl/zerohttp-example-jobs):
+- [`example-jobs`](https://github.com/zerohttp-dev/example-jobs):
   a simulated pipeline runner with live SSE job logs, Redis Streams replay,
   and Pub/Sub fan-out across replicas.
 
 Integrations such as Redis storage, JWT/JWKS authentication, OpenTelemetry
 tracing, and distributed rate-limit stores live in
-[`zerohttp-contrib`](https://github.com/alexferl/zerohttp-contrib).
+[`contrib`](https://github.com/zerohttp-dev/contrib).
 
 ### Request Binding & Validation
 
@@ -223,7 +222,7 @@ app.GET("/health", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) e
 }))
 
 app.GET("/docs", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-    return zh.R.Redirect(w, r, "https://pkg.go.dev/github.com/alexferl/zerohttp", http.StatusFound)
+    return zh.R.Redirect(w, r, "https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2", http.StatusFound)
 }))
 ```
 
@@ -267,9 +266,9 @@ The `storage` package provides a shared interface for middleware storage backend
 
 ```go
 import (
-    "github.com/alexferl/zerohttp/middleware/cache"
-    "github.com/alexferl/zerohttp/middleware/idempotency"
-    "github.com/alexferl/zerohttp/storage"
+    "go.zerohttp.dev/zerohttp/v2/middleware/cache"
+    "go.zerohttp.dev/zerohttp/v2/middleware/idempotency"
+    "go.zerohttp.dev/zerohttp/v2/storage"
 )
 
 // Implement storage.Storage and storage.Locker in your own package
@@ -294,7 +293,7 @@ app.Use(idempotency.New(idempotency.Config{
 ```
 
 A ready-made Redis implementation is available in
-[`zerohttp-contrib/storage`](https://github.com/alexferl/zerohttp-contrib/tree/master/storage).
+[`contrib/storage`](https://github.com/zerohttp-dev/contrib/tree/master/storage).
 
 ## Benchmarks
 

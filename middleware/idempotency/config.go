@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/alexferl/zerohttp/storage"
+	"go.zerohttp.dev/zerohttp/v2/storage"
 )
 
 // Store is the interface for idempotency storage backends.

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/metrics"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/metrics"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 // TestServer_MetricsDisabledByDefault verifies that metrics server does NOT start

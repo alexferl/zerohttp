@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // Store is the interface for cache storage backends.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // Key is an accepted API key. Multiple Key values with the same ID are rotation

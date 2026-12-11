@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"testing"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/zhtest"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestDefaultHealthEndpoints(t *testing.T) {

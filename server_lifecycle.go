@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/alexferl/zerohttp/log"
+	"go.zerohttp.dev/zerohttp/v2/log"
 )
 
 // RegisterPreStartupHook registers a hook to run before servers start and before startup hooks.

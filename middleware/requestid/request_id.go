@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	zconfig "github.com/alexferl/zerohttp/internal/config"
-	"github.com/alexferl/zerohttp/trace"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+	"go.zerohttp.dev/zerohttp/v2/trace"
 )
 
 // New creates a request ID middleware with the provided configuration

@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/requestid"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/requestid"
 //
 //	// Use defaults
 //	app.Use(requestid.New())

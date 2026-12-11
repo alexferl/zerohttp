@@ -4,8 +4,8 @@ import (
 	"log"
 	"net/http"
 
-	zh "github.com/alexferl/zerohttp"
-	zlog "github.com/alexferl/zerohttp/log"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	zlog "go.zerohttp.dev/zerohttp/v2/log"
 )
 
 func main() {

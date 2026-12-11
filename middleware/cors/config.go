@@ -3,7 +3,7 @@ package cors
 import (
 	"net/http"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // OriginValidator is a function that validates if an origin is allowed.

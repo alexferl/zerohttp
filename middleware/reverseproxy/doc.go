@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/reverseproxy"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/reverseproxy"
 //
 //	// Single upstream
 //	app.Use(reverseproxy.New(reverseproxy.Config{

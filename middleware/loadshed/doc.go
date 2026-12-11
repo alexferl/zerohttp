@@ -49,7 +49,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/loadshed"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/loadshed"
 //
 //	app.Use(loadshed.New(loadshed.Config{
 //	    InitialLimit:  20,

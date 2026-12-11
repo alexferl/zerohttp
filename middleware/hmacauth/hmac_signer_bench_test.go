@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // BenchmarkHMACSigner_BuildCanonicalRequest measures canonical request building

@@ -3,7 +3,7 @@ package requestlogger
 import (
 	"net/http"
 
-	"github.com/alexferl/zerohttp/log"
+	"go.zerohttp.dev/zerohttp/v2/log"
 )
 
 // LogField represents a field to log.

@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/cors"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/cors"
 //
 //	// Allow all origins (development only)
 //	app.Use(cors.New(cors.DefaultConfig))

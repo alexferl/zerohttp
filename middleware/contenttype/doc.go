@@ -4,7 +4,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/contenttype"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/contenttype"
 //
 //	// Accept only JSON
 //	app.Use(contenttype.New(contenttype.Config{

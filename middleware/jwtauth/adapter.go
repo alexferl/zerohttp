@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/alexferl/zerohttp/storage"
+	"go.zerohttp.dev/zerohttp/v2/storage"
 )
 
 // ErrAtomicConsumeNotSupported is returned when a storage backend cannot

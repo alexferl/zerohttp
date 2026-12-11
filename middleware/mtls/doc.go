@@ -25,7 +25,7 @@
 //
 // # Middleware
 //
-//	import "github.com/alexferl/zerohttp/middleware/mtls"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/mtls"
 //
 //	app.Use(mtls.New())
 //

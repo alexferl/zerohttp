@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/value"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/value"
 //
 //	// Inject static values
 //	app.Use(value.With("version", "1.0.0"))

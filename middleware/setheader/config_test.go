@@ -3,7 +3,7 @@ package setheader
 import (
 	"testing"
 
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestSetHeaderConfig_DefaultValues(t *testing.T) {

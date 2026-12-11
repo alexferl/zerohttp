@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/hmacauth"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/hmacauth"
 //
 //	app.Use(hmacauth.New(hmacauth.Config{
 //	    Secrets: map[string]string{

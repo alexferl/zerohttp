@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/validator"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/validator"
 )
 
 type testUserReq struct {

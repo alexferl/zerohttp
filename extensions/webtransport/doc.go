@@ -12,8 +12,8 @@
 // Use with zerohttp's WebTransport config option:
 //
 //	import (
-//	    zh "github.com/alexferl/zerohttp"
-//	    "github.com/alexferl/zerohttp/extensions/webtransport"
+//	    zh "go.zerohttp.dev/zerohttp/v2"
+//	    "go.zerohttp.dev/zerohttp/v2/extensions/webtransport"
 //	    "github.com/quic-go/quic-go/http3"
 //	    "github.com/quic-go/webtransport-go"
 //	)

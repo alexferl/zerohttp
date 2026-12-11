@@ -15,8 +15,7 @@ Basic functionality that doesn't require external dependencies beyond the standa
 - [**`binding_query/`**](core/binding_query/) - Query parameter binding
 - [**`crud/`**](core/crud/) - CRUD operations with in-memory store
 - [**`custom_error_handlers/`**](core/custom_error_handlers/) - Custom error handling
-- [**`docker/`**](core/docker/) - Docker containerization example (has go.mod)
-- [**`file_server/`**](core/file_server/) - Static file serving
+- [**`docker/`**](core/docker/) - Docker containerization example- [**`file_server/`**](core/file_server/) - Static file serving
 - [**`file_upload/`**](core/file_upload/) - Multipart file uploads
 - [**`graceful/`**](core/graceful/) - Graceful shutdown handling
 - [**`hsts/`**](core/hsts/) - HTTP Strict Transport Security
@@ -48,12 +47,9 @@ Demonstrations of built-in and custom middleware.
 - [**`basicauth/`**](middleware/basic_auth/) - Basic authentication
 - [**`bulkhead/`**](middleware/bulkhead/) - Fixed concurrency limiting with an optional wait queue
 - [**`cache/`**](middleware/cache/) - HTTP caching middleware
-- [**`cache_redis/`**](middleware/cache_redis/) - Redis-backed HTTP caching (has go.mod)
-- [**`circuitbreaker/`**](middleware/circuitbreaker/) - Circuit breaker pattern
+- [**`cache_redis/`**](middleware/cache_redis/) - Redis-backed HTTP caching- [**`circuitbreaker/`**](middleware/circuitbreaker/) - Circuit breaker pattern
 - [**`compress/`**](middleware/compress/) - Compression middleware (gzip/deflate)
-- [**`compress_brotli/`**](middleware/compress_brotli/) - Brotli compression (has go.mod)
-- [**`compress_zstd/`**](middleware/compress_zstd/) - Zstd compression (has go.mod)
-- [**`contentcharset/`**](middleware/contentcharset/) - Content charset validation
+- [**`compress_brotli/`**](middleware/compress_brotli/) - Brotli compression- [**`compress_zstd/`**](middleware/compress_zstd/) - Zstd compression- [**`contentcharset/`**](middleware/contentcharset/) - Content charset validation
 - [**`contentencoding/`**](middleware/contentencoding/) - Content encoding validation
 - [**`contenttype/`**](middleware/contenttype/) - Content type validation/middleware
 - [**`cors/`**](middleware/cors/) - CORS handling
@@ -65,19 +61,15 @@ Demonstrations of built-in and custom middleware.
 - [**`hmacauth/`**](middleware/hmacauth/) - HMAC request signing
 - [**`hostvalidation/`**](middleware/host/) - Host header validation
 - [**`idempotency/`**](middleware/idempotency/) - Idempotent request handling
-- [**`idempotency_redis/`**](middleware/idempotency_redis/) - Redis-backed idempotent request handling (has go.mod)
-- [**`jwtauth/`**](middleware/jwtauth/) - JWT authentication
-- [**`jwtauth_golang_jwt/`**](middleware/jwtauth_golang_jwt/) - golang-jwt integration (has go.mod)
-- [**`jwtauth_lestrrat_jwx/`**](middleware/jwtauth_lestrrat_jwx/) - lestrrat-go/jwx integration (has go.mod)
-- [**`jwtauth_refresh/`**](middleware/jwtauth_refresh/) - JWT refresh token flow
+- [**`idempotency_redis/`**](middleware/idempotency_redis/) - Redis-backed idempotent request handling- [**`jwtauth/`**](middleware/jwtauth/) - JWT authentication
+- [**`jwtauth_golang_jwt/`**](middleware/jwtauth_golang_jwt/) - golang-jwt integration- [**`jwtauth_lestrrat_jwx/`**](middleware/jwtauth_lestrrat_jwx/) - lestrrat-go/jwx integration- [**`jwtauth_refresh/`**](middleware/jwtauth_refresh/) - JWT refresh token flow
 - [**`loadshed/`**](middleware/loadshed/) - Adaptive load shedding with an AIMD concurrency limit
 - [**`mediatype/`**](middleware/mediatype/) - Media type negotiation for content versioning
 - [**`mtls/`**](middleware/mtls/) - Mutual TLS with client certificate verification and CRL checks
 - [**`nocache/`**](middleware/nocache/) - Cache control headers
 - [**`prefer/`**](middleware/prefer/) - RFC 7240 Prefer header parsing
 - [**`ratelimit/`**](middleware/ratelimit/) - Rate limiting (in-memory)
-- [**`ratelimit_redis/`**](middleware/ratelimit_redis/) - Redis-backed rate limiting (has go.mod)
-- [**`realip/`**](middleware/realip/) - Real IP extraction
+- [**`ratelimit_redis/`**](middleware/ratelimit_redis/) - Redis-backed rate limiting- [**`realip/`**](middleware/realip/) - Real IP extraction
 - [**`recover/`**](middleware/recover/) - Panic recovery
 - [**`requestbodysize/`**](middleware/requestbodysize/) - Request body size limits
 - [**`requestid/`**](middleware/requestid/) - Request ID generation
@@ -90,25 +82,17 @@ Demonstrations of built-in and custom middleware.
 - [**`signedurl/`**](middleware/signedurl/) - HMAC-signed URLs for temporary access
 - [**`timeout/`**](middleware/timeout/) - Request timeouts
 - [**`tracer/`**](middleware/tracer/) - Distributed tracing
-- [**`tracer_jaeger/`**](middleware/tracer_jaeger/) - Jaeger tracing (has go.mod)
-- [**`tracer_otel/`**](middleware/tracer_otel/) - OpenTelemetry tracing (has go.mod)
-- [**`trailingslash/`**](middleware/trailingslash/) - Trailing slash handling
+- [**`tracer_jaeger/`**](middleware/tracer_jaeger/) - Jaeger tracing- [**`tracer_otel/`**](middleware/tracer_otel/) - OpenTelemetry tracing- [**`trailingslash/`**](middleware/trailingslash/) - Trailing slash handling
 - [**`value/`**](middleware/value/) - Context value storage
 
 ### `extensions/` - Extension Points
 
 Examples showing how to integrate with external protocols and features via config extensions.
 
-- [**`autocert/`**](extensions/autocert/) - Automatic TLS via Let's Encrypt (has go.mod)
-- [**`http3/`**](extensions/http3/) - HTTP/3 and QUIC support (has go.mod)
-- [**`http3_autocert/`**](extensions/http3_autocert/) - HTTP/3 with AutoTLS (has go.mod)
-- [**`websocket/`**](extensions/websocket/) - WebSocket support (has go.mod)
-- [**`webtransport/`**](extensions/webtransport/) - WebTransport protocol (has go.mod)
-- [**`webtransport_autocert/`**](extensions/webtransport_autocert/) - WebTransport with AutoTLS (has go.mod)
-
+- [**`autocert/`**](extensions/autocert/) - Automatic TLS via Let's Encrypt- [**`http3/`**](extensions/http3/) - HTTP/3 and QUIC support- [**`http3_autocert/`**](extensions/http3_autocert/) - HTTP/3 with AutoTLS- [**`websocket/`**](extensions/websocket/) - WebSocket support- [**`webtransport/`**](extensions/webtransport/) - WebTransport protocol- [**`webtransport_autocert/`**](extensions/webtransport_autocert/) - WebTransport with AutoTLS
 ### `third_party/` - Third-Party Integrations
 
-Complete examples with their own `go.mod` files, demonstrating integration with popular Go libraries.
+Complete examples demonstrating integration with popular Go libraries.
 
 - [**`huma/`**](third_party/huma/) - Huma OpenAPI framework integration
 - [**`pongo2/`**](third_party/pongo2/) - Django-style template engine
@@ -128,31 +112,21 @@ Complete examples with their own `go.mod` files, demonstrating integration with 
 
 ## Running Examples
 
-### Examples without external dependencies
-
-Most core examples can be run directly:
+All examples are part of one module at `examples/go.mod`. Run them from the
+`examples/` directory:
 
 ```bash
-cd core/hello_world
-go run .
+cd examples
+go run ./core/hello_world
 ```
 
-### Examples with third-party dependencies
-
-Examples that require external dependencies have their own `go.mod` files. These are located in `third_party/`, `core/docker/`, `core/validation_goplayground/`, and some in `extensions/` or `middleware/` subdirectories.
-
-```bash
-cd third_party/zerolog
-go mod tidy
-go run .
-```
-
-For middleware examples with external dependencies (like `jwtauth_golang_jwt/`), they have their own `go.mod`:
+Examples that use third-party libraries have their dependencies recorded in
+`examples/go.mod`, so no per-example `go mod tidy` is needed:
 
 ```bash
-cd middleware/jwtauth_golang_jwt
-go mod tidy
-go run .
+cd examples
+go run ./third_party/zerolog
+go run ./middleware/jwtauth_golang_jwt
 ```
 
 ## Common Patterns

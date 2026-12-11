@@ -8,7 +8,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/signedurl"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/signedurl"
 //
 //	cfg := signedurl.Config{Secret: secret} // at least 32 random bytes
 //	signer := signedurl.NewSigner(cfg)

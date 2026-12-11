@@ -3,7 +3,7 @@ package etag
 import (
 	"net/http"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // Algorithm defines the hashing algorithm for ETag generation

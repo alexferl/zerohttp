@@ -4,7 +4,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/alexferl/zerohttp/log"
+	"go.zerohttp.dev/zerohttp/v2/log"
 	"github.com/rs/zerolog"
 )
 

@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/alexferl/zerohttp/trace"
+	"go.zerohttp.dev/zerohttp/v2/trace"
 )
 
 // Config holds configuration for the tracing middleware.

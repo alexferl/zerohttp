@@ -3,7 +3,7 @@ package setheader
 import (
 	"net/http"
 
-	zconfig "github.com/alexferl/zerohttp/internal/config"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // New creates a set header middleware with the provided configuration that sets response headers

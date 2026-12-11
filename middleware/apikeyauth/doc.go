@@ -6,7 +6,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/apikeyauth"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/apikeyauth"
 //
 //	app.Use(apikeyauth.New(apikeyauth.Config{
 //	    Keys: []apikeyauth.Key{

@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"reflect"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/validator"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/validator"
 )
 
 // Endpoint configures the OpenAPI operation for a typed handler.

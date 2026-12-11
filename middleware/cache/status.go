@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // DefaultCacheName is the cache identifier used in [CacheStatus] when Name is

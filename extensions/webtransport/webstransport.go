@@ -3,7 +3,7 @@ package webtransport
 import (
 	"crypto/tls"
 
-	"github.com/alexferl/zerohttp/extensions/autocert"
+	"go.zerohttp.dev/zerohttp/v2/extensions/autocert"
 )
 
 // Server is the interface that WebTransport servers must implement

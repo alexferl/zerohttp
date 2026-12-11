@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/recover"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/recover"
 //
 //	// Use defaults
 //	app.Use(recover.New())

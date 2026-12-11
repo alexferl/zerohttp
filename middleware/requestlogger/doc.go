@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/requestlogger"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/requestlogger"
 //
 //	// Use defaults
 //	app.Use(requestlogger.New())

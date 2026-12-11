@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/servertiming"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/servertiming"
 //
 //	app.Use(servertiming.New())
 //
