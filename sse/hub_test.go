@@ -612,3 +612,44 @@ func (c *customBroadcaster) Broadcast(_ context.Context, event Event)           
 func (c *customBroadcaster) BroadcastTo(_ context.Context, topic string, event Event) {}
 func (c *customBroadcaster) ConnectionCount() int                                     { return 0 }
 func (c *customBroadcaster) TopicCount(topic string) int                              { return 0 }
+
+func TestSSE_DoneClosesOnClose(t *testing.T) {
+	t.Run("direct close", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, "/sse", nil)
+		stream, err := New(w, r)
+		zhtest.AssertNoError(t, err)
+
+		select {
+		case <-stream.Done():
+			t.Fatal("Done closed before Close")
+		default:
+		}
+
+		zhtest.AssertNoError(t, stream.Close())
+		select {
+		case <-stream.Done():
+		case <-time.After(time.Second):
+			t.Fatal("Done not closed after Close")
+		}
+	})
+
+	t.Run("hub closes failed connection", func(t *testing.T) {
+		header := make(http.Header)
+		f := &flusherWriter{ResponseWriter: &errorWriter{header: header}, header: header}
+		r := httptest.NewRequest(http.MethodGet, "/sse", nil)
+		stream, err := New(f, r)
+		zhtest.AssertNoError(t, err)
+
+		hub := NewHub()
+		hub.Register(context.Background(), stream)
+		hub.Broadcast(context.Background(), Event{Data: []byte("fails")})
+
+		select {
+		case <-stream.Done():
+		case <-time.After(time.Second):
+			t.Fatal("hub-initiated close did not close Done")
+		}
+		zhtest.AssertEqual(t, 0, hub.ConnectionCount())
+	})
+}

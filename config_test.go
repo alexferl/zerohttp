@@ -135,6 +135,7 @@ func (m *mockSSEConnection) Send(event sse.Event) error       { return nil }
 func (m *mockSSEConnection) SendComment(comment string) error { return nil }
 func (m *mockSSEConnection) Close() error                     { return nil }
 func (m *mockSSEConnection) SetRetry(d time.Duration) error   { return nil }
+func (m *mockSSEConnection) Done() <-chan struct{}            { return nil }
 
 // mockSSEProvider is a mock implementation of SSEProvider for testing
 type mockSSEProvider struct{}
