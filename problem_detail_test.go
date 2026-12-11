@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"go.zerohttp.dev/zerohttp/v2/internal/problem"
+	"go.zerohttp.dev/zerohttp/v2/problem"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 

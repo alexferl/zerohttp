@@ -134,51 +134,35 @@ func TestParseTagEdgeCases(t *testing.T) {
 	zhtest.AssertError(t, err)
 }
 
-func TestStruct_NilCases(t *testing.T) {
-	t.Run("nil value", func(t *testing.T) {
-		err := New().Struct(nil)
+func TestStruct_InvalidTarget(t *testing.T) {
+	// A nil or non-struct destination is a programming error, not a
+	// client-shaped validation failure.
+	assertInvalidTarget := func(t *testing.T, err error, want string) {
+		t.Helper()
 		zhtest.AssertError(t, err)
 		var ve ValidationErrors
-		ok := errors.As(err, &ve)
-		zhtest.AssertTrue(t, ok)
-		errs := ve.FieldErrors("")
-		zhtest.AssertGreater(t, len(errs), 0)
-		zhtest.AssertEqual(t, "nil value", errs[0])
+		zhtest.AssertFalse(t, errors.As(err, &ve))
+		var verr ValidationErrorer
+		zhtest.AssertFalse(t, errors.As(err, &verr))
+		zhtest.AssertContains(t, err.Error(), want)
+	}
+
+	t.Run("nil value", func(t *testing.T) {
+		assertInvalidTarget(t, New().Struct(nil), "nil value")
 	})
 
 	t.Run("nil pointer", func(t *testing.T) {
 		var ptr *struct{ Name string }
-		err := New().Struct(ptr)
-		zhtest.AssertError(t, err)
-		var ve ValidationErrors
-		ok := errors.As(err, &ve)
-		zhtest.AssertTrue(t, ok)
-		errs := ve.FieldErrors("")
-		zhtest.AssertGreater(t, len(errs), 0)
-		zhtest.AssertEqual(t, "nil pointer", errs[0])
+		assertInvalidTarget(t, New().Struct(ptr), "nil pointer")
 	})
 
 	t.Run("non-struct value", func(t *testing.T) {
-		err := New().Struct("not a struct")
-		zhtest.AssertError(t, err)
-		var ve ValidationErrors
-		ok := errors.As(err, &ve)
-		zhtest.AssertTrue(t, ok)
-		errs := ve.FieldErrors("")
-		zhtest.AssertGreater(t, len(errs), 0)
-		zhtest.AssertContains(t, errs[0], "expected struct")
+		assertInvalidTarget(t, New().Struct("not a struct"), "expected struct")
 	})
 
 	t.Run("pointer to non-struct", func(t *testing.T) {
 		s := "hello"
-		err := New().Struct(&s)
-		zhtest.AssertError(t, err)
-		var ve ValidationErrors
-		ok := errors.As(err, &ve)
-		zhtest.AssertTrue(t, ok)
-		errs := ve.FieldErrors("")
-		zhtest.AssertGreater(t, len(errs), 0)
-		zhtest.AssertContains(t, errs[0], "expected struct")
+		assertInvalidTarget(t, New().Struct(&s), "expected struct")
 	})
 }
 

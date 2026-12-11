@@ -8,7 +8,7 @@ import (
 
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
-	"go.zerohttp.dev/zerohttp/v2/internal/problem"
+	"go.zerohttp.dev/zerohttp/v2/problem"
 )
 
 // New creates a host validation middleware with the provided configuration that validates

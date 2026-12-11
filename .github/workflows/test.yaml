@@ -72,7 +72,7 @@ jobs:
             target: FuzzDocumentJSON
           - pkg: ./openapi
             target: FuzzTypeJSON
-          - pkg: ./versioning
+          - pkg: ./internal/negotiate
             target: FuzzParseAccept
           - pkg: ./zhtest
             target: FuzzFixtureJSON

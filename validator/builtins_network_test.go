@@ -247,15 +247,17 @@ func TestURIValidator(t *testing.T) {
 		{"ftp", "ftp://ftp.example.com/file", false},
 		{"relative path", "/path/to/resource", true},
 		{"relative dot", "./relative/path", true},
-		{"urn", "urn:isbn:0451450523", true},
-		{"file", "file:///etc/passwd", true},
-		{"mailto", "mailto:user@example.com", true},
+		{"urn", "urn:isbn:0451450523", false},
+		{"file", "file:///etc/passwd", false},
+		{"mailto", "mailto:user@example.com", false},
 		{"query only", "?key=value", true},
 		{"fragment only", "#section", true},
 		{"spaces", "/path with spaces", true},
 		{"unicode", "/日本語", true},
 		{"double slash without scheme", "//example.com/path", true},
 		{"invalid", "://invalid-uri", true},
+		{"tel", "tel:+15551234567", false},
+		{"no scheme with colon", "example.com:8080", false},
 	}
 
 	for _, tt := range tests {

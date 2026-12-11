@@ -740,14 +740,15 @@ func (v *defaultValidator) registerBuiltins() {
 		return nil
 	}
 
-	// uri - valid URI (any scheme)
+	// uri - valid absolute URI (any scheme, including opaque URIs such as
+	// mailto: and urn:)
 	validators["uri"] = func(value reflect.Value, tag string) error {
 		s, empty, err := stringVal(value, "uri")
 		if err != nil || empty {
 			return err
 		}
 		u, err := url.Parse(s)
-		if err != nil || u.Scheme == "" || u.Host == "" {
+		if err != nil || u.Scheme == "" {
 			return fmt.Errorf("must be a valid URI")
 		}
 		return nil

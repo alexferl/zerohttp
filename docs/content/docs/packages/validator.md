@@ -33,7 +33,13 @@ The framework exposes a shared instance as `zh.Validate` (alias `zh.V`), which `
 | Network | `ip`, `ipv4`, `ipv6`, `cidr`, `hostname`, `uri`, `url` |
 | Collections | `unique`, `each`, `anyof` |
 
-String `min` and `max` count runes. `oneof` takes space-separated values. `datetime` takes a layout parameter. `each` applies a nested rule set to every element.
+String `min`, `max`, and `len` count runes; collection `len` counts items.
+`oneof` takes space-separated values. `datetime` takes a layout parameter.
+`each` applies a nested rule set to every element.
+
+`hostname` validates an RFC 1123 hostname up to 253 characters. `uri` requires
+an absolute URI with a scheme, including opaque URIs such as `mailto:` and
+`urn:`. `url` requires an `http://` or `https://` prefix.
 
 ## Validation errors
 
@@ -68,6 +74,14 @@ err := v.Struct(&req)
 ```
 
 Validation functions receive the field value and the rule parameter, for example the `2` in `min=2`.
+
+`Register` panics when the name already exists, including a built-in rule.
+Pass `validator.WithOverride()` (or `zh.WithOverride()` for the shared
+validator) to replace an existing rule explicitly:
+
+```go
+v.Register("required", myRequired, validator.WithOverride())
+```
 
 ## Binding integration
 

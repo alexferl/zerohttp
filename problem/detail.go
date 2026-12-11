@@ -1,13 +1,17 @@
+// Package problem implements RFC 9457 Problem Details responses.
+//
+// The root zerohttp package aliases the main types as zh.ProblemDetail,
+// zh.ValidationError, zh.NewProblemDetail, and zh.NewValidationProblemDetail.
 package problem
 
 import (
 	"bytes"
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/internal/negotiate"
 	"go.zerohttp.dev/zerohttp/v2/internal/status"
 )
 
@@ -24,10 +28,10 @@ type Detail struct {
 	// Status is the HTTP status code for this occurrence of the problem
 	Status int `json:"status"`
 
-	// Detail is a human-readable explanation specific to this occurrence
+	// Detail is a human-readable explanation specific to this occurrence of the problem
 	Detail string `json:"detail,omitempty"`
 
-	// Instance is a URI reference that identifies the specific occurrence
+	// Instance is a URI reference that identifies the specific occurrence of the problem
 	Instance string `json:"instance,omitempty"`
 
 	// Extensions contains additional problem-specific data
@@ -156,7 +160,8 @@ func (p *Detail) Render(w http.ResponseWriter) error {
 
 // RenderAuto writes the Detail as an HTTP response, automatically selecting the
 // content type based on the Accept header. Returns JSON if the client accepts
-// application/json or application/problem+json; otherwise returns plain text.
+// application/json, application/problem+json, or a vendor +json type;
+// otherwise returns plain text.
 func (p *Detail) RenderAuto(w http.ResponseWriter, r *http.Request) error {
 	if AcceptsJSON(r) {
 		return p.Render(w)
@@ -203,139 +208,97 @@ func NewValidationDetail[T any](detail string, errors []T) *Detail {
 	return problem
 }
 
-// AcceptsJSON checks if the client accepts JSON responses based on the Accept header.
-// Returns true if the Accept header includes application/json, application/problem+json,
-// or any vendor media type with +json suffix (e.g., application/vnd.api.v1+json).
-// Explicit q=0 refusals (e.g., "application/json;q=0, */*") are respected per RFC 7231.
+// AcceptsJSON checks if the client accepts JSON responses based on the Accept
+// header. It returns true when the header includes application/json,
+// application/problem+json, a vendor type with a +json suffix, an
+// application/* or application/*+json range, or */*.
+//
+// Matching is case-insensitive and uses quality values. The most specific
+// matching range wins, so an explicit application/json;q=0 refusal overrides a
+// */* wildcard. When no Accept header is present, or when it contains no
+// parseable media ranges, JSON is the default.
 func AcceptsJSON(r *http.Request) bool {
-	accept := r.Header.Get(httpx.HeaderAccept)
-	if accept == "" {
-		return true // Default to JSON when no Accept header is present
-	}
-
-	// Parse explicit types only (no wildcard expansion)
-	jsonQ, jsonExplicit := parseAcceptQualityExact(accept, httpx.MIMEApplicationJSON, httpx.MIMEApplicationProblemJSON)
-	// Also check for vendor JSON media types (e.g., application/vnd.api.v1+json)
-	vendorJsonQ, vendorJsonExplicit := parseAcceptVendorJSON(accept)
-	if vendorJsonQ > jsonQ {
-		jsonQ = vendorJsonQ
-	}
-	if vendorJsonExplicit {
-		jsonExplicit = true
-	}
-
-	htmlQ, _ := parseAcceptQualityExact(accept, httpx.MIMETextHTML)
-	// Parse wildcards separately
-	wildcardQ := parseWildcardQuality(accept)
-
-	// Explicit HTML preference wins over explicit JSON
-	if htmlQ > jsonQ {
-		return false
-	}
-	// Explicit JSON listed with positive quality and not outranked
-	if jsonQ > 0 {
+	values := r.Header.Values(httpx.HeaderAccept)
+	if len(values) == 0 {
 		return true
 	}
-	// Only use wildcard if JSON was never explicitly mentioned (not even as q=0 refusal)
-	return !jsonExplicit && wildcardQ > 0 && htmlQ < wildcardQ
+
+	entries := negotiate.Parse(values)
+	if len(entries) == 0 {
+		// The header had no parseable media ranges; treat it as absent.
+		return true
+	}
+
+	jsonQ := jsonQuality(entries)
+	htmlQ, _ := negotiate.Quality(entries, httpx.MIMETextHTML)
+
+	if jsonQ <= 0 {
+		return false
+	}
+	// Prefer JSON ties, matching the framework default.
+	return jsonQ >= htmlQ
 }
 
-// parseAcceptQualityExact parses the Accept header and returns the highest quality value
-// for any of the specified media types, using exact matching only (no wildcards).
-// Returns the max quality and a boolean indicating if any of the types were explicitly present.
-func parseAcceptQualityExact(accept string, mediaTypes ...string) (q float64, found bool) {
-	maxQ := 0.0
-	wasFound := false
+// jsonQuality returns the best quality at which the client accepts JSON.
+//
+// application/json and application/problem+json are treated as one JSON
+// family. An explicit refusal of either type at q=0 overrides a wildcard,
+// matching the framework's documented behavior, while an explicit positive
+// quality wins over wildcards. When neither type is named explicitly, vendor
+// +json types, application/*+json, application/*, and */* all accept JSON.
+func jsonQuality(entries []negotiate.Entry) float64 {
+	var (
+		exactJSON         float64
+		exactProblem      float64
+		exactFound        bool
+		vendor            float64
+		vendorRange       float64
+		typeWildcard      float64
+		typeWildcardFound bool
+		anyWildcard       float64
+	)
 
-	eachAcceptEntry(accept, func(mediaType string, quality float64) {
-		// Skip wildcards - type/* wildcards are silently dropped (intentional limitation)
-		if mediaType == "*/*" || strings.HasSuffix(mediaType, "/*") {
-			return
-		}
-
-		for _, mt := range mediaTypes {
-			if mediaType == mt {
-				wasFound = true
-				if quality > maxQ {
-					maxQ = quality
-				}
-			}
-		}
-	})
-
-	return maxQ, wasFound
-}
-
-// parseAcceptVendorJSON parses the Accept header for vendor JSON media types
-// (e.g., application/vnd.api.v1+json) and returns the highest quality value.
-// Also returns true if any vendor JSON type was explicitly present.
-func parseAcceptVendorJSON(accept string) (q float64, found bool) {
-	maxQ := 0.0
-	wasFound := false
-
-	eachAcceptEntry(accept, func(mediaType string, quality float64) {
-		// Check for vendor JSON media types: application/*+json
-		if strings.HasPrefix(mediaType, "application/") && strings.HasSuffix(mediaType, "+json") {
-			wasFound = true
-			if quality > maxQ {
-				maxQ = quality
-			}
-		}
-	})
-
-	return maxQ, wasFound
-}
-
-// parseWildcardQuality parses the Accept header and returns the highest quality value
-// for */* wildcard entries only.
-func parseWildcardQuality(accept string) float64 {
-	maxQ := 0.0
-
-	eachAcceptEntry(accept, func(mediaType string, quality float64) {
-		// Only match */*
-		if mediaType == "*/*" && quality > maxQ {
-			maxQ = quality
-		}
-	})
-
-	return maxQ
-}
-
-// eachAcceptEntry iterates over each entry in an Accept header, yielding the media type
-// and quality value (default 1.0) for each.
-func eachAcceptEntry(accept string, fn func(mediaType string, q float64)) {
-	for r := range strings.SplitSeq(accept, ",") {
-		r = strings.TrimSpace(r)
-		if r == "" {
+	for _, entry := range entries {
+		mediaType, subtype, ok := strings.Cut(entry.MediaType, "/")
+		if !ok {
 			continue
 		}
 
-		parts := strings.Split(r, ";")
-		mediaType := strings.TrimSpace(parts[0])
-
-		q := 1.0
-		for _, p := range parts[1:] {
-			p = strings.TrimSpace(p)
-			if prefix, ok := strings.CutPrefix(p, "q="); ok {
-				if qv, err := parseQuality(prefix); err == nil {
-					q = qv
-				}
-				break
-			}
+		switch {
+		case mediaType == "application" && subtype == "json":
+			exactJSON = max(exactJSON, entry.Q)
+			exactFound = true
+		case mediaType == "application" && subtype == "problem+json":
+			exactProblem = max(exactProblem, entry.Q)
+			exactFound = true
+		case mediaType == "application" && subtype == "*+json":
+			vendorRange = max(vendorRange, entry.Q)
+		case mediaType == "application" && subtype == "*":
+			typeWildcard = max(typeWildcard, entry.Q)
+			typeWildcardFound = true
+		case mediaType == "application" && strings.HasSuffix(subtype, "+json"):
+			vendor = max(vendor, entry.Q)
+		case mediaType == "*" && subtype == "*":
+			anyWildcard = max(anyWildcard, entry.Q)
 		}
+	}
 
-		fn(mediaType, q)
+	if exactFound {
+		q := max(exactJSON, exactProblem)
+		if q > 0 {
+			return max(q, vendor, vendorRange)
+		}
+		// Both or either JSON types were explicitly refused. Wildcards do
+		// not override the refusal, but a positive vendor type still shows
+		// that the client accepts JSON.
+		return max(vendor, vendorRange)
 	}
-}
 
-// parseQuality parses a quality value string, returning an error if invalid.
-func parseQuality(s string) (float64, error) {
-	q, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	if err != nil {
-		return 0, err
+	if typeWildcardFound {
+		// application/* is more specific than */*, so its refusal or quality
+		// applies to every application type.
+		return max(vendor, vendorRange, typeWildcard)
 	}
-	if q < 0 || q > 1 {
-		return 0, strconv.ErrRange
-	}
-	return q, nil
+
+	return max(vendor, vendorRange, anyWildcard)
 }

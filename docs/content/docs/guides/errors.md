@@ -72,6 +72,11 @@ You can also render it yourself if you are using a plain `http.Handler`:
 return zh.NewProblemDetail(http.StatusNotFound, "not found").Render(w)
 ```
 
+The `problem` package exposes `problem.Detail`, `problem.ValidationError`,
+and `problem.AcceptsJSON` directly. The `zh.ProblemDetail` and
+`zh.ValidationError` aliases are conveniences for handlers that already import
+the root package.
+
 The standard RFC 9457 members (`type`, `title`, `status`, `detail`, and
 `instance`) cannot be overridden. Extension keys with those names are ignored,
 so `Set` and direct writes to `Extensions` cannot replace the real values.

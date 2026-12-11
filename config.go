@@ -693,7 +693,7 @@ type ShutdownHookConfig struct {
 //	    return m.v.Struct(dst)
 //	}
 //
-//	func (m *myValidator) Register(name string, fn func(reflect.Value, string) error) {
+//	func (m *myValidator) Register(name string, fn func(reflect.Value, string) error, _ ...zerohttp.RegisterOption) {
 //	    // Custom registration or no-op
 //	}
 //
@@ -701,9 +701,12 @@ type ShutdownHookConfig struct {
 type Validator interface {
 	// Struct validates a struct using `validate` struct tags.
 	// It returns an error containing all validation failures, or nil if valid.
+	// A nil, nil pointer, or non-struct destination returns a plain error
+	// instead of a validation failure.
 	Struct(dst any) error
 
 	// Register adds a custom validation function with the given name.
 	// The name can be used in struct tags like `validate:"customName"`.
-	Register(name string, fn func(reflect.Value, string) error)
+	// Pass [WithOverride] to replace an existing rule.
+	Register(name string, fn func(reflect.Value, string) error, opts ...RegisterOption)
 }
