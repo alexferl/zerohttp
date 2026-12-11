@@ -8,6 +8,9 @@ import (
 	"testing"
 )
 
+// Concurrent access tests for race condition verification
+// These tests verify the fixes for issues identified in ISSUES.md
+
 func TestRouter_ConcurrentRouteRegistration(t *testing.T) {
 	t.Run("concurrent route registration and request handling", func(t *testing.T) {
 		router := NewRouter()
@@ -394,6 +397,3 @@ func TestRouter_ConcurrentMixedOperations(t *testing.T) {
 		wg.Wait()
 	})
 }
-
-// TestDefaultNotFoundHandler_AcceptJSON verifies that the default NotFound handler
-// returns Problem Detail when Accept header contains application/json.

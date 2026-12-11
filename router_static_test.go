@@ -260,8 +260,6 @@ func TestRouter_StaticSymlinkEscape(t *testing.T) {
 }
 
 //go:embed testdata/static
-
-//go:embed testdata/static
 var testStaticFS embed.FS
 
 func TestRouter_Static(t *testing.T) {

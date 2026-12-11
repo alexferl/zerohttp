@@ -1240,9 +1240,8 @@ func TestJSONMethodNotAllowedHandler(t *testing.T) {
 		BodyContains(`"status":405`)
 }
 
-// Concurrent access tests for race condition verification
-// These tests verify the fixes for issues identified in ISSUES.md
-
+// TestDefaultNotFoundHandler_AcceptJSON verifies that the default NotFound handler
+// returns Problem Detail when Accept header contains application/json.
 func TestDefaultNotFoundHandler_AcceptJSON(t *testing.T) {
 	router := NewRouter()
 
