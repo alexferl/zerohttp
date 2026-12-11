@@ -92,4 +92,4 @@ When `fallback` is `true` (third argument to `Static`):
 
 Prefix matching is segment-aware, so `/api/` also excludes `/api` itself and
 does not match `/apix`. To serve a directory during development, use:
-`app.StaticDir("./dist", true, "/api/v1/")`.
+`app.StaticDir("./dist", zh.StaticConfig{Fallback: true, APIPrefixes: []string{"/api/v1/"}})` when using the package alias `zh`.

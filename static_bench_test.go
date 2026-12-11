@@ -24,7 +24,7 @@ var benchFilesFS embed.FS
 func BenchmarkStatic_EmbeddedFSVsDirectory(b *testing.B) {
 	b.Run("EmbeddedFS", func(b *testing.B) {
 		router := newRouter(slog.New(slog.DiscardHandler))
-		router.Static(benchStaticFS, "testdata/static", false)
+		router.Static(benchStaticFS, "testdata/static", StaticConfig{})
 
 		req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
 
@@ -38,7 +38,7 @@ func BenchmarkStatic_EmbeddedFSVsDirectory(b *testing.B) {
 
 	b.Run("Directory", func(b *testing.B) {
 		router := newRouter(slog.New(slog.DiscardHandler))
-		router.StaticDir("testdata/static", false)
+		router.StaticDir("testdata/static", StaticConfig{})
 
 		req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
 
@@ -56,7 +56,7 @@ func BenchmarkStatic_EmbeddedFSVsDirectory(b *testing.B) {
 func BenchmarkStatic_FallbackBehavior(b *testing.B) {
 	b.Run("WithoutFallback_ExistingFile", func(b *testing.B) {
 		router := newRouter(slog.New(slog.DiscardHandler))
-		router.Static(benchStaticFS, "testdata/static", false)
+		router.Static(benchStaticFS, "testdata/static", StaticConfig{})
 
 		req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
 
@@ -70,7 +70,7 @@ func BenchmarkStatic_FallbackBehavior(b *testing.B) {
 
 	b.Run("WithFallback_ExistingFile", func(b *testing.B) {
 		router := newRouter(slog.New(slog.DiscardHandler))
-		router.Static(benchStaticFS, "testdata/static", true)
+		router.Static(benchStaticFS, "testdata/static", StaticConfig{Fallback: true})
 
 		req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
 
@@ -84,7 +84,7 @@ func BenchmarkStatic_FallbackBehavior(b *testing.B) {
 
 	b.Run("WithFallback_FallbackToIndex", func(b *testing.B) {
 		router := newRouter(slog.New(slog.DiscardHandler))
-		router.Static(benchStaticFS, "testdata/static", true)
+		router.Static(benchStaticFS, "testdata/static", StaticConfig{Fallback: true})
 
 		// Non-existent path that triggers fallback to index.html
 		req := httptest.NewRequest(http.MethodGet, "/some/client/route", nil)
@@ -99,7 +99,7 @@ func BenchmarkStatic_FallbackBehavior(b *testing.B) {
 
 	b.Run("WithoutFallback_FileNotFound", func(b *testing.B) {
 		router := newRouter(slog.New(slog.DiscardHandler))
-		router.Static(benchStaticFS, "testdata/static", false)
+		router.Static(benchStaticFS, "testdata/static", StaticConfig{})
 
 		// Non-existent path that returns 404
 		req := httptest.NewRequest(http.MethodGet, "/nonexistent/file", nil)
@@ -132,7 +132,7 @@ func BenchmarkStatic_APIPrefixMatching(b *testing.B) {
 	for _, tc := range testCases {
 		b.Run(tc.name, func(b *testing.B) {
 			router := newRouter(slog.New(slog.DiscardHandler))
-			router.Static(benchStaticFS, "testdata/static", true, tc.apiPrefixes...)
+			router.Static(benchStaticFS, "testdata/static", StaticConfig{Fallback: true, APIPrefixes: tc.apiPrefixes})
 
 			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 
@@ -151,7 +151,7 @@ func BenchmarkStatic_APIPrefixMatching(b *testing.B) {
 func BenchmarkStatic_FileNotFoundHandling(b *testing.B) {
 	b.Run("EmbeddedFS_Static", func(b *testing.B) {
 		router := newRouter(slog.New(slog.DiscardHandler))
-		router.Static(benchStaticFS, "testdata/static", false)
+		router.Static(benchStaticFS, "testdata/static", StaticConfig{})
 
 		req := httptest.NewRequest(http.MethodGet, "/nonexistent.js", nil)
 
@@ -165,7 +165,7 @@ func BenchmarkStatic_FileNotFoundHandling(b *testing.B) {
 
 	b.Run("Directory_StaticDir", func(b *testing.B) {
 		router := newRouter(slog.New(slog.DiscardHandler))
-		router.StaticDir("testdata/static", false)
+		router.StaticDir("testdata/static", StaticConfig{})
 
 		req := httptest.NewRequest(http.MethodGet, "/nonexistent.js", nil)
 
@@ -214,7 +214,7 @@ func BenchmarkStatic_ETagGeneration(b *testing.B) {
 		cfg.RequestLogger.LogRequestBody = false
 		cfg.RequestLogger.LogResponseBody = false
 		router := newRouterWithConfig(slog.New(slog.DiscardHandler), cfg)
-		router.Static(benchStaticFS, "testdata/static", false)
+		router.Static(benchStaticFS, "testdata/static", StaticConfig{})
 
 		req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
 
@@ -228,7 +228,7 @@ func BenchmarkStatic_ETagGeneration(b *testing.B) {
 
 	b.Run("ConditionalRequest", func(b *testing.B) {
 		router := newRouter(slog.New(slog.DiscardHandler))
-		router.Static(benchStaticFS, "testdata/static", false)
+		router.Static(benchStaticFS, "testdata/static", StaticConfig{})
 
 		// First request to get the ETag
 		req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
@@ -302,7 +302,7 @@ func BenchmarkStatic_Concurrent(b *testing.B) {
 	for _, concurrency := range concurrencyLevels {
 		b.Run(fmt.Sprintf("Goroutines%d", concurrency), func(b *testing.B) {
 			router := newRouter(slog.New(slog.DiscardHandler))
-			router.Static(benchStaticFS, "testdata/static", false)
+			router.Static(benchStaticFS, "testdata/static", StaticConfig{})
 
 			req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
 
@@ -336,7 +336,7 @@ func BenchmarkStatic_DirectoryTraversal(b *testing.B) {
 	for _, tc := range testPaths {
 		b.Run(tc.name, func(b *testing.B) {
 			router := newRouter(slog.New(slog.DiscardHandler))
-			router.Static(benchStaticFS, "testdata/static", false)
+			router.Static(benchStaticFS, "testdata/static", StaticConfig{})
 
 			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 

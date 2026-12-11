@@ -2,9 +2,6 @@ package zerohttp
 
 import (
 	"embed"
-	"fmt"
-	"io"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -241,7 +238,7 @@ func TestRouter_StaticSymlinkEscape(t *testing.T) {
 
 	t.Run("StaticDir rejects escaping file symlink", func(t *testing.T) {
 		router := NewRouter()
-		router.StaticDir(root, false)
+		router.StaticDir(root, StaticConfig{})
 
 		w := get(t, router, "/leak.txt")
 		zhtest.AssertEqual(t, http.StatusNotFound, w.Code)
@@ -250,7 +247,7 @@ func TestRouter_StaticSymlinkEscape(t *testing.T) {
 
 	t.Run("StaticDir SPA fallback does not serve escape target", func(t *testing.T) {
 		router := NewRouter()
-		router.StaticDir(root, true)
+		router.StaticDir(root, StaticConfig{Fallback: true})
 
 		w := get(t, router, "/leak.txt")
 		zhtest.AssertWith(t, w).
@@ -265,7 +262,7 @@ var testStaticFS embed.FS
 func TestRouter_Static(t *testing.T) {
 	t.Run("Static - with fallback and custom API prefix", func(t *testing.T) {
 		router := NewRouter()
-		router.Static(testStaticFS, "testdata/static", true, "/v1/", "/v2/")
+		router.Static(testStaticFS, "testdata/static", StaticConfig{Fallback: true, APIPrefixes: []string{"/v1/", "/v2/"}})
 
 		// Test custom API prefix exclusion
 		req := httptest.NewRequest(http.MethodGet, "/v1/users", nil)
@@ -291,7 +288,7 @@ func TestRouter_Static(t *testing.T) {
 
 	t.Run("Static - without fallback", func(t *testing.T) {
 		router := NewRouter()
-		router.Static(testStaticFS, "testdata/static", false)
+		router.Static(testStaticFS, "testdata/static", StaticConfig{})
 
 		// Set custom 404 handler
 		router.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -318,7 +315,7 @@ func TestRouter_Static(t *testing.T) {
 
 	t.Run("StaticDir - with fallback", func(t *testing.T) {
 		router := NewRouter()
-		router.StaticDir("testdata/static", true)
+		router.StaticDir("testdata/static", StaticConfig{Fallback: true})
 
 		// Test serving index.html for root
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -348,7 +345,7 @@ func TestRouter_Static(t *testing.T) {
 
 	t.Run("StaticDir - without fallback", func(t *testing.T) {
 		router := NewRouter()
-		router.StaticDir("testdata/static", false)
+		router.StaticDir("testdata/static", StaticConfig{})
 
 		// Set custom 404 handler
 		router.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -368,7 +365,7 @@ func TestRouter_Static(t *testing.T) {
 
 	t.Run("StaticDir - with custom API prefixes and fallback", func(t *testing.T) {
 		router := NewRouter()
-		router.StaticDir("testdata/static", true, "/custom-api/", "/other-api/")
+		router.StaticDir("testdata/static", StaticConfig{Fallback: true, APIPrefixes: []string{"/custom-api/", "/other-api/"}})
 
 		// Test custom API prefix exclusion
 		req := httptest.NewRequest(http.MethodGet, "/custom-api/data", nil)
@@ -387,7 +384,7 @@ func TestRouter_Static(t *testing.T) {
 
 	t.Run("Static - path traversal blocked", func(t *testing.T) {
 		router := NewRouter()
-		router.Static(testStaticFS, "testdata/static", false)
+		router.Static(testStaticFS, "testdata/static", StaticConfig{})
 
 		// URL-encoded traversal - should be blocked (decoded to .. before check)
 		req := httptest.NewRequest(http.MethodGet, "/..%2f..%2f..%2fetc/passwd", nil)
@@ -403,7 +400,7 @@ func TestRouter_Static(t *testing.T) {
 		router.GET("/", testHandler("root"))
 
 		zhtest.AssertPanic(t, func() {
-			router.Static(testStaticFS, "testdata/static", false)
+			router.Static(testStaticFS, "testdata/static", StaticConfig{})
 		})
 	})
 
@@ -412,25 +409,25 @@ func TestRouter_Static(t *testing.T) {
 		router.GET("/", testHandler("root"))
 
 		zhtest.AssertPanic(t, func() {
-			router.StaticDir("testdata/static", false)
+			router.StaticDir("testdata/static", StaticConfig{})
 		})
 	})
 
 	t.Run("Static - panics on double Static() call", func(t *testing.T) {
 		router := NewRouter()
-		router.Static(testStaticFS, "testdata/static", false)
+		router.Static(testStaticFS, "testdata/static", StaticConfig{})
 
 		zhtest.AssertPanic(t, func() {
-			router.Static(testStaticFS, "testdata/static", false)
+			router.Static(testStaticFS, "testdata/static", StaticConfig{})
 		})
 	})
 
 	t.Run("StaticDir - panics on double StaticDir() call", func(t *testing.T) {
 		router := NewRouter()
-		router.StaticDir("testdata/static", false)
+		router.StaticDir("testdata/static", StaticConfig{})
 
 		zhtest.AssertPanic(t, func() {
-			router.StaticDir("testdata/static", false)
+			router.StaticDir("testdata/static", StaticConfig{})
 		})
 	})
 
@@ -451,7 +448,7 @@ func TestRouter_Static(t *testing.T) {
 		// This test verifies statusCapture captures actual response codes
 		// rather than hardcoding 200
 		router := NewRouter()
-		router.StaticDir("testdata/static", false)
+		router.StaticDir("testdata/static", StaticConfig{})
 
 		// Request non-existent file - should log 404, not 200
 		req := httptest.NewRequest(http.MethodGet, "/nonexistent.txt", nil)
@@ -506,7 +503,7 @@ func TestRouter_StaticETag(t *testing.T) {
 
 	t.Run("Static - embedded FS", func(t *testing.T) {
 		router := NewRouter()
-		router.Static(testStaticFS, "testdata/static", false)
+		router.Static(testStaticFS, "testdata/static", StaticConfig{})
 
 		etag := getETag(t, router, "/app.js")
 		w := requestWithETag(t, router, "/app.js", etag)
@@ -515,7 +512,7 @@ func TestRouter_StaticETag(t *testing.T) {
 
 	t.Run("Static - SPA fallback", func(t *testing.T) {
 		router := NewRouter()
-		router.Static(testStaticFS, "testdata/static", true)
+		router.Static(testStaticFS, "testdata/static", StaticConfig{Fallback: true})
 
 		etag := getETag(t, router, "/dashboard")
 		w := requestWithETag(t, router, "/dashboard", etag)
@@ -524,7 +521,7 @@ func TestRouter_StaticETag(t *testing.T) {
 
 	t.Run("StaticDir - directory", func(t *testing.T) {
 		router := NewRouter()
-		router.StaticDir("testdata/static", false)
+		router.StaticDir("testdata/static", StaticConfig{})
 
 		etag := getETag(t, router, "/app.js")
 		w := requestWithETag(t, router, "/app.js", etag)
@@ -533,7 +530,7 @@ func TestRouter_StaticETag(t *testing.T) {
 
 	t.Run("Range requests", func(t *testing.T) {
 		router := NewRouter()
-		router.Static(testStaticFS, "testdata/static", false)
+		router.Static(testStaticFS, "testdata/static", StaticConfig{})
 		etag := getETag(t, router, "/app.js")
 
 		req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
@@ -566,7 +563,7 @@ func TestRouter_StaticCacheControl(t *testing.T) {
 			return "public, max-age=31536000, immutable"
 		},
 	})
-	router.Static(testStaticFS, "testdata/static", true)
+	router.Static(testStaticFS, "testdata/static", StaticConfig{Fallback: true})
 
 	req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
 	w := httptest.NewRecorder()
@@ -602,7 +599,7 @@ func TestRouter_FilesCacheControl(t *testing.T) {
 
 func TestRouter_StaticAPIPrefixSegments(t *testing.T) {
 	router := NewRouter()
-	router.Static(testStaticFS, "testdata/static", true, "/api/")
+	router.Static(testStaticFS, "testdata/static", StaticConfig{Fallback: true, APIPrefixes: []string{"/api/"}})
 
 	// The bare prefix and paths below it are excluded from the SPA fallback.
 	for _, path := range []string{"/api", "/api/", "/api/users"} {
@@ -621,7 +618,7 @@ func TestRouter_StaticAPIPrefixSegments(t *testing.T) {
 
 func TestRouter_StaticPrefixServesExistingFiles(t *testing.T) {
 	router := NewRouter()
-	router.Static(testStaticFS, "testdata/static", true, "/api/", "/assets/")
+	router.Static(testStaticFS, "testdata/static", StaticConfig{Fallback: true, APIPrefixes: []string{"/api/", "/assets/"}})
 
 	// Existing files under a prefix are still served.
 	req := httptest.NewRequest(http.MethodGet, "/assets/app.js", nil)
@@ -647,7 +644,7 @@ func TestRouter_StaticCacheControlBeforeGroupRegistration(t *testing.T) {
 		StaticCacheControl: func(string, bool) string { return "max-age=60" },
 	})
 	router.Group(func(g Router) {
-		g.Static(testStaticFS, "testdata/static", true)
+		g.Static(testStaticFS, "testdata/static", StaticConfig{Fallback: true})
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
@@ -706,27 +703,10 @@ func TestHasPathPrefix(t *testing.T) {
 	}
 }
 
-type statErrorFile struct{}
-
-func (statErrorFile) Stat() (fs.FileInfo, error) { return nil, fmt.Errorf("stat failed") }
-
-func (statErrorFile) Read([]byte) (int, error) { return 0, io.EOF }
-
-func (statErrorFile) Close() error { return nil }
-
-type statErrorFS struct{}
-
-func (statErrorFS) Open(string) (fs.File, error) { return statErrorFile{}, nil }
-
 func TestSetStaticCacheControlNil(t *testing.T) {
 	w := httptest.NewRecorder()
 	setStaticCacheControl(w, nil, "app.js", false)
 	zhtest.AssertEqual(t, "", w.Header().Get(httpx.HeaderCacheControl))
-}
-
-func TestStatStaticPath_StatError(t *testing.T) {
-	_, err := statStaticPath(statErrorFS{}, "file")
-	zhtest.AssertNotNil(t, err)
 }
 
 func TestStaticInvalidEmbedDirPanics(t *testing.T) {
@@ -741,13 +721,13 @@ func TestStaticInvalidEmbedDirPanics(t *testing.T) {
 		defer func() {
 			zhtest.AssertNotNil(t, recover())
 		}()
-		NewRouter().Static(testStaticFS, "../invalid", true)
+		NewRouter().Static(testStaticFS, "../invalid", StaticConfig{Fallback: true})
 	})
 }
 
 func TestStaticDirMissingDirectory(t *testing.T) {
 	router := NewRouter()
-	router.StaticDir(t.TempDir()+"/missing", true)
+	router.StaticDir(t.TempDir()+"/missing", StaticConfig{Fallback: true})
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	rr := httptest.NewRecorder()

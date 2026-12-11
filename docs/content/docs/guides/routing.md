@@ -113,10 +113,24 @@ app.Files("/static/", public, "public")
 app.FilesDir("/assets/", "./assets")
 
 // Serve an SPA from ./dist, falling back to index.html for unknown paths.
-// Existing files are still served; missing paths under a prefix return 404
-// instead of the SPA shell. Matching is segment-aware, so "/api/" excludes
-// "/api" and "/api/notes" but not "/apix".
-app.StaticDir("./dist", true, "/api/", "/assets/")
+// Existing files and directory indexes are still served; missing paths under
+// a prefix return the NotFound handler instead of the SPA shell. Matching is
+// segment-aware, so "/api/" excludes "/api" and "/api/notes" but not "/apix".
+app.StaticDir("./dist", zh.StaticConfig{
+    Fallback:    true,
+    APIPrefixes: []string{"/api/", "/assets/"},
+})
+```
+
+`Files` and `Static` accept any `fs.FS`. Use `fs.Sub` when the filesystem
+contains a subdirectory, or pass the subdirectory as the `dir` argument:
+
+```go
+dist, err := fs.Sub(public, "dist")
+if err != nil {
+    log.Fatal(err)
+}
+app.Static(dist, "", zh.StaticConfig{Fallback: true})
 ```
 
 Set a cache policy for successful static responses with
@@ -138,12 +152,16 @@ app := zh.New(zh.Config{
 ```
 
 By default, `Files` and `FilesDir` do not expose directory listings: a request
-for a directory without `index.html` returns 404. Enable listings explicitly
-with `Config.StaticDirectoryListings`. `Static` and `StaticDir` never list
-directories; they serve `index.html` or the NotFound handler instead.
+for a directory without `index.html` returns the NotFound handler. Enable
+listings explicitly with `Config.StaticDirectoryListings`. `Static` and
+`StaticDir` never list directories; they serve the directory's `index.html`,
+the SPA fallback, or the NotFound handler instead.
 
 `FilesDir` and `StaticDir` open on-disk directories with `os.Root`, so
 symbolic links that resolve outside the served directory are not followed.
+`Files` and `Static` accept any `fs.FS`; when passing `os.DirFS` yourself,
+symbolic links inside that filesystem are followed, so prefer the `Dir`
+variants for serving a disk directory.
 
 See the [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp) for
 `Files`, `FilesDir`, `Static`, and `StaticDir`.
