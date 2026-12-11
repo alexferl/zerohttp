@@ -94,7 +94,7 @@ func TestNew_DefaultConfig(t *testing.T) {
 	server := New()
 
 	zhtest.AssertNotNil(t, server)
-	zhtest.AssertNotNil(t, server.Router)
+	zhtest.AssertNotNil(t, server.serverRouter)
 	zhtest.AssertNotNil(t, server.logger)
 }
 
@@ -502,6 +502,17 @@ func TestServer_Start(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 		// Also fine - still waiting
 	}
+}
+
+func TestServer_RouterFieldIsUnexported(t *testing.T) {
+	serverType := reflect.TypeFor[Server]()
+
+	_, exported := serverType.FieldByName("Router")
+	zhtest.AssertFalse(t, exported)
+
+	field, found := serverType.FieldByName("serverRouter")
+	zhtest.AssertTrue(t, found)
+	zhtest.AssertNotEmpty(t, field.PkgPath)
 }
 
 func TestServer_Logger(t *testing.T) {

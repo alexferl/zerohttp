@@ -94,6 +94,26 @@ removed from the `Router` interface. The server owns both concerns:
   `zh.New` applies its `Config` to the router, and `NewRouter` uses
   `DefaultConfig`. There is no runtime router configuration setter.
 
+### Router interface split
+
+`Router` is now a composite of smaller capability interfaces:
+`RouteRegisterer`, `ErrorHandlerRegisterer`, `StaticRegisterer`,
+`RouteInspector`, and `MuxProvider`. It still embeds `http.Handler`.
+
+Functions that accept `zh.Router` continue to work, and new code can depend on
+the narrower interface it actually needs.
+
+`Server` no longer exposes an exported `Router` field. Pass the server itself
+where a `Router` or `http.Handler` is needed:
+
+```go
+var r zh.Router = app
+handler := versioningMiddleware(app)
+```
+
+The router cannot be replaced after `zh.New`, so routing and introspection
+always observe the same router.
+
 ### Standard library adapter
 
 `log.StdLogger` still returns a `*log.Logger`, but it now accepts a

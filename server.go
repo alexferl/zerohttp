@@ -114,16 +114,22 @@ func DefaultTLSServer() *http.Server {
 	}
 }
 
+// serverRouter promotes the router's methods to Server without exposing the
+// router as a replaceable field.
+type serverRouter interface {
+	Router
+}
+
 // Server represents a zerohttp server instance that wraps Go's standard HTTP server
 // with additional functionality including middleware support, TLS configuration,
 // automatic certificate management, and structured logging.
 //
-// The Server embeds a Router interface, providing direct access to HTTP routing
-// methods (GET, POST, PUT, DELETE, etc.) and middleware management.
+// Server promotes the router's methods, so routing calls such as GET, POST,
+// PUT, and DELETE are available directly. The router itself is not replaceable.
 type Server struct {
-	// Router provides HTTP routing functionality including method-specific
+	// serverRouter provides HTTP routing functionality including method-specific
 	// route registration, middleware support, and request handling.
-	Router
+	serverRouter
 
 	// serverMiddleware wraps the router before routing. It is captured at
 	// construction time from Config.ServerMiddleware.
@@ -285,6 +291,9 @@ type Server struct {
 	webTransportServer webtransport.Server
 }
 
+// Ensure Server exposes the promoted router methods.
+var _ Router = (*Server)(nil)
+
 // New creates and configures a new Server instance with the provided Config.
 // It initializes the server with sensible defaults that can be overridden
 // using the provided Config.
@@ -333,7 +342,7 @@ type Server struct {
 func New(cfg ...Config) *Server {
 	c := mergeConfig(cfg...)
 	logger := createLogger(c)
-	router := newRouterWithConfig(logger, c)
+	routerImpl := newRouterWithConfig(logger, c)
 
 	server := createHTTPServer(c, logger)
 	tlsServer := createTLSServer(c, logger)
@@ -344,7 +353,7 @@ func New(cfg ...Config) *Server {
 	lifecycleCtx, cancelLifecycle := context.WithCancel(context.Background())
 
 	s := &Server{
-		Router:           router,
+		serverRouter:     routerImpl,
 		serverMiddleware: c.ServerMiddleware,
 		server:           server,
 		listener:         c.Listener,
@@ -386,7 +395,7 @@ func New(cfg ...Config) *Server {
 	registerMetricsEndpoint(s, c, registry)
 
 	// Finalize router to register catch-all handler with middleware
-	if r, ok := router.(interface{ finalize() }); ok {
+	if r, ok := routerImpl.(interface{ finalize() }); ok {
 		r.finalize()
 	}
 
@@ -1337,7 +1346,7 @@ func setupMiddleware(s *Server, c Config, registry metrics.Registry) {
 	s.defaultMiddleware = middlewares
 	s.mu.Unlock()
 
-	if r, ok := s.Router.(interface {
+	if r, ok := s.serverRouter.(interface {
 		setDefaultMiddleware([]MiddlewareFunc)
 	}); ok {
 		// Introspection mirrors execution order: built-in/default middleware,
@@ -1390,7 +1399,7 @@ func (s *Server) buildHandler() http.Handler {
 	// BindAndValidate and OpenAPI typed handlers use it. The validator is read
 	// per request because SetValidator can replace it after the server is
 	// built.
-	router := s.Router
+	router := s.serverRouter
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.RLock()
 		v := s.validator

@@ -229,7 +229,7 @@ func TestGroup_PrefixesPathsAndAddsDeprecation(t *testing.T) {
 		_, _ = w.Write([]byte("v2"))
 	}))
 
-	handler := v.Middleware()(app.Router.(http.Handler))
+	handler := v.Middleware()(app)
 
 	req := httptest.NewRequest(http.MethodGet, "/users", nil)
 	req.Header.Set(DefaultHeader, "1")
@@ -267,7 +267,7 @@ func TestMiddleware_DeprecationHeadersOnUnmatchedResponses(t *testing.T) {
 		_, _ = w.Write([]byte("v1"))
 	}))
 
-	handler := v.Middleware()(app.Router.(http.Handler))
+	handler := v.Middleware()(app)
 
 	tests := []struct {
 		name       string
@@ -310,7 +310,7 @@ func TestGroup_RootPath(t *testing.T) {
 		_, _ = w.Write([]byte("root"))
 	}))
 
-	handler := v.Middleware()(app.Router.(http.Handler))
+	handler := v.Middleware()(app)
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set(DefaultHeader, "1")
 	rec := httptest.NewRecorder()
@@ -575,7 +575,7 @@ func TestMiddleware_SuccessorLink(t *testing.T) {
 		_, _ = w.Write([]byte("v1"))
 	}))
 
-	handler := v.Middleware()(app.Router.(http.Handler))
+	handler := v.Middleware()(app)
 	req := httptest.NewRequest(http.MethodGet, "/users", nil)
 	req.Header.Set(DefaultHeader, "1")
 	rec := httptest.NewRecorder()
