@@ -2,28 +2,35 @@ package recover
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"runtime"
+	"strings"
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/problem"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
-	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 )
 
 // New creates a recover middleware with the provided configuration that recovers from panics,
 // logs the panic (and a backtrace), and returns HTTP 500 if possible.
-// It prints a request ID if one is provided.
+// It prints a request ID if one is provided. The logger comes from
+// [Config.Logger] and defaults to [slog.Default].
 //
 // Note: Handler errors are handled directly by the router without panic.
 // This middleware only catches actual panics from unexpected errors or explicit panic() calls.
-func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
+func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig
 	if len(cfg) > 0 {
 		zconfig.Merge(&c, cfg[0])
+	}
+
+	logger := c.Logger
+	if logger == nil {
+		logger = slog.Default()
 	}
 
 	return func(next http.Handler) http.Handler {
@@ -41,23 +48,23 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 					metrics.SafeRegistry(metrics.GetRegistry(r.Context())).Counter("recover_panics_total").Inc()
 
 					// Real panic - log as error with stack trace
-					reqID := r.Header.Get(c.RequestIDHeader)
+					reqID := redactRequestID(r.Header.Get(c.RequestIDHeader))
 					if reqID == "" {
 						reqID = fmt.Sprintf("recover-%d", time.Now().UnixNano())
 					}
 
-					fields := []log.Field{
-						log.P(rvr),
-						log.F("request_id", reqID),
+					attrs := []any{
+						"panic", rvr,
+						"request_id", reqID,
 					}
 
 					if zconfig.OrDefault(c.EnableStackTrace, true) {
 						stack := make([]byte, c.StackSize)
 						length := runtime.Stack(stack, false)
-						fields = append(fields, log.F("stack", string(stack[:length])))
+						attrs = append(attrs, "stack", string(stack[:length]))
 					}
 
-					logger.Error("Recovered from panic", fields...)
+					logger.Error("Recovered from panic", attrs...)
 
 					if r.Header.Get(httpx.HeaderConnection) != httpx.ConnectionUpgrade {
 						// A committed response cannot be replaced: appending a
@@ -96,4 +103,25 @@ func clearFramingHeaders(h http.Header) {
 	h.Del(httpx.HeaderContentLength)
 	h.Del(httpx.HeaderTransferEncoding)
 	h.Del(httpx.HeaderTrailer)
+}
+
+const maxRequestIDLength = 128
+
+// redactRequestID removes control characters and caps the length of a
+// client-supplied request ID before it is written to a log. Request IDs are
+// correlation identifiers, not credentials, but they must not be able to
+// inject log content.
+func redactRequestID(value string) string {
+	var b strings.Builder
+	b.Grow(min(len(value), maxRequestIDLength))
+	for _, r := range value {
+		if b.Len() >= maxRequestIDLength {
+			break
+		}
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }

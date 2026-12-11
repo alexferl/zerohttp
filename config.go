@@ -62,6 +62,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"log/slog"
 	"net"
 	"net/http"
 	"reflect"
@@ -71,7 +72,6 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/extensions/http3"
 	"go.zerohttp.dev/zerohttp/v2/extensions/websocket"
 	"go.zerohttp.dev/zerohttp/v2/extensions/webtransport"
-	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/middleware/recover"
 	"go.zerohttp.dev/zerohttp/v2/middleware/requestbodysize"
@@ -105,9 +105,11 @@ type Config struct {
 	// Lifecycle holds the server startup and shutdown hook configuration.
 	Lifecycle LifecycleConfig
 
-	// Logger is the logger instance used by the server and middlewares.
-	// Default: nil (a default logger will be created if nil)
-	Logger log.Logger
+	// Logger is the logger used by the server, its middleware, and request
+	// contexts. Framework errors are logged through it, and handlers can
+	// retrieve it with log.FromContext(r.Context()).
+	// Default: nil (slog.Default() is used)
+	Logger *slog.Logger
 
 	// DisableDefaultMiddlewares disables all built-in default middlewares when true.
 	// Set DefaultMiddlewares to provide a replacement chain; a non-nil
@@ -407,7 +409,7 @@ var DefaultConfig = Config{
 	RequestLogger:             requestlogger.DefaultConfig,
 	SecurityHeaders:           securityheaders.DefaultConfig,
 	Metrics:                   metrics.DefaultConfig,
-	Logger:                    nil, // means use DefaultLogger
+	Logger:                    nil, // means use slog.Default()
 	Server:                    nil,
 	Extensions: ExtensionsConfig{
 		HTTP3AltSvc: HTTP3AltSvcConfig{

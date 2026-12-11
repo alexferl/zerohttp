@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	zh "go.zerohttp.dev/zerohttp/v2"
-	zhlog "go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/middleware/requestlogger"
 )
 
@@ -29,17 +28,17 @@ func main() {
 				requestlogger.FieldRequestBody,
 				requestlogger.FieldResponseBody,
 			},
-			CustomFields: func(r *http.Request) []zhlog.Field {
-				var fields []zhlog.Field
+			CustomFields: func(r *http.Request) []any {
+				var fields []any
 
 				if apiKey := r.Header.Get("X-API-Key"); apiKey != "" {
 					if tenantID, ok := apiKeyToTenant[apiKey]; ok {
-						fields = append(fields, zhlog.F("tenant_id", tenantID))
+						fields = append(fields, "tenant_id", tenantID)
 					}
 				}
 
 				if strings.HasPrefix(r.URL.Path, "/admin/") {
-					fields = append(fields, zhlog.F("access_level", "admin"))
+					fields = append(fields, "access_level", "admin")
 				}
 
 				return fields

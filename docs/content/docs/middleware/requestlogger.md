@@ -18,7 +18,8 @@ app := zh.New(zh.Config{
 Use it standalone when you are not using `zh.New`:
 
 ```go
-app.Use(requestlogger.New(log.NewDefaultLogger(), requestlogger.Config{
+app.Use(requestlogger.New(requestlogger.Config{
+    Logger: log.NewDefaultLogger(),
     Fields: []requestlogger.LogField{
         requestlogger.FieldMethod,
         requestlogger.FieldPath,
@@ -64,6 +65,7 @@ logged.
 
 | Field | Default | Description |
 |---|---|---|
+| `Logger` | `slog.Default()` | Logger used to write request logs. |
 | `Enabled` | `true` | Turn logging off entirely |
 | `LogErrors` | `true` | Log handler errors. Pointer field; set `new(false)` to disable. |
 | `Fields` | all | Fields to include |
@@ -73,14 +75,14 @@ logged.
 | `LogResponseBody` | `false` | Log response bodies |
 | `MaxBodySize` | `1024` | Maximum bytes logged per body |
 | `SensitiveFields` | common names | Fields masked in body logs |
-| `CustomFields` | none | Function returning extra `log.Field`s |
+| `CustomFields` | none | Function returning extra key/value pairs |
 
 `CustomFields` runs once per request after the handler completes:
 
 ```go
 requestlogger.Config{
-    CustomFields: func(r *http.Request) []log.Field {
-        return []log.Field{log.F("tenant", tenantFrom(r))}
+    CustomFields: func(r *http.Request) []any {
+        return []any{"tenant", tenantFrom(r)}
     },
 }
 ```

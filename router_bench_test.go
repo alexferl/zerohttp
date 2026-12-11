@@ -1,32 +1,14 @@
 package zerohttp
 
 import (
-	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
-	"go.zerohttp.dev/zerohttp/v2/log"
 )
-
-// noopLogger is a logger that discards all output for benchmarking.
-type noopLogger struct{}
-
-func (n *noopLogger) Debug(msg string, fields ...log.Field) {}
-func (n *noopLogger) Info(msg string, fields ...log.Field)  {}
-func (n *noopLogger) Warn(msg string, fields ...log.Field)  {}
-func (n *noopLogger) Error(msg string, fields ...log.Field) {}
-func (n *noopLogger) Panic(msg string, fields ...log.Field) { panic(msg) }
-func (n *noopLogger) Fatal(msg string, fields ...log.Field) {}
-func (n *noopLogger) WithFields(fields ...log.Field) log.Logger {
-	return n
-}
-
-func (n *noopLogger) WithContext(ctx context.Context) log.Logger {
-	return n
-}
 
 // BenchmarkRouter_SimpleRoute measures the overhead of zerohttp router
 // compared to a baseline http.ServeMux for simple route matching.
@@ -51,7 +33,7 @@ func BenchmarkRouter_SimpleRoute(b *testing.B) {
 	})
 
 	b.Run("Zerohttp_Router", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/test", handler)
 
 		req := httptest.NewRequest(http.MethodGet, "/test", nil)
@@ -69,7 +51,7 @@ func BenchmarkRouter_SimpleRoute(b *testing.B) {
 // (error-returning handlers) compared to standard http.Handler.
 func BenchmarkRouter_HandlerFunc(b *testing.B) {
 	b.Run("Standard_Handler", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/test", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte("OK"))
@@ -86,7 +68,7 @@ func BenchmarkRouter_HandlerFunc(b *testing.B) {
 	})
 
 	b.Run("HandlerFunc_NoError", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/test", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte("OK"))
@@ -127,7 +109,7 @@ func BenchmarkRouter_ParameterizedRoutes(b *testing.B) {
 	})
 
 	b.Run("Zerohttp_Router", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/users/{id}", handler)
 
 		req := httptest.NewRequest(http.MethodGet, "/users/123", nil)
@@ -163,8 +145,7 @@ func BenchmarkRouter_NotFound(b *testing.B) {
 	})
 
 	b.Run("Zerohttp_Router", func(b *testing.B) {
-		router := NewRouter()
-		router.SetLogger(&noopLogger{})
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/exists", handler)
 
 		req := httptest.NewRequest(http.MethodGet, "/notfound", nil)
@@ -200,8 +181,7 @@ func BenchmarkRouter_MethodNotAllowed(b *testing.B) {
 	})
 
 	b.Run("Zerohttp_Router", func(b *testing.B) {
-		router := NewRouter()
-		router.SetLogger(&noopLogger{})
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/test", handler)
 
 		req := httptest.NewRequest(http.MethodPost, "/test", nil)
@@ -245,7 +225,7 @@ func BenchmarkRouter_MiddlewareOverhead(b *testing.B) {
 	})
 
 	b.Run("Zerohttp_1Middleware", func(b *testing.B) {
-		router := NewRouter(simpleMiddleware)
+		router := newRouter(slog.New(slog.DiscardHandler), simpleMiddleware)
 		router.GET("/test", handler)
 
 		req := httptest.NewRequest(http.MethodGet, "/test", nil)
@@ -281,7 +261,7 @@ func BenchmarkRouter_MiddlewareOverhead(b *testing.B) {
 		for i := range 5 {
 			middlewares[i] = simpleMiddleware
 		}
-		router := NewRouter(middlewares...)
+		router := newRouter(slog.New(slog.DiscardHandler), middlewares...)
 		router.GET("/test", handler)
 
 		req := httptest.NewRequest(http.MethodGet, "/test", nil)
@@ -323,7 +303,7 @@ func BenchmarkRouter_ManyRoutes(b *testing.B) {
 		})
 
 		b.Run(fmt.Sprintf("Zerohttp_Router_%dRoutes", count), func(b *testing.B) {
-			router := NewRouter()
+			router := newRouter(slog.New(slog.DiscardHandler))
 			for i := range count {
 				router.GET(fmt.Sprintf("/route%d", i), handler)
 			}
@@ -348,7 +328,7 @@ func BenchmarkRouter_RouteGroups(b *testing.B) {
 	})
 
 	b.Run("NoGroups", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/api/v1/users", handler)
 		router.GET("/api/v1/posts", handler)
 
@@ -363,7 +343,7 @@ func BenchmarkRouter_RouteGroups(b *testing.B) {
 	})
 
 	b.Run("WithGroups", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.Group(func(api Router) {
 			api.GET("/api/v1/users", handler)
 			api.GET("/api/v1/posts", handler)
@@ -403,7 +383,7 @@ func BenchmarkRouter_HEADRequest(b *testing.B) {
 	})
 
 	b.Run("Zerohttp_Router", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/test", handler)
 
 		req := httptest.NewRequest(http.MethodHead, "/test", nil)
@@ -417,7 +397,7 @@ func BenchmarkRouter_HEADRequest(b *testing.B) {
 	})
 
 	b.Run("Zerohttp_HandlerFunc", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/test", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 			w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
 			return R.Text(w, http.StatusOK, "response body content")
@@ -465,7 +445,7 @@ func BenchmarkRouter_AllHTTPMethods(b *testing.B) {
 		})
 
 		b.Run(fmt.Sprintf("Zerohttp_Router_%s", method), func(b *testing.B) {
-			router := NewRouter()
+			router := newRouter(slog.New(slog.DiscardHandler))
 			switch method {
 			case http.MethodGet:
 				router.GET("/test", handler)
@@ -515,7 +495,7 @@ func BenchmarkRouter_WildcardPatterns(b *testing.B) {
 	})
 
 	b.Run("Zerohttp_Router", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/files/{path...}", handler)
 
 		req := httptest.NewRequest(http.MethodGet, "/files/docs/readme.txt", nil)
@@ -529,7 +509,7 @@ func BenchmarkRouter_WildcardPatterns(b *testing.B) {
 	})
 
 	b.Run("ShallowWildcard_1Segment", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/api/{path...}", handler)
 
 		req := httptest.NewRequest(http.MethodGet, "/api/users", nil)
@@ -543,7 +523,7 @@ func BenchmarkRouter_WildcardPatterns(b *testing.B) {
 	})
 
 	b.Run("DeepWildcard_5Segments", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/files/{path...}", handler)
 
 		req := httptest.NewRequest(http.MethodGet, "/files/a/b/c/d/e.txt", nil)
@@ -557,7 +537,7 @@ func BenchmarkRouter_WildcardPatterns(b *testing.B) {
 	})
 
 	b.Run("DeepWildcard_10Segments", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/files/{path...}", handler)
 
 		req := httptest.NewRequest(http.MethodGet, "/files/a/b/c/d/e/f/g/h/i/j.txt", nil)
@@ -587,7 +567,7 @@ func BenchmarkRouter_NestedRouteGroups(b *testing.B) {
 	}
 
 	b.Run("NoGroups", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.GET("/api/v1/users", handler)
 
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/users", nil)
@@ -601,7 +581,7 @@ func BenchmarkRouter_NestedRouteGroups(b *testing.B) {
 	})
 
 	b.Run("OneGroup", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.Group(func(api Router) {
 			api.GET("/api/v1/users", handler)
 		})
@@ -617,7 +597,7 @@ func BenchmarkRouter_NestedRouteGroups(b *testing.B) {
 	})
 
 	b.Run("ThreeGroups", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.Group(func(api Router) {
 			api.Group(func(v1 Router) {
 				v1.Group(func(users Router) {
@@ -637,7 +617,7 @@ func BenchmarkRouter_NestedRouteGroups(b *testing.B) {
 	})
 
 	b.Run("FiveGroups", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.Group(func(a Router) {
 			a.Group(func(b Router) {
 				b.Group(func(c Router) {
@@ -661,7 +641,7 @@ func BenchmarkRouter_NestedRouteGroups(b *testing.B) {
 	})
 
 	b.Run("FiveGroups_WithMiddleware", func(b *testing.B) {
-		router := NewRouter()
+		router := newRouter(slog.New(slog.DiscardHandler))
 		router.Group(func(a Router) {
 			a.Use(middleware("level1"))
 			a.Group(func(b Router) {

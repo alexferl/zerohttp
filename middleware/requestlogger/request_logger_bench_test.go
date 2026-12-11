@@ -2,29 +2,16 @@ package requestlogger
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
-	"go.zerohttp.dev/zerohttp/v2/log"
 )
-
-// noopLogger is a logger that discards all output for benchmarking
-type noopLogger struct{}
-
-func (n *noopLogger) Debug(msg string, fields ...log.Field)      {}
-func (n *noopLogger) Info(msg string, fields ...log.Field)       {}
-func (n *noopLogger) Warn(msg string, fields ...log.Field)       {}
-func (n *noopLogger) Error(msg string, fields ...log.Field)      {}
-func (n *noopLogger) Panic(msg string, fields ...log.Field)      {}
-func (n *noopLogger) Fatal(msg string, fields ...log.Field)      {}
-func (n *noopLogger) WithFields(fields ...log.Field) log.Logger  { return n }
-func (n *noopLogger) WithContext(ctx context.Context) log.Logger { return n }
 
 // BenchmarkRequestLogger_FieldConfiguration measures overhead with different field sets
 func BenchmarkRequestLogger_FieldConfiguration(b *testing.B) {
@@ -44,8 +31,9 @@ func BenchmarkRequestLogger_FieldConfiguration(b *testing.B) {
 
 	for _, fc := range fieldConfigs {
 		b.Run(fc.name, func(b *testing.B) {
-			logger := &noopLogger{}
-			mw := New(logger, Config{
+			logger := slog.New(slog.DiscardHandler)
+			mw := New(Config{
+				Logger: logger,
 				Fields: fc.fields,
 			})
 
@@ -81,8 +69,9 @@ func BenchmarkRequestLogger_BodyCapturing(b *testing.B) {
 
 	for _, bs := range bodySizes {
 		b.Run("RequestBody_"+bs.name, func(b *testing.B) {
-			logger := &noopLogger{}
-			mw := New(logger, Config{
+			logger := slog.New(slog.DiscardHandler)
+			mw := New(Config{
+				Logger:         logger,
 				Fields:         []LogField{FieldMethod, FieldRequestBody},
 				LogRequestBody: true,
 				MaxBodySize:    new(1024),
@@ -106,8 +95,9 @@ func BenchmarkRequestLogger_BodyCapturing(b *testing.B) {
 		})
 
 		b.Run("ResponseBody_"+bs.name, func(b *testing.B) {
-			logger := &noopLogger{}
-			mw := New(logger, Config{
+			logger := slog.New(slog.DiscardHandler)
+			mw := New(Config{
+				Logger:          logger,
 				Fields:          []LogField{FieldMethod, FieldResponseBody},
 				LogResponseBody: true,
 				MaxBodySize:     new(1024),
@@ -149,8 +139,9 @@ func BenchmarkRequestLogger_SensitiveDataMasking(b *testing.B) {
 
 	for _, tc := range testCases {
 		b.Run(tc.name, func(b *testing.B) {
-			logger := &noopLogger{}
-			mw := New(logger, Config{
+			logger := slog.New(slog.DiscardHandler)
+			mw := New(Config{
+				Logger:          logger,
 				Fields:          []LogField{FieldMethod, FieldRequestBody},
 				LogRequestBody:  true,
 				MaxBodySize:     new(4096),
@@ -181,8 +172,9 @@ func BenchmarkRequestLogger_LogLevelRouting(b *testing.B) {
 
 	for _, code := range statusCodes {
 		b.Run(http.StatusText(code), func(b *testing.B) {
-			logger := &noopLogger{}
-			mw := New(logger, Config{
+			logger := slog.New(slog.DiscardHandler)
+			mw := New(Config{
+				Logger:    logger,
 				Fields:    []LogField{FieldMethod, FieldStatus},
 				LogErrors: new(true),
 			})
@@ -219,8 +211,9 @@ func BenchmarkRequestLogger_ExcludedPaths(b *testing.B) {
 
 	for _, tc := range testCases {
 		b.Run(tc.name, func(b *testing.B) {
-			logger := &noopLogger{}
-			mw := New(logger, Config{
+			logger := slog.New(slog.DiscardHandler)
+			mw := New(Config{
+				Logger:        logger,
 				Fields:        []LogField{FieldMethod, FieldPath},
 				ExcludedPaths: tc.excludedPaths,
 			})
@@ -261,8 +254,9 @@ func BenchmarkRequestLogger_Baseline(b *testing.B) {
 	})
 
 	b.Run("WithMiddleware", func(b *testing.B) {
-		logger := &noopLogger{}
-		mw := New(logger, Config{
+		logger := slog.New(slog.DiscardHandler)
+		mw := New(Config{
+			Logger: logger,
 			Fields: []LogField{FieldMethod, FieldPath, FieldStatus},
 		})
 
@@ -288,8 +282,9 @@ func BenchmarkRequestLogger_Concurrent(b *testing.B) {
 
 	for _, concurrency := range concurrencyLevels {
 		b.Run(fmt.Sprintf("Goroutines%d", concurrency), func(b *testing.B) {
-			logger := &noopLogger{}
-			mw := New(logger, Config{
+			logger := slog.New(slog.DiscardHandler)
+			mw := New(Config{
+				Logger: logger,
 				Fields: []LogField{FieldMethod, FieldPath, FieldStatus},
 			})
 
@@ -401,7 +396,7 @@ func BenchmarkRequestLogger_LogRequest(b *testing.B) {
 	req := httptest.NewRequest(http.MethodGet, "/api/users", nil)
 	req.Header.Set(httpx.HeaderXRequestId, "test-123")
 
-	logger := &noopLogger{}
+	logger := slog.New(slog.DiscardHandler)
 
 	b.ReportAllocs()
 	b.ResetTimer()

@@ -1,6 +1,7 @@
 # Logger Example
 
-This example demonstrates how to use log level filtering with zerohttp's built-in logger.
+This example demonstrates runtime log level filtering with `log/slog` and a
+`slog.LevelVar`.
 
 ## Running
 
@@ -12,58 +13,64 @@ go run main.go
 
 ### GET /demo
 
-Logs messages at all levels (Debug, Info, Warn, Error) since the logger is set to `DebugLevel`.
+Logs messages at all levels (Debug, Info, Warn, Error) since the level is set to
+`slog.LevelDebug`.
 
 ```bash
 curl http://localhost:8080/demo
 ```
 
 Expected output in console:
+
 ```
-[DBG] This is a debug message
-[INF] This is an info message
-[WRN] This is a warning message
-[ERR] This is an error message
+time=... level=DEBUG msg="This is a debug message"
+time=... level=INFO msg="This is an info message"
+time=... level=WARN msg="This is a warning message"
+time=... level=ERROR msg="This is an error message"
 ```
 
 ### GET /filter
 
-Demonstrates log filtering by changing the level to `WarnLevel`. Only Warn and Error messages are logged.
+Demonstrates filtering by changing the level to `slog.LevelWarn`. Only Warn and
+Error messages are logged.
 
 ```bash
 curl http://localhost:8080/filter
 ```
 
 Expected output in console:
+
 ```
-[WRN] This warning message WILL be logged
-[ERR] This error message WILL be logged
+time=... level=WARN msg="This warning message WILL be logged"
+time=... level=ERROR msg="This error message WILL be logged"
 ```
 
 ## Available Log Levels
 
-| Level      | Value | Description                    |
-|------------|-------|--------------------------------|
-| DebugLevel | 0     | Most verbose - logs everything |
-| InfoLevel  | 1     | Default - logs Info and above  |
-| WarnLevel  | 2     | Logs warnings and errors       |
-| ErrorLevel | 3     | Logs only errors               |
-| PanicLevel | 4     | Used for panic messages        |
-| FatalLevel | 5     | Used for fatal messages        |
+| Level            | Value | Description                    |
+|------------------|-------|--------------------------------|
+| `slog.LevelDebug` | -4   | Most verbose - logs everything |
+| `slog.LevelInfo`  | 0    | Default - logs Info and above  |
+| `slog.LevelWarn`  | 4    | Logs warnings and errors       |
+| `slog.LevelError` | 8    | Logs only errors               |
 
 ## Usage
 
 ```go
-logger := log.NewDefaultLogger()
-logger.SetLevel(log.DebugLevel)  // Show all messages
+level := new(slog.LevelVar)
+level.Set(slog.LevelDebug)  // Show all messages
+
+logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+    Level: level,
+}))
 
 app := zh.New(zh.Config{
     Logger: logger,
 })
 ```
 
-To change the level at runtime:
+Change the level at runtime:
 
 ```go
-app.Logger().(*log.DefaultLogger).SetLevel(log.WarnLevel)
+level.Set(slog.LevelWarn)
 ```

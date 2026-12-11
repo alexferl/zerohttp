@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"slices"
@@ -195,7 +196,7 @@ type Server struct {
 
 	// logger is the structured logger used by the server and its middleware
 	// for recording HTTP requests, errors, and server lifecycle events.
-	logger log.Logger
+	logger *slog.Logger
 
 	// preStartupHooks execute sequentially before any startup hooks.
 	preStartupHooks []StartupHookConfig
@@ -331,10 +332,8 @@ type Server struct {
 //	})
 func New(cfg ...Config) *Server {
 	c := mergeConfig(cfg...)
-	router := NewRouter()
 	logger := createLogger(c)
-
-	router.SetLogger(logger)
+	router := newRouter(logger)
 	router.SetConfig(c)
 
 	server := createHTTPServer(c, logger)
@@ -436,11 +435,11 @@ func (s *Server) ListenAndServe() error {
 
 	ln, _, err := s.ensureHTTPListener()
 	if err != nil {
-		s.logger.Error("Failed to create HTTP listener", log.E(err))
+		s.logger.Error("Failed to create HTTP listener", "error", err)
 		return err
 	}
 
-	s.logger.Info("Starting HTTP server", log.F("addr", fmtHTTPAddr(ln.Addr().String())))
+	s.logger.Info("Starting HTTP server", "addr", fmtHTTPAddr(ln.Addr().String()))
 
 	return server.Serve(ln)
 }
@@ -514,7 +513,7 @@ func (s *Server) Start() error {
 		if s.certFile != "" && s.keyFile != "" &&
 			(len(s.tlsServer.TLSConfig.Certificates) == 0 && s.tlsServer.TLSConfig.GetCertificate == nil) {
 			if err := s.loadTLSCertificate(s.certFile, s.keyFile); err != nil {
-				s.logger.Error("Failed to load TLS certificate", log.E(err))
+				s.logger.Error("Failed to load TLS certificate", "error", err)
 				return s.failStartup(fmt.Errorf("failed to load certificate files: %w", err))
 			}
 		}
@@ -636,10 +635,10 @@ func (s *Server) Start() error {
 		s.server.Handler = httpHandler
 		s.mu.Unlock()
 		if redirect {
-			s.logger.Info("HTTP to HTTPS redirect enabled", log.F("https_addr", fmtHTTPSAddr(tlsListener.Addr().String())))
+			s.logger.Info("HTTP to HTTPS redirect enabled", "https_addr", fmtHTTPSAddr(tlsListener.Addr().String()))
 		}
 		wg.Go(func() {
-			s.logger.Info("Starting HTTP server...", log.F("addr", fmtHTTPAddr(httpListener.Addr().String())))
+			s.logger.Info("Starting HTTP server...", "addr", fmtHTTPAddr(httpListener.Addr().String()))
 			if err := s.server.Serve(httpListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("HTTP server error: %w", err)
 			}
@@ -650,9 +649,9 @@ func (s *Server) Start() error {
 	if shouldStartTLS {
 		wg.Go(func() {
 			s.logger.Info("Starting HTTPS server...",
-				log.F("addr", fmtHTTPSAddr(tlsListener.Addr().String())),
-				log.F("cert_file", s.certFile),
-				log.F("key_file", s.keyFile))
+				"addr", fmtHTTPSAddr(tlsListener.Addr().String()),
+				"cert_file", s.certFile,
+				"key_file", s.keyFile)
 			// The listener is already a TLS listener.
 			if err := s.tlsServer.Serve(tlsListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("HTTPS server error: %w", err)
@@ -664,8 +663,8 @@ func (s *Server) Start() error {
 	if s.http3Server != nil && shouldStartTLS {
 		wg.Go(func() {
 			s.logger.Info("Starting HTTP/3 server...",
-				log.F("cert_file", s.certFile),
-				log.F("key_file", s.keyFile))
+				"cert_file", s.certFile,
+				"key_file", s.keyFile)
 			// Pass the certificate files: quic-go's ListenAndServeTLS loads them
 			// itself and ignores the TLS config's Certificates. Adapters fall
 			// back to the TLS config when no files are configured.
@@ -679,8 +678,8 @@ func (s *Server) Start() error {
 	if s.webTransportServer != nil && shouldStartTLS {
 		wg.Go(func() {
 			s.logger.Info("Starting WebTransport server...",
-				log.F("cert_file", s.certFile),
-				log.F("key_file", s.keyFile))
+				"cert_file", s.certFile,
+				"key_file", s.keyFile)
 			if err := s.webTransportServer.ListenAndServeTLS(s.certFile, s.keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("WebTransport server error: %w", err)
 			}
@@ -707,7 +706,7 @@ func (s *Server) Start() error {
 	// do not stop the server.
 	if !s.shutdownRequested() {
 		if err := s.runPostStartupHooks(s.lifecycleCtx); err != nil {
-			s.logger.Error("Post-startup hook failed", log.E(err))
+			s.logger.Error("Post-startup hook failed", "error", err)
 		}
 	}
 
@@ -750,7 +749,7 @@ func (s *Server) failStartup(startErr error) error {
 		return s.shutdownErr
 	}
 
-	s.logger.Error("Startup failed, shutting down", log.E(startErr))
+	s.logger.Error("Startup failed, shutting down", "error", startErr)
 
 	ctx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
 	defer cancel()
@@ -784,11 +783,10 @@ func (s *Server) ListenerAddr() net.Addr {
 
 // Logger returns the structured logger instance used by the server.
 // This logger is used for recording HTTP requests, errors, server lifecycle events,
-// and can be used by application code for consistent logging.
-//
-// The returned logger implements the log.Logger interface and provides
-// structured logging capabilities with fields and different log levels.
-func (s *Server) Logger() log.Logger {
+// and can be used by application code for consistent logging. It is the same
+// logger stored in every request context, so handlers can retrieve it with
+// log.FromContext(r.Context()).
+func (s *Server) Logger() *slog.Logger {
 	return s.logger
 }
 
@@ -870,7 +868,7 @@ func (s *Server) shutdown(ctx context.Context) error {
 	// hooks and forces the servers closed, but does not skip the shutdown.
 	forceClose := false
 	if err := s.runPreShutdownHooks(ctx); err != nil {
-		s.logger.Error("Pre-shutdown hook error", log.E(err))
+		s.logger.Error("Pre-shutdown hook error", "error", err)
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			forceClose = true
 		}
@@ -899,7 +897,7 @@ func (s *Server) shutdown(ctx context.Context) error {
 			}
 
 			if err != nil {
-				s.logger.Error("Error shutting down "+name, log.F("error", err))
+				s.logger.Error("Error shutting down "+name, "error", err)
 				errCh <- err
 			} else {
 				s.logger.Info(name + " shutdown complete")
@@ -928,7 +926,7 @@ func (s *Server) shutdown(ctx context.Context) error {
 		wg.Go(func() {
 			s.logger.Info("Closing WebTransport server")
 			if err := s.webTransportServer.Close(); err != nil {
-				s.logger.Error("Error closing WebTransport server", log.E(err))
+				s.logger.Error("Error closing WebTransport server", "error", err)
 				errCh <- err
 			} else {
 				s.logger.Info("WebTransport server closed")
@@ -951,7 +949,7 @@ func (s *Server) shutdown(ctx context.Context) error {
 			}
 
 			if err != nil {
-				s.logger.Error("Error shutting down HTTP/3 server", log.E(err))
+				s.logger.Error("Error shutting down HTTP/3 server", "error", err)
 				errCh <- err
 			} else {
 				s.logger.Info("HTTP/3 server shutdown complete")
@@ -986,13 +984,13 @@ func (s *Server) shutdown(ctx context.Context) error {
 	// Drain hook errors (log them but don't fail shutdown).
 	for err := range hookErrCh {
 		if err != nil {
-			s.logger.Error("Shutdown hook error", log.E(err))
+			s.logger.Error("Shutdown hook error", "error", err)
 		}
 	}
 
 	// Execute post-shutdown hooks sequentially.
 	if err := s.runPostShutdownHooks(ctx); err != nil {
-		s.logger.Error("Post-shutdown hook error", log.E(err))
+		s.logger.Error("Post-shutdown hook error", "error", err)
 	}
 
 	s.mu.Lock()
@@ -1020,7 +1018,7 @@ func (s *Server) Close() error {
 	if s.server != nil {
 		s.logger.Debug("Closing HTTP server")
 		if err := s.server.Close(); err != nil {
-			s.logger.Error("Error closing HTTP server", log.F("error", err))
+			s.logger.Error("Error closing HTTP server", "error", err)
 			lastErr = err
 		}
 	}
@@ -1029,7 +1027,7 @@ func (s *Server) Close() error {
 	if s.tlsServer != nil {
 		s.logger.Debug("Closing HTTPS server")
 		if err := s.tlsServer.Close(); err != nil {
-			s.logger.Error("Error closing HTTPS server", log.F("error", err))
+			s.logger.Error("Error closing HTTPS server", "error", err)
 			lastErr = err
 		}
 	}
@@ -1037,7 +1035,7 @@ func (s *Server) Close() error {
 	if s.http3Server != nil {
 		s.logger.Debug("Closing HTTP/3 server")
 		if err := s.http3Server.Close(); err != nil {
-			s.logger.Error("Error closing HTTP/3 server", log.F("error", err))
+			s.logger.Error("Error closing HTTP/3 server", "error", err)
 			lastErr = err
 		}
 	}
@@ -1045,7 +1043,7 @@ func (s *Server) Close() error {
 	if s.webTransportServer != nil {
 		s.logger.Debug("Closing WebTransport server")
 		if err := s.webTransportServer.Close(); err != nil {
-			s.logger.Error("Error closing WebTransport server", log.F("error", err))
+			s.logger.Error("Error closing WebTransport server", "error", err)
 			lastErr = err
 		}
 	}
@@ -1054,7 +1052,7 @@ func (s *Server) Close() error {
 	if s.metricsServer != nil {
 		s.logger.Debug("Closing metrics server")
 		if err := s.metricsServer.Close(); err != nil {
-			s.logger.Error("Error closing metrics server", log.F("error", err))
+			s.logger.Error("Error closing metrics server", "error", err)
 			lastErr = err
 		}
 	}
@@ -1062,7 +1060,7 @@ func (s *Server) Close() error {
 	if s.acmeServer != nil {
 		s.logger.Debug("Closing ACME HTTP server")
 		if err := s.acmeServer.Close(); err != nil {
-			s.logger.Error("Error closing ACME HTTP server", log.F("error", err))
+			s.logger.Error("Error closing ACME HTTP server", "error", err)
 			lastErr = err
 		}
 	}
@@ -1098,16 +1096,16 @@ func mergeConfig(cfg ...Config) Config {
 	return c
 }
 
-// createLogger creates a logger instance from config or returns default.
-func createLogger(c Config) log.Logger {
+// createLogger creates a logger instance from config or returns slog.Default.
+func createLogger(c Config) *slog.Logger {
 	if c.Logger != nil {
 		return c.Logger
 	}
-	return log.NewDefaultLogger()
+	return slog.Default()
 }
 
 // createHTTPServer creates the HTTP server from config.
-func createHTTPServer(c Config, logger log.Logger) *http.Server {
+func createHTTPServer(c Config, logger *slog.Logger) *http.Server {
 	if c.Server != nil {
 		if c.Server.ErrorLog == nil {
 			c.Server.ErrorLog = log.StdLogger(logger)
@@ -1121,7 +1119,7 @@ func createHTTPServer(c Config, logger log.Logger) *http.Server {
 }
 
 // createTLSServer creates the TLS server from config if TLS is configured.
-func createTLSServer(c Config, logger log.Logger) *http.Server {
+func createTLSServer(c Config, logger *slog.Logger) *http.Server {
 	if c.TLS.Server != nil {
 		if c.TLS.Server.ErrorLog == nil {
 			c.TLS.Server.ErrorLog = log.StdLogger(logger)
@@ -1265,7 +1263,7 @@ func createMetricsRegistry(c Config) metrics.Registry {
 
 // createMetricsServer creates a separate metrics server if ServerAddr indicates a separate server.
 // Returns nil if ServerAddr is empty (metrics on main server) or metrics disabled.
-func createMetricsServer(c Config, registry metrics.Registry, logger log.Logger) *http.Server {
+func createMetricsServer(c Config, registry metrics.Registry, logger *slog.Logger) *http.Server {
 	if registry == nil {
 		return nil
 	}
@@ -1394,7 +1392,7 @@ func (s *Server) buildHandler() http.Handler {
 	// per request because SetValidator can replace it after the server is
 	// built.
 	router := s.Router
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.RLock()
 		v := s.validator
 		s.mu.RUnlock()
@@ -1402,12 +1400,19 @@ func (s *Server) buildHandler() http.Handler {
 			r = r.WithContext(context.WithValue(r.Context(), validatorContextKey{}, v))
 		}
 		router.ServeHTTP(w, r)
-	})
+	}))
 
 	all := make([]MiddlewareFunc, 0, len(defaults)+len(serverMW))
 	all = append(all, defaults...)
 	all = append(all, serverMW...)
-	return applyServerMiddleware(handler, all)
+	handler = applyServerMiddleware(handler, all)
+
+	// Make the server logger available to every middleware and handler,
+	// including server-level middleware that runs before routing.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.WithContext(log.WithLogger(r.Context(), s.logger))
+		handler.ServeHTTP(w, r)
+	})
 }
 
 // Handler returns the HTTP handler with the default middleware and
@@ -1448,7 +1453,7 @@ func registerMetricsEndpoint(s *Server, c Config, registry metrics.Registry) {
 		serverAddr = *c.Metrics.ServerAddr
 	}
 	if registry != nil && c.Metrics.ServerAddr != nil && serverAddr == "" {
-		s.logger.Warn("Metrics endpoint registered on main server (set Metrics.ServerAddr to isolate)", log.F("endpoint", c.Metrics.Endpoint))
+		s.logger.Warn("Metrics endpoint registered on main server (set Metrics.ServerAddr to isolate)", "endpoint", c.Metrics.Endpoint)
 		s.GET(c.Metrics.Endpoint, metrics.Handler(registry))
 	}
 }

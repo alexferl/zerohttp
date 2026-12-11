@@ -103,10 +103,10 @@ func (m *cacheMiddleware) storeBuffered(r *http.Request, base string, recorder *
 		metaErr := m.storeMeta(ctx, base, vary, variantKey, max(ttl, time.Hour))
 		varErr := m.store.Set(ctx, variantKey, record, ttl)
 		if metaErr != nil {
-			log.GetGlobalLogger().Error("Cache meta store set failed", log.E(metaErr), log.F("method", r.Method), log.F("path", r.URL.Path))
+			log.FromContext(r.Context()).Error("Cache meta store set failed", "error", metaErr, "method", r.Method, "path", r.URL.Path)
 		}
 		if varErr != nil {
-			log.GetGlobalLogger().Error("Cache store set failed", log.E(varErr), log.F("method", r.Method), log.F("path", r.URL.Path))
+			log.FromContext(r.Context()).Error("Cache store set failed", "error", varErr, "method", r.Method, "path", r.URL.Path)
 		}
 		stored = metaErr == nil && varErr == nil
 
@@ -114,7 +114,7 @@ func (m *cacheMiddleware) storeBuffered(r *http.Request, base string, recorder *
 		// content prepared before the invalidation cannot be served.
 		if stored && m.generation(base) != gen {
 			if delErr := m.store.Delete(ctx, variantKey); delErr != nil {
-				log.GetGlobalLogger().Error("Cache store delete failed", log.E(delErr), log.F("method", r.Method), log.F("path", r.URL.Path))
+				log.FromContext(r.Context()).Error("Cache store delete failed", "error", delErr, "method", r.Method, "path", r.URL.Path)
 			}
 			stored = false
 		}

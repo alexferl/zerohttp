@@ -4,15 +4,19 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"go.zerohttp.dev/zerohttp/v2/internal/slogtest"
 	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
@@ -86,39 +90,6 @@ func writeTestCertFiles(t *testing.T) (certFile, keyFile string) {
 	return certFile, keyFile
 }
 
-// Mock logger for testing
-type mockServerLogger struct {
-	logs []logEntry
-}
-
-type logEntry struct {
-	level   string
-	message string
-	fields  []log.Field
-}
-
-func (m *mockServerLogger) Debug(msg string, fields ...log.Field) {
-	m.logs = append(m.logs, logEntry{level: "debug", message: msg, fields: fields})
-}
-
-func (m *mockServerLogger) Info(msg string, fields ...log.Field) {
-	m.logs = append(m.logs, logEntry{level: "info", message: msg, fields: fields})
-}
-
-func (m *mockServerLogger) Warn(msg string, fields ...log.Field) {
-	m.logs = append(m.logs, logEntry{level: "warn", message: msg, fields: fields})
-}
-
-func (m *mockServerLogger) Error(msg string, fields ...log.Field) {
-	m.logs = append(m.logs, logEntry{level: "error", message: msg, fields: fields})
-}
-
-func (m *mockServerLogger) Panic(msg string, fields ...log.Field) {}
-func (m *mockServerLogger) Fatal(msg string, fields ...log.Field) {}
-
-func (m *mockServerLogger) WithFields(fields ...log.Field) log.Logger  { return m }
-func (m *mockServerLogger) WithContext(ctx context.Context) log.Logger { return m }
-
 func TestNew_DefaultConfig(t *testing.T) {
 	server := New()
 
@@ -168,8 +139,8 @@ func TestServer_ListenerAddr(t *testing.T) {
 }
 
 func TestServer_ListenAndServe_NoServer(t *testing.T) {
-	mockLogger := &mockServerLogger{}
-	server := New(Config{Logger: mockLogger})
+	handler := slogtest.New()
+	server := New(Config{Logger: handler.Logger()})
 	server.server = nil
 
 	err := server.ListenAndServe()
@@ -177,8 +148,8 @@ func TestServer_ListenAndServe_NoServer(t *testing.T) {
 
 	// Should log debug message about skipping
 	found := false
-	for _, entry := range mockLogger.logs {
-		if entry.level == "debug" && strings.Contains(entry.message, "HTTP server not configured") {
+	for _, message := range handler.Messages(slog.LevelDebug) {
+		if strings.Contains(message, "HTTP server not configured") {
 			found = true
 			break
 		}
@@ -534,10 +505,73 @@ func TestServer_Start(t *testing.T) {
 }
 
 func TestServer_Logger(t *testing.T) {
-	mockLogger := &mockServerLogger{}
-	server := New(Config{Logger: mockLogger})
+	handler := slogtest.New()
+	server := New(Config{Logger: handler.Logger()})
 
-	zhtest.AssertNotNil(t, server.Logger())
+	zhtest.AssertEqual(t, handler.Logger(), server.Logger())
+}
+
+func TestServer_LoggerDefaultsToSlogDefault(t *testing.T) {
+	server := New()
+
+	zhtest.AssertEqual(t, slog.Default(), server.Logger())
+}
+
+func TestServer_LoggerIsolation(t *testing.T) {
+	first := slogtest.New()
+	second := slogtest.New()
+
+	firstServer := New(Config{Logger: first.Logger()})
+	firstServer.GET("/", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		log.FromContext(r.Context()).Info("from first server")
+		return R.Text(w, http.StatusOK, "first")
+	}))
+
+	secondServer := New(Config{Logger: second.Logger()})
+	secondServer.GET("/", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		log.FromContext(r.Context()).Info("from second server")
+		return R.Text(w, http.StatusOK, "second")
+	}))
+
+	firstServer.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	secondServer.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+
+	zhtest.AssertTrue(t, slices.Contains(first.Messages(slog.LevelInfo), "from first server"))
+	zhtest.AssertFalse(t, slices.Contains(first.Messages(slog.LevelInfo), "from second server"))
+	zhtest.AssertTrue(t, slices.Contains(second.Messages(slog.LevelInfo), "from second server"))
+	zhtest.AssertFalse(t, slices.Contains(second.Messages(slog.LevelInfo), "from first server"))
+}
+
+func TestServer_DefaultMiddlewaresUseConfiguredLogger(t *testing.T) {
+	handler := slogtest.New()
+	server := New(Config{Logger: handler.Logger()})
+	server.GET("/", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		return R.Text(w, http.StatusOK, "ok")
+	}))
+	server.GET("/panic", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		panic("boom")
+	}))
+
+	server.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	server.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/panic", nil))
+
+	zhtest.AssertTrue(t, slices.Contains(handler.Messages(slog.LevelInfo), "Request completed"))
+	zhtest.AssertTrue(t, slices.Contains(handler.Messages(slog.LevelError), "Recovered from panic"))
+}
+
+func TestServer_RequestContextLogger(t *testing.T) {
+	handler := slogtest.New()
+	server := New(Config{Logger: handler.Logger()})
+	server.GET("/log", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		log.FromContext(r.Context()).Info("logged from handler")
+		return R.Text(w, http.StatusOK, "ok")
+	}))
+
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/log", nil))
+
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+	zhtest.AssertTrue(t, slices.Contains(handler.Messages(slog.LevelInfo), "logged from handler"))
 }
 
 func TestServer_ListenerAddr_Empty(t *testing.T) {

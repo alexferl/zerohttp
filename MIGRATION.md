@@ -1,0 +1,93 @@
+# Migrating from zerohttp v1 to v2
+
+zerohttp v2 requires Go 1.27 or later and moves every library module to a `/v2`
+import path. This guide records the public API changes as v2 work lands.
+
+## Logging
+
+zerohttp v2 uses [`log/slog`](https://pkg.go.dev/log/slog) as its only logging
+API. `Config.Logger` is a `*slog.Logger`, and every request context carries the
+server's logger.
+
+### Logger values and interfaces
+
+| v1 | v2 |
+|---|---|
+| `log.Logger` interface | `*slog.Logger` |
+| `log.Field` | `slog.Attr` |
+| `log.F(key, value)` | `key, value` or `slog.Any(key, value)` |
+| `log.E(err)` | `"error", err` |
+| `log.P(err)` | `"error", err` followed by `panic(err)` if needed |
+| `log.LogLevel`, `log.DebugLevel`, `log.InfoLevel`, `log.WarnLevel`, `log.ErrorLevel`, `log.PanicLevel`, `log.FatalLevel` | `slog.Level`, `slog.LevelDebug`, `slog.LevelInfo`, `slog.LevelWarn`, `slog.LevelError` |
+| `log.DefaultLogger` | `slog.Default()` or `log.NewDefaultLogger()` |
+| `log.SlogLogger` | Removed. Pass `slog.New(handler)` directly |
+| `log.NewSlogLogger(logger)` | Removed. Pass the `*slog.Logger` directly |
+| `log.NoopLogger` | `slog.New(slog.DiscardHandler)` |
+| `logger.WithFields(fields...)` | `logger.With(args...)` |
+| `logger.WithContext(ctx)` | Use `InfoContext`, `WarnContext`, `ErrorContext`, or `LogAttrs` |
+| `logger.Panic(msg, ...)` | `logger.Error(msg, ...)` then `panic(...)` if needed |
+| `logger.Fatal(msg, ...)` | `logger.Error(msg, ...)` then `os.Exit(1)` if needed |
+
+### Configuration and context
+
+`Config.Logger` now takes a `*slog.Logger`. A nil logger uses `slog.Default()`.
+Each server keeps its own logger; there is no process-wide logger.
+
+```go
+app := zh.New(zh.Config{
+    Logger: slog.New(slog.NewJSONHandler(os.Stdout, nil)),
+})
+```
+
+Middleware and handlers read the request-scoped logger with
+`log.FromContext(r.Context())`. To attach a logger to a context you create
+yourself, use `log.WithLogger`:
+
+```go
+ctx := log.WithLogger(context.Background(), logger)
+```
+
+### Removed global logger
+
+`log.GetGlobalLogger` and `log.SetGlobalLogger` are removed. Set
+`Config.Logger` instead, and use the request context where no logger is passed
+explicitly.
+
+### Removed level and formatting setters
+
+`logger.SetLevel` and `logger.SetColorize` are removed. Level filtering and
+formatting belong to the `slog.Handler`:
+
+```go
+level := new(slog.LevelVar)
+level.Set(slog.LevelDebug)
+
+logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+    Level: level,
+}))
+```
+
+Change the level at runtime with `level.Set(...)`.
+
+### Middleware constructors
+
+`recover.Config` and `requestlogger.Config` now have a `Logger *slog.Logger`
+field. The constructors take only configuration, and a nil logger uses
+`slog.Default()`:
+
+```go
+app.Use(recover.New(recover.Config{Logger: logger}))
+app.Use(requestlogger.New(requestlogger.Config{Logger: logger}))
+```
+
+When the middleware is installed by `zh.New`, the server's configured logger is
+used automatically.
+
+### Standard library adapter
+
+`log.StdLogger` still returns a `*log.Logger`, but it now accepts a
+`*slog.Logger` and writes at error level:
+
+```go
+server.ErrorLog = log.StdLogger(logger)
+```

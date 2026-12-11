@@ -2,93 +2,110 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"os"
+	"strings"
 
-	"go.zerohttp.dev/zerohttp/v2/log"
 	"github.com/rs/zerolog"
 )
 
-// ZerologAdapter wraps zerolog.Logger to implement our Logger interface
+// ZerologAdapter is a slog.Handler that writes records through zerolog.
 type ZerologAdapter struct {
 	logger zerolog.Logger
+	attrs  []slog.Attr
+	groups []string
 }
 
-// NewZerologAdapter creates a new zerolog adapter
+// NewZerologAdapter creates a new zerolog adapter.
 func NewZerologAdapter(logger zerolog.Logger) *ZerologAdapter {
 	return &ZerologAdapter{logger: logger}
 }
 
-// NewZerologAdapterDefault creates a zerolog adapter with default configuration
+// NewZerologAdapterDefault creates a zerolog adapter with default configuration.
 func NewZerologAdapterDefault() *ZerologAdapter {
 	logger := zerolog.New(os.Stdout).With().Timestamp().Logger()
 	return &ZerologAdapter{logger: logger}
 }
 
-func (z *ZerologAdapter) Debug(msg string, fields ...log.Field) {
-	event := z.logger.Debug()
-	z.addFields(event, fields...)
-	event.Msg(msg)
+// Enabled reports whether the handler handles records at the given level.
+func (z *ZerologAdapter) Enabled(_ context.Context, level slog.Level) bool {
+	return level >= slog.Level(z.logger.GetLevel())
 }
 
-func (z *ZerologAdapter) Info(msg string, fields ...log.Field) {
-	event := z.logger.Info()
-	z.addFields(event, fields...)
-	event.Msg(msg)
-}
-
-func (z *ZerologAdapter) Warn(msg string, fields ...log.Field) {
-	event := z.logger.Warn()
-	z.addFields(event, fields...)
-	event.Msg(msg)
-}
-
-func (z *ZerologAdapter) Error(msg string, fields ...log.Field) {
-	event := z.logger.Error()
-	z.addFields(event, fields...)
-	event.Msg(msg)
-}
-
-func (z *ZerologAdapter) Panic(msg string, fields ...log.Field) {
-	event := z.logger.Panic()
-	z.addFields(event, fields...)
-	event.Msg(msg)
-}
-
-func (z *ZerologAdapter) Fatal(msg string, fields ...log.Field) {
-	event := z.logger.Fatal()
-	z.addFields(event, fields...)
-	event.Msg(msg)
-}
-
-func (z *ZerologAdapter) WithFields(fields ...log.Field) log.Logger {
-	ctx := z.logger.With()
-	for _, field := range fields {
-		ctx = ctx.Interface(field.Key, field.Value)
+// Handle writes the record to zerolog.
+func (z *ZerologAdapter) Handle(ctx context.Context, record slog.Record) error {
+	event := z.event(record.Level)
+	if ctx != nil {
+		event = event.Ctx(ctx)
 	}
-	return &ZerologAdapter{logger: ctx.Logger()}
+
+	prefix := strings.Join(z.groups, ".")
+	for _, attr := range z.attrs {
+		z.addAttr(event, prefix, attr)
+	}
+	record.Attrs(func(attr slog.Attr) bool {
+		z.addAttr(event, prefix, attr)
+		return true
+	})
+
+	event.Msg(record.Message)
+	return nil
 }
 
-func (z *ZerologAdapter) WithContext(ctx context.Context) log.Logger {
-	return &ZerologAdapter{logger: z.logger.With().Ctx(ctx).Logger()}
+// WithAttrs returns a handler that attaches attrs to every record.
+func (z *ZerologAdapter) WithAttrs(attrs []slog.Attr) slog.Handler {
+	clone := *z
+	clone.attrs = append(append([]slog.Attr(nil), z.attrs...), attrs...)
+	return &clone
 }
 
-func (z *ZerologAdapter) addFields(event *zerolog.Event, fields ...log.Field) {
-	for _, field := range fields {
-		switch v := field.Value.(type) {
-		case error:
-			event.Err(v)
-		case string:
-			event.Str(field.Key, v)
-		case int:
-			event.Int(field.Key, v)
-		case int64:
-			event.Int64(field.Key, v)
-		case float64:
-			event.Float64(field.Key, v)
-		case bool:
-			event.Bool(field.Key, v)
-		default:
-			event.Interface(field.Key, v)
+// WithGroup returns a handler that prefixes nested attrs with the group name.
+func (z *ZerologAdapter) WithGroup(name string) slog.Handler {
+	clone := *z
+	clone.groups = append(append([]string(nil), z.groups...), name)
+	return &clone
+}
+
+func (z *ZerologAdapter) event(level slog.Level) *zerolog.Event {
+	switch {
+	case level >= slog.LevelError:
+		return z.logger.Error()
+	case level >= slog.LevelWarn:
+		return z.logger.Warn()
+	case level >= slog.LevelInfo:
+		return z.logger.Info()
+	default:
+		return z.logger.Debug()
+	}
+}
+
+func (z *ZerologAdapter) addAttr(event *zerolog.Event, prefix string, attr slog.Attr) {
+	attr.Value = attr.Value.Resolve()
+
+	// Add any groups set with WithGroup before flattening the attr.
+	groupPrefix := joinKey(prefix, strings.Join(z.groups, "."))
+	if attr.Value.Kind() == slog.KindGroup {
+		groupPrefix = joinKey(groupPrefix, attr.Key)
+		for _, groupAttr := range attr.Value.Group() {
+			z.addAttr(event, groupPrefix, groupAttr)
 		}
+		return
 	}
+
+	key := joinKey(groupPrefix, attr.Key)
+	if err, ok := attr.Value.Any().(error); ok {
+		event.AnErr(key, err)
+		return
+	}
+	event.Interface(key, attr.Value.Any())
+}
+
+func joinKey(prefix, key string) string {
+	if prefix == "" {
+		return key
+	}
+	if key == "" {
+		return prefix
+	}
+	return prefix + "." + key
 }

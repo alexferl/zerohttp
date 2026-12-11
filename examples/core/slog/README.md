@@ -1,15 +1,14 @@
 # slog Logger Example
 
-This example demonstrates using `log/slog` with zerohttp.
-
-The `log.NewSlogLogger` adapter implements zerohttp's `log.Logger` interface on top of a `slog.Logger`. Level filtering and output formatting stay with slog, while zerohttp middleware and handlers keep using the same Logger interface.
+This example demonstrates using `log/slog` directly with zerohttp. `Config.Logger`
+is a `*slog.Logger`, so no adapter is required.
 
 ## Features
 
 - JSON structured logging through `slog.NewJSONHandler`
 - slog level filtering with `slog.HandlerOptions`
-- Persistent fields with `WithFields`
-- Request context propagation with `WithContext`
+- Request-scoped logger from `log.FromContext`
+- Persistent fields with `With`
 
 ## Running the Example
 
@@ -42,6 +41,11 @@ The response returns JSON, and the server prints JSON log lines to stdout:
 
 ## Notes
 
-- The adapter logs `Panic` and `Fatal` at error level before panicking or exiting.
-- `WithContext` passes the request context to the slog handler. The default slog handlers do not use it, but custom handlers can extract values from it.
-- Set `slog.HandlerOptions.Level` to control filtering. The adapter does not expose `SetLevel`.
+- The server injects its configured logger into every request context.
+  `log.FromContext(r.Context())` returns it, and falls back to `slog.Default()`
+  when no logger is present.
+- `With` derives a logger that adds fields to every record, which is how
+  `request_id` appears on each line.
+- Set `slog.HandlerOptions.Level` to control filtering.
+- To use another logging library, implement a `slog.Handler` and wrap it with
+  `slog.New`.

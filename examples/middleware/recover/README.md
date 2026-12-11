@@ -78,7 +78,8 @@ The Recover middleware is automatically included via `DefaultMiddlewares()`:
 To customize recover behavior, add it manually:
 
 ```go
-app.Use(recover.New(logger, recover.Config{
+app.Use(recover.New(recover.Config{
+    Logger:           logger, // Defaults to slog.Default() when nil
     EnableStackTrace: true,   // Include stack traces in logs
     StackSize:        4096,   // Stack trace buffer size (bytes)
     RequestIDHeader:  "X-Request-Id",
@@ -91,7 +92,7 @@ Or disable default middlewares and add your own:
 app := zh.New(zh.Config{
     DisableDefaultMiddlewares: true,
 })
-app.Use(recover.New(app.Logger(), recover.DefaultConfig))
+app.Use(recover.New(recover.Config{Logger: app.Logger()}))
 ```
 
 ## Security Note

@@ -226,7 +226,7 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Log error and continue to handler on cache fetch failure
 		// (fail open - better to serve fresh content than error)
-		log.GetGlobalLogger().Error("Cache store get failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
+		log.FromContext(r.Context()).Error("Cache store get failed", "error", err, "method", r.Method, "path", r.URL.Path)
 		metaFound = false
 	}
 
@@ -246,7 +246,7 @@ func (m *cacheMiddleware) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		key = m.variantKey(base, vary, r)
 		record, found, err = m.store.Get(r.Context(), key)
 		if err != nil {
-			log.GetGlobalLogger().Error("Cache store get failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
+			log.FromContext(r.Context()).Error("Cache store get failed", "error", err, "method", r.Method, "path", r.URL.Path)
 			found = false
 		}
 		if found && !validStoredStatus(record.StatusCode) {
@@ -372,7 +372,7 @@ func (m *cacheMiddleware) invalidate(r *http.Request) {
 
 	ctx := context.WithoutCancel(r.Context())
 	if err := deleteVariants(ctx, m.store, base); err != nil {
-		log.GetGlobalLogger().Error("Cache invalidate failed", log.E(err), log.F("method", r.Method), log.F("path", r.URL.Path))
+		log.FromContext(r.Context()).Error("Cache invalidate failed", "error", err, "method", r.Method, "path", r.URL.Path)
 		return
 	}
 	metrics.SafeRegistry(metrics.GetRegistry(r.Context())).
@@ -738,10 +738,10 @@ func (m *cacheMiddleware) refresh(r *http.Request, base, key string, record Reco
 		defer m.refreshing.Delete(sfKey)
 		defer func() {
 			if rec := recover(); rec != nil {
-				log.GetGlobalLogger().Error("Cache background refresh panicked",
-					log.F("panic", rec),
-					log.F("method", req.Method),
-					log.F("path", req.URL.Path))
+				log.FromContext(r.Context()).Error("Cache background refresh panicked",
+					"panic", rec,
+					"method", req.Method,
+					"path", req.URL.Path)
 			}
 		}()
 

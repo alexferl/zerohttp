@@ -5,7 +5,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
@@ -294,8 +293,8 @@ func TestRequestLoggerConfig_StructCreation(t *testing.T) {
 
 func TestRequestLoggerConfig_CustomFields(t *testing.T) {
 	t.Run("custom fields can be set", func(t *testing.T) {
-		customFunc := func(r *http.Request) []log.Field {
-			return []log.Field{log.F("api_key", r.Header.Get("X-API-Key"))}
+		customFunc := func(r *http.Request) []any {
+			return []any{"api_key", r.Header.Get("X-API-Key")}
 		}
 		cfg := Config{
 			CustomFields: customFunc,
@@ -308,9 +307,9 @@ func TestRequestLoggerConfig_CustomFields(t *testing.T) {
 		req.Header.Set("X-API-Key", "test-key")
 		fields := cfg.CustomFields(req)
 
-		zhtest.AssertEqual(t, 1, len(fields))
-		zhtest.AssertEqual(t, "api_key", fields[0].Key)
-		zhtest.AssertEqual(t, "test-key", fields[0].Value)
+		zhtest.AssertEqual(t, 2, len(fields))
+		zhtest.AssertEqual(t, "api_key", fields[0])
+		zhtest.AssertEqual(t, "test-key", fields[1])
 	})
 
 	t.Run("custom fields can be nil", func(t *testing.T) {

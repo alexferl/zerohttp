@@ -50,7 +50,7 @@ func TestHandleHandlerError_ProblemDetail(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			handleHandlerError(w, tt.err)
+			handleHandlerError(w, httptest.NewRequest(http.MethodGet, "/", nil), tt.err)
 
 			zhtest.AssertWith(t, w).
 				Status(tt.wantStatus).
@@ -63,7 +63,7 @@ func TestHandleHandlerError_ProblemDetail(t *testing.T) {
 
 func TestHandleHandlerError_ProblemDetailInvalidStatus(t *testing.T) {
 	w := httptest.NewRecorder()
-	handleHandlerError(w, NewProblemDetail(0, "bad status"))
+	handleHandlerError(w, httptest.NewRequest(http.MethodGet, "/", nil), NewProblemDetail(0, "bad status"))
 
 	zhtest.AssertWith(t, w).
 		Status(http.StatusInternalServerError).

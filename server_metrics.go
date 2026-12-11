@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net"
 
-	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 )
 
@@ -66,6 +65,6 @@ func (s *Server) startMetricsServer() error {
 	if err != nil {
 		return err
 	}
-	s.logger.Info("Starting metrics server...", log.F("addr", fmtHTTPAddr(ln.Addr().String())))
+	s.logger.Info("Starting metrics server...", "addr", fmtHTTPAddr(ln.Addr().String()))
 	return s.metricsServer.Serve(ln)
 }

@@ -1,9 +1,8 @@
 package requestlogger
 
 import (
+	"log/slog"
 	"net/http"
-
-	"go.zerohttp.dev/zerohttp/v2/log"
 )
 
 // LogField represents a field to log.
@@ -29,6 +28,10 @@ const (
 
 // Config allows customization of request logging.
 type Config struct {
+	// Logger is the logger used to write request logs.
+	// Default: nil (slog.Default() is used)
+	Logger *slog.Logger
+
 	// Enabled determines if request logging is enabled at all.
 	// When false, no request logging occurs.
 	// Use a pointer to distinguish between "not set" and "explicitly set to false".
@@ -83,7 +86,7 @@ type Config struct {
 	// CustomFields allows adding arbitrary fields to request logs.
 	// Called once per request after the handler completes.
 	// Return nil or empty slice if no custom fields needed.
-	CustomFields func(r *http.Request) []log.Field
+	CustomFields func(r *http.Request) []any
 }
 
 // DefaultSensitiveFields contains common sensitive field names that should be masked.
