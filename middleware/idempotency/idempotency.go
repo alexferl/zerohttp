@@ -96,7 +96,15 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			if err != nil {
 				// Log error and continue (fail open)
 				log.GetGlobalLogger().Error("Idempotency store get failed", log.E(err), log.F("key", cacheKey))
-			} else if found {
+				found = false
+			}
+			if found && !validStoredStatus(record.StatusCode) {
+				// A record written with an incompatible schema can decode
+				// without a status. Replaying it would call WriteHeader(0) and
+				// panic, so treat it as a miss.
+				found = false
+			}
+			if found {
 				// Replay headers from cached record, avoiding duplicates from other middleware
 				replayHeaders(w, record.Headers)
 				w.Header().Set(httpx.HeaderXIdempotencyReplay, "true")
@@ -136,7 +144,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 						next.ServeHTTP(w, r)
 						return
 					}
-					if found {
+					if found && validStoredStatus(record.StatusCode) {
 						// Replay headers from cached record, avoiding duplicates from other middleware
 						replayHeaders(w, record.Headers)
 						w.Header().Set(httpx.HeaderXIdempotencyReplay, "true")
@@ -256,6 +264,13 @@ func (i *idempotencyResponseRecorder) Write(p []byte) (int, error) {
 		}
 	}
 	return i.ResponseWriter.Write(p)
+}
+
+// validStoredStatus reports whether a status read from a store can be written
+// to the response. A zero or out-of-range status means the record was written
+// with an incompatible schema or is corrupt.
+func validStoredStatus(code int) bool {
+	return code >= 100 && code <= 999
 }
 
 // replayHeaders writes cached headers to the response, skipping headers
