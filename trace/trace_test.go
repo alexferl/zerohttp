@@ -44,8 +44,9 @@ func TestNoopTracer(t *testing.T) {
 	span.RecordError(errors.New("test error"))
 	span.End()
 
-	// Context should be unchanged
+	// The returned context carries the no-op span.
 	zhtest.AssertNotNil(t, ctx)
+	zhtest.AssertNotNil(t, SpanFromContext(ctx))
 }
 
 func TestContextWithSpan(t *testing.T) {
@@ -61,12 +62,16 @@ func TestContextWithSpan(t *testing.T) {
 	retrieved := SpanFromContext(ctx)
 	zhtest.AssertNotNil(t, retrieved)
 
-	// Nil context should return nil
-	zhtest.AssertNil(t, SpanFromContext(context.Background()))
+	// A context without a span returns a usable no-op span, not nil.
+	span = SpanFromContext(context.Background())
+	zhtest.AssertNotNil(t, span)
+	span.SetAttributes(String("noop", "safe"))
+	span.SetStatus(CodeOk, "")
+	span.RecordError(errors.New("ignored"))
+	span.End()
 
-	// Context without span should return nil
-	emptyCtx := context.Background()
-	zhtest.AssertNil(t, SpanFromContext(emptyCtx))
+	// A nil context is safe too.
+	zhtest.AssertNotNil(t, SpanFromContext(nil)) //nolint:staticcheck // nil is the behavior under test
 }
 
 func TestSpanConfig(t *testing.T) {

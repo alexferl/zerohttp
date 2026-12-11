@@ -11,6 +11,11 @@ type Tracer interface {
 	// The parent span is determined from ctx using SpanFromContext.
 	// If no parent span exists in ctx, the new span is a root span.
 	//
+	// When ctx carries a remote W3C trace context, implementations should read
+	// it with TraceContextFromContext and use it as the parent of the new span.
+	// The tracer middleware stores the extracted context before calling Start,
+	// so an incoming traceparent produces a child span rather than a new root.
+	//
 	// The span must be ended by calling End() on the returned Span.
 	Start(ctx context.Context, name string, opts ...SpanOption) (context.Context, Span)
 }
@@ -163,14 +168,14 @@ func ContextWithSpan(ctx context.Context, span Span) context.Context {
 	return context.WithValue(ctx, spanKey, span)
 }
 
-// SpanFromContext returns the span contained in the context, if any.
-// Returns nil if no span is found in the context.
+// SpanFromContext returns the span contained in the context. When the context
+// is nil or contains no span, it returns a no-op span instead of nil, so
+// callers can always use the result without a nil check.
 func SpanFromContext(ctx context.Context) Span {
-	if ctx == nil {
-		return nil
+	if ctx != nil {
+		if s, ok := ctx.Value(spanKey).(Span); ok && s != nil {
+			return s
+		}
 	}
-	if s, ok := ctx.Value(spanKey).(Span); ok {
-		return s
-	}
-	return nil
+	return defaultNoopSpan
 }
