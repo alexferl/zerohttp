@@ -31,14 +31,14 @@ Recommended shape:
 | Repo | Module path | Version line | Notes |
 |---|---|---|---|
 | `zerohttp-dev/zerohttp` | `go.zerohttp.dev/zerohttp/v2` | v2.x.y | Core framework, zero dependencies |
-| `zerohttp-dev/zerohttp-contrib` | `go.zerohttp.dev/contrib/.../v2` | v2.x.y per leaf | Multi-module; new v2 identities |
+| `zerohttp-dev/contrib` | `go.zerohttp.dev/contrib/.../v2` | v2.x.y per leaf | Multi-module; new v2 identities |
 | `zerohttp-dev/config` (new) | `go.zerohttp.dev/config/v2` | v2.x.y | Extracted from `zerohttp-contrib/config`, history preserved |
 | `zerohttp-dev/docs` (new) | n/a | n/a | Hugo site for core, contrib, and config, served at `zerohttp.dev` |
-| `zerohttp-dev/zerohttp-starter` | `go.zerohttp.dev/starter` | app, tags optional | Consumes core v2 |
-| `zerohttp-dev/zerohttp-example-fullstack` | `go.zerohttp.dev/example-fullstack` | app, tags optional | Consumes core v2 |
-| `zerohttp-dev/zerohttp-example-gateway` | `go.zerohttp.dev/example-gateway` | app, tags optional | Consumes core v2 |
-| `zerohttp-dev/zerohttp-example-edge-cache` | `go.zerohttp.dev/example-edge-cache` | app, tags optional | Consumes core v2 |
-| `zerohttp-dev/zerohttp-example-jobs` | `go.zerohttp.dev/example-jobs` | app, tags optional | Consumes core v2 |
+| `zerohttp-dev/starter` | `go.zerohttp.dev/starter` | app, tags optional | Consumes core v2 |
+| `zerohttp-dev/example-fullstack` | `go.zerohttp.dev/example-fullstack` | app, tags optional | Consumes core v2 |
+| `zerohttp-dev/example-gateway` | `go.zerohttp.dev/example-gateway` | app, tags optional | Consumes core v2 |
+| `zerohttp-dev/example-edge-cache` | `go.zerohttp.dev/example-edge-cache` | app, tags optional | Consumes core v2 |
+| `zerohttp-dev/example-jobs` | `go.zerohttp.dev/example-jobs` | app, tags optional | Consumes core v2 |
 | Core repo subdirectory `examples/` | `go.zerohttp.dev/zerohttp/v2/examples` | v1.x.y, tags optional | One module for all focused examples |
 
 v1 is frozen at its existing tags. The migration does not create a v1 maintenance branch and plans no v1 releases, backports, or security fixes.
@@ -69,19 +69,19 @@ Top findings that should block v2.0.0:
 
 ### 2.1 Repositories
 
-Keep the existing repository names to preserve links, badges, and GitHub redirects. The vanity host decouples module paths from repository names, so renaming `zerohttp-contrib` to `contrib` is optional and should not be part of the v2 critical path.
+Rename the repositories during stage 2 so they match the organization and vanity paths: `zerohttp-contrib` becomes `contrib`, `zerohttp-starter` becomes `starter`, and the four `zerohttp-example-*` repositories become `example-*`. GitHub redirects the old repository URLs, and the vanity host decouples module paths from repository names, so the renames do not affect imports. Do not create replacement repositories at the old names.
 
 | Repository | Destination | Purpose |
 |---|---|---|
 | `zerohttp` | transfer to `zerohttp-dev/zerohttp` | Core framework |
-| `zerohttp-contrib` | transfer to `zerohttp-dev/zerohttp-contrib` | Third-party implementations and extension adapters |
+| `zerohttp-contrib` | transfer and rename to `zerohttp-dev/contrib` | Third-party implementations and extension adapters |
 | `config` | create under `zerohttp-dev` | Application configuration loader |
 | `docs` | create under `zerohttp-dev` | Merged Hugo documentation site |
-| `zerohttp-starter` | transfer | App template |
-| `zerohttp-example-fullstack` | transfer | Showcase app |
-| `zerohttp-example-gateway` | transfer | Showcase app |
-| `zerohttp-example-edge-cache` | transfer | Showcase app |
-| `zerohttp-example-jobs` | transfer | Showcase app |
+| `zerohttp-starter` | transfer and rename to `zerohttp-dev/starter` | App template |
+| `zerohttp-example-fullstack` | transfer and rename to `zerohttp-dev/example-fullstack` | Showcase app |
+| `zerohttp-example-gateway` | transfer and rename to `zerohttp-dev/example-gateway` | Showcase app |
+| `zerohttp-example-edge-cache` | transfer and rename to `zerohttp-dev/example-edge-cache` | Showcase app |
+| `zerohttp-example-jobs` | transfer and rename to `zerohttp-dev/example-jobs` | Showcase app |
 
 Use a GitHub repository transfer, not a new repository plus a push. A transfer preserves tags, releases, branches, issues, stars, and Pages settings, and GitHub redirects the old URL. Do not create replacement repositories at the old `alexferl/...` names, because that cancels the redirect and breaks old module fetches.
 
@@ -162,13 +162,13 @@ Required prefixes for the recommended topology:
 | Prefix | Tag |
 |---|---|
 | `go.zerohttp.dev/zerohttp/v2` | `go.zerohttp.dev/zerohttp/v2 git https://github.com/zerohttp-dev/zerohttp` |
-| `go.zerohttp.dev/contrib` | `go.zerohttp.dev/contrib git https://github.com/zerohttp-dev/zerohttp-contrib` |
+| `go.zerohttp.dev/contrib` | `go.zerohttp.dev/contrib git https://github.com/zerohttp-dev/contrib` |
 | `go.zerohttp.dev/config/v2` | `go.zerohttp.dev/config/v2 git https://github.com/zerohttp-dev/config` |
-| `go.zerohttp.dev/starter` | `go.zerohttp.dev/starter git https://github.com/zerohttp-dev/zerohttp-starter` |
-| `go.zerohttp.dev/example-fullstack` | `go.zerohttp.dev/example-fullstack git https://github.com/zerohttp-dev/zerohttp-example-fullstack` |
-| `go.zerohttp.dev/example-gateway` | `go.zerohttp.dev/example-gateway git https://github.com/zerohttp-dev/zerohttp-example-gateway` |
-| `go.zerohttp.dev/example-edge-cache` | `go.zerohttp.dev/example-edge-cache git https://github.com/zerohttp-dev/zerohttp-example-edge-cache` |
-| `go.zerohttp.dev/example-jobs` | `go.zerohttp.dev/example-jobs git https://github.com/zerohttp-dev/zerohttp-example-jobs` |
+| `go.zerohttp.dev/starter` | `go.zerohttp.dev/starter git https://github.com/zerohttp-dev/starter` |
+| `go.zerohttp.dev/example-fullstack` | `go.zerohttp.dev/example-fullstack git https://github.com/zerohttp-dev/example-fullstack` |
+| `go.zerohttp.dev/example-gateway` | `go.zerohttp.dev/example-gateway git https://github.com/zerohttp-dev/example-gateway` |
+| `go.zerohttp.dev/example-edge-cache` | `go.zerohttp.dev/example-edge-cache git https://github.com/zerohttp-dev/example-edge-cache` |
+| `go.zerohttp.dev/example-jobs` | `go.zerohttp.dev/example-jobs git https://github.com/zerohttp-dev/example-jobs` |
 
 The examples module lives in the core repository and is covered by the `/zerohttp/v2` prefix. The contrib leaves carry a `/v2` suffix and are covered by the `/contrib` prefix.
 
@@ -181,7 +181,7 @@ The vanity host setup is owned by the user and is outside this plan. The plan as
 - Be unauthenticated and reachable by `proxy.golang.org`; do not put it behind a bot challenge or basic auth.
 - Map `zerohttp.dev` to the docs site and `go.zerohttp.dev` to the vanity host. Redirect `www.zerohttp.dev` to `zerohttp.dev` if it is configured.
 
-A static per-prefix site, a Cloudflare Worker, or any reverse proxy is sufficient. The implementation choice does not affect the module paths or migration steps.
+A static per-prefix site, a Cloudflare Worker, or any reverse proxy is sufficient. The implementation choice does not affect the module paths or migration steps. The deployed Cloudflare Worker source lives in `zerohttp-dev/vanity`.
 
 ### 3.4 Validation commands
 
@@ -265,7 +265,7 @@ done
 
 1. Transfer each repository with GitHub's transfer flow. Verify that old repository URLs and git remotes redirect.
 2. Re-check Pages settings, Actions permissions, secrets, Dependabot, branch protection, repository homepage, and release environments after each transfer.
-3. Keep `master` as the default branch in every transferred and new repository. Do not rename branches to `main`.
+3. Use `master` as the branch-name convention for stable repositories and new repositories. Do not rename branches to `main`. While the v2 migration is active, the core repository may keep `v2` as its default branch; switch it to `master` after the v2 release.
 4. Keep the old `alexferl` names unused. Do not create replacement repositories there.
 5. Create empty `config` and `docs` repositories under the organization.
 6. Confirm the `go.zerohttp.dev` vanity host is available. Its setup is owned by the user.
@@ -289,7 +289,7 @@ go test ./...
 
 4. Update README imports, badges, pkg.go.dev links, and repository links manually. Do not use the generic rewrite for repository URLs.
 5. Remove `.github/workflows/docs.yaml`. Update the test workflow so the examples job builds the new examples module and the coverage filter no longer needs to strip example packages.
-6. Update `.github/dependabot.yml` to watch `/`, `/examples`, `/benchmarks`, and the retained nested example modules, with the new import path pattern.
+6. Update `.github/dependabot.yml` to watch `/`, `/examples`, and `/benchmarks`.
 7. Update the release workflow with a tag and module-path guard. A v2 tag on a v1 commit, or a v1 tag on the v2 branch or `master`, must fail before creating a release.
 8. Tag `v2.0.0-rc.1`, validate, then tag `v2.0.0`.
 9. Do not delete old v1 tags.
@@ -298,29 +298,29 @@ go test ./...
 
 1. Add `examples/go.mod` with module `go.zerohttp.dev/zerohttp/v2/examples`.
 2. Remove the 22 nested `go.mod` and `go.sum` files.
-3. Consolidate the direct requirements at the current per-example versions. The audit verified that all 99 programs build together. Pin rather than upgrade during the migration:
+3. Consolidate the direct requirements and upgrade them to the latest compatible versions. The audit verified that all 99 programs build together; the upgraded set was verified with `go build`, `go test`, `go vet`, and `govulncheck`:
 
 ```text
-github.com/a-h/templ v0.3.1001
+github.com/a-h/templ v0.3.1118
 github.com/alexedwards/scs/v2 v2.9.0
-github.com/andybalholm/brotli v1.2.0
-github.com/danielgtaylor/huma/v2 v2.37.3
-github.com/flosch/pongo2/v6 v6.0.0
-github.com/go-playground/validator/v10 v10.30.1
-github.com/golang-jwt/jwt/v5 v5.3.1
+github.com/andybalholm/brotli v1.3.0
+github.com/danielgtaylor/huma/v2 v2.41.0
+github.com/flosch/pongo2/v6 v6.1.0
+github.com/go-playground/validator/v10 v10.30.6
+github.com/golang-jwt/jwt/v5 v5.4.0
 github.com/gorilla/websocket v1.5.3
-github.com/klauspost/compress v1.18.5
-github.com/lestrrat-go/jwx/v3 v3.0.13
-github.com/quic-go/quic-go v0.59.0
-github.com/quic-go/webtransport-go v0.10.0
-github.com/redis/go-redis/v9 v9.18.0
-github.com/rs/zerolog v1.35.0
-go.opentelemetry.io/otel v1.42.0
-go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.42.0
-go.opentelemetry.io/otel/exporters/stdout/stdouttrace v1.42.0
-go.opentelemetry.io/otel/sdk v1.42.0
-go.opentelemetry.io/otel/trace v1.42.0
-golang.org/x/crypto v0.49.0
+github.com/klauspost/compress v1.20.5
+github.com/lestrrat-go/jwx/v3 v3.5.1
+github.com/quic-go/quic-go v0.66.0
+github.com/quic-go/webtransport-go v0.14.0
+github.com/redis/go-redis/v9 v9.24.1
+github.com/rs/zerolog v1.35.1
+go.opentelemetry.io/otel v1.48.0
+go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.48.0
+go.opentelemetry.io/otel/exporters/stdout/stdouttrace v1.48.0
+go.opentelemetry.io/otel/sdk v1.48.0
+go.opentelemetry.io/otel/trace v1.48.0
+golang.org/x/crypto v0.61.0
 ```
 
 4. Add `replace go.zerohttp.dev/zerohttp/v2 => ../` only for local development, or use a `go.work` file. Do not ship a replace that points outside the module.
@@ -381,7 +381,7 @@ done
 1. Extract `config/` with history:
 
 ```sh
-git clone https://github.com/zerohttp-dev/zerohttp-contrib.git zerohttp-config
+git clone https://github.com/zerohttp-dev/contrib.git zerohttp-config
 cd zerohttp-config
 git filter-repo --path config/ --path-rename config/:
 ```
@@ -1301,7 +1301,7 @@ All previously open decisions are settled:
 12. Contrib adapters: `adapters/huma` and `adapters/zerolog` are dropped.
 13. Benchmarks: nested module in the core repository.
 14. Coveralls: drop coverage badges; do not preserve history.
-15. Organization default branch: `master`.
+15. Branch naming: `master`, not `main`. Stable repositories and new repositories default to `master`; the core repository keeps `v2` as its default while the v2 migration is active.
 16. v1: frozen, no maintenance.
 
 The only remaining external dependency is the user-owned vanity host setup. No other design decisions block implementation.
