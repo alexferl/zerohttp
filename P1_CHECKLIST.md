@@ -256,7 +256,7 @@ must be marked as deferred here and scheduled for `v2.1`.
   - Scope: use `*slog.Logger` in `Config` and request context. Remove the custom `Logger` interface, `Field` helpers, global logger, and every level or color setter.
   - Depends on: none.
   - Done when: no global logger or setter remains, nil uses `slog.Default()`, and tests cover records, levels, fields, context propagation, and isolation between servers.
-  - Completed in:
+  - Completed in: #291
 
 - [ ] **ZHT1. zhtest correctness**
   - Findings: `Z1` to `Z6`, `Z9`
