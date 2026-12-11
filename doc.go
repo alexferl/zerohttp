@@ -60,7 +60,7 @@
 //	    fmt.Println(route.Method, route.Pattern)
 //	}
 //
-//	pattern, ok := app.RoutePattern(r.Method, r.URL.Path)
+//	pattern, ok := app.RoutePattern(r)
 //
 // The registered handler and the middleware chain applied to a route are
 // also available:

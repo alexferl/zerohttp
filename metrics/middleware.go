@@ -15,9 +15,8 @@ import (
 )
 
 // UnmatchedPathLabel is the path label used when a request does not match a
-// registered route, including 404 responses, auto-generated OPTIONS responses,
-// and 405 responses. A single label keeps arbitrary request paths from
-// creating unbounded metric cardinality.
+// registered route, including 404 responses. A single label keeps arbitrary
+// request paths from creating unbounded metric cardinality.
 const UnmatchedPathLabel = "unmatched"
 
 // responseWriter wraps http.ResponseWriter to capture status and size.
@@ -97,7 +96,7 @@ type Middleware struct {
 	includedPaths   []string
 	excludedPaths   []string
 	PathLabelFunc   func(string) string
-	RoutePattern    func(method, path string) (string, bool)
+	RoutePattern    func(r *http.Request) (string, bool)
 	CustomLabels    func(r *http.Request) map[string]string
 	customLabelKeys []string
 	mu              sync.Mutex
@@ -144,6 +143,12 @@ func NewMiddleware(cfg ...Config) func(http.Handler) http.Handler {
 			// Add registry to context so other middleware can access it
 			r = r.WithContext(WithRegistry(r.Context(), reg))
 
+			// Let the router report the pattern ServeMux matched. The request
+			// copies that middleware create with WithContext do not share the
+			// Pattern field, so the state is carried by the context instead.
+			patternState := &mwutil.RoutePatternState{}
+			r = r.WithContext(mwutil.WithRoutePatternState(r.Context(), patternState))
+
 			requestPath := mwutil.OriginalPath(r)
 			if !mwutil.ShouldProcessRequest(r, mm.includedPaths, mm.excludedPaths) {
 				next.ServeHTTP(w, r)
@@ -179,9 +184,9 @@ func NewMiddleware(cfg ...Config) func(http.Handler) http.Handler {
 			// can handle logging and response.
 			defer func() {
 				// ServeMux sets r.Pattern while handling the request. Prefer the
-				// authoritative route pattern for the final labels; the in-flight
+				// authoritative pattern for the final labels; the in-flight
 				// gauge keeps the label it was incremented with.
-				if pattern := patternPathLabel(r.Pattern); pattern != "" {
+				if pattern := mm.requestPathLabel(r, patternState); pattern != "" {
 					labels.request[2] = pattern
 					labels.requestSz[1] = pattern
 				}
@@ -248,15 +253,38 @@ func (mm *Middleware) pathLabel(r *http.Request, requestPath string) string {
 	if mm.RoutePattern == nil {
 		return mm.PathLabelFunc(requestPath)
 	}
-	if pattern, ok := mm.RoutePattern(r.Method, requestPath); ok {
+	if pattern, ok := mm.RoutePattern(r); ok {
 		return pattern
 	}
 	if r.Method == http.MethodHead {
-		if pattern, ok := mm.RoutePattern(http.MethodGet, requestPath); ok {
+		headReq := *r
+		headReq.Method = http.MethodGet
+		if pattern, ok := mm.RoutePattern(&headReq); ok {
 			return pattern
 		}
 	}
 	return UnmatchedPathLabel
+}
+
+// requestPathLabel resolves the final path label after dispatch. Prefer the
+// pattern the router matched, then the RoutePattern resolver so a ServeMux
+// pattern (including subtree and static patterns) maps to the registered
+// route pattern.
+func (mm *Middleware) requestPathLabel(r *http.Request, state *mwutil.RoutePatternState) string {
+	patternReq := r
+	if state != nil {
+		if matched := state.Pattern(); matched != "" {
+			reqCopy := *r
+			reqCopy.Pattern = matched
+			patternReq = &reqCopy
+		}
+	}
+	if mm.RoutePattern != nil {
+		if pattern, ok := mm.RoutePattern(patternReq); ok {
+			return pattern
+		}
+	}
+	return patternPathLabel(patternReq.Pattern)
 }
 
 // patternPathLabel converts a ServeMux pattern to a path label. Patterns

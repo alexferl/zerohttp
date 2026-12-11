@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -430,6 +431,8 @@ func TestServer_MetricsUsesRoutePatterns(t *testing.T) {
 	do(http.MethodGet, "/files/a/b/c")
 	do(http.MethodHead, "/api/users")
 	do(http.MethodOptions, "/api/users")
+	do(http.MethodPut, "/users/42")
+	do(http.MethodPut, "/api/users")
 	do(http.MethodGet, "/missing-one")
 	do(http.MethodGet, "/missing-two")
 
@@ -454,6 +457,27 @@ func TestServer_MetricsUsesRoutePatterns(t *testing.T) {
 	// Implicit HEAD and auto-OPTIONS do not fall back to the raw path.
 	zhtest.AssertContains(t, m, `method="HEAD"`)
 	zhtest.AssertContains(t, m, `method="OPTIONS"`)
+
+	hasLabels := func(parts ...string) bool {
+		for line := range strings.SplitSeq(m, "\n") {
+			all := true
+			for _, part := range parts {
+				if !strings.Contains(line, part) {
+					all = false
+					break
+				}
+			}
+			if all {
+				return true
+			}
+		}
+		return false
+	}
+	zhtest.AssertTrue(t, hasLabels(`method="HEAD"`, `path="/api/users"`))
+	zhtest.AssertTrue(t, hasLabels(`method="OPTIONS"`, `path="/api/users"`))
+	zhtest.AssertTrue(t, hasLabels(`status="405"`, `path="/users/{id}"`))
+	zhtest.AssertTrue(t, hasLabels(`status="405"`, `path="/api/users"`))
+	zhtest.AssertFalse(t, hasLabels(`status="405"`, `path="unmatched"`))
 }
 
 // TestServer_MetricsRecordsPanic verifies that panic responses are recorded as 500 in metrics

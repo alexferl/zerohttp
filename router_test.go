@@ -476,7 +476,7 @@ func TestRouter_GroupMiddlewareOnAutoResponses(t *testing.T) {
 	})
 }
 
-func TestRouter_FindMatchingRouteDeterministic(t *testing.T) {
+func TestRouter_MethodAllowDeterministic(t *testing.T) {
 	router := NewRouter()
 	router.Group(func(g Router) {
 		g.GET("/files/{name}", testHandler("wildcard"))
@@ -491,8 +491,22 @@ func TestRouter_FindMatchingRouteDeterministic(t *testing.T) {
 		router.ServeHTTP(w, req)
 
 		zhtest.AssertWith(t, w).Status(http.StatusMethodNotAllowed)
-		zhtest.AssertEqual(t, "OPTIONS, POST", w.Header().Get(httpx.HeaderAllow))
+		// Both patterns match the path, so the Allow header must include
+		// every method registered for either of them. The literal pattern
+		// must not hide the wildcard registered for another method.
+		zhtest.AssertEqual(t, "GET, HEAD, OPTIONS, POST", w.Header().Get(httpx.HeaderAllow))
 	}
+
+	getPattern, ok := router.RoutePatternPath(http.MethodGet, "/files/report.txt")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, "/files/{name}", getPattern)
+
+	postPattern, ok := router.RoutePatternPath(http.MethodPost, "/files/report.txt")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, "/files/report.txt", postPattern)
+
+	_, ok = router.RoutePatternPath(http.MethodDelete, "/files/report.txt")
+	zhtest.AssertFalse(t, ok)
 }
 
 func TestRouter_Groups(t *testing.T) {
@@ -796,10 +810,10 @@ func TestRouter_ErrorHandlers(t *testing.T) {
 		zhtest.AssertEqual(t, w.Header().Get(httpx.HeaderContentType), httpx.MIMEApplicationProblemJSON)
 	})
 
-	// Test wildcard patterns like /files/...
+	// Test wildcard patterns like /files/{rest...}
 	t.Run("405 for wildcard routes", func(t *testing.T) {
 		router := NewRouter()
-		router.GET("/files/...", testHandler("get"))
+		router.GET("/files/{rest...}", testHandler("get"))
 
 		// POST to a path that matches the wildcard pattern
 		req := httptest.NewRequest(http.MethodPost, "/files/docs/readme.txt", nil)
@@ -814,7 +828,7 @@ func TestRouter_ErrorHandlers(t *testing.T) {
 
 	t.Run("OPTIONS for wildcard routes", func(t *testing.T) {
 		router := NewRouter()
-		router.GET("/static/...", testHandler("get"))
+		router.GET("/static/{rest...}", testHandler("get"))
 
 		// OPTIONS should return allowed methods
 		req := httptest.NewRequest(http.MethodOptions, "/static/css/main.css", nil)
@@ -827,10 +841,10 @@ func TestRouter_ErrorHandlers(t *testing.T) {
 		zhtest.AssertTrue(t, strings.Contains(allowHeader, http.MethodGet))
 	})
 
-	// Test wildcard with parameter like /api/{version}/...
+	// Test wildcard with parameter like /api/{version}/{rest...}
 	t.Run("405 for parameter with wildcard", func(t *testing.T) {
 		router := NewRouter()
-		router.GET("/api/{version}/...", testHandler("get"))
+		router.GET("/api/{version}/{rest...}", testHandler("get"))
 
 		// POST to a path that matches the pattern
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/users", nil)
@@ -842,7 +856,7 @@ func TestRouter_ErrorHandlers(t *testing.T) {
 
 	t.Run("OPTIONS for parameter with wildcard", func(t *testing.T) {
 		router := NewRouter()
-		router.GET("/api/{version}/...", testHandler("get"))
+		router.GET("/api/{version}/{rest...}", testHandler("get"))
 
 		// OPTIONS should work
 		req := httptest.NewRequest(http.MethodOptions, "/api/v2/items", nil)
@@ -851,41 +865,6 @@ func TestRouter_ErrorHandlers(t *testing.T) {
 
 		zhtest.AssertWith(t, w).Status(http.StatusNoContent)
 	})
-}
-
-func TestMatchPattern(t *testing.T) {
-	tests := []struct {
-		name    string
-		pattern string
-		path    string
-		want    bool
-	}{
-		{"exact match", "/hello", "/hello", true},
-		{"exact mismatch", "/hello", "/world", false},
-		{"param match", "/hello/{name}", "/hello/as", true},
-		{"param different value", "/hello/{name}", "/hello/world", true},
-		{"param no match - extra segments", "/hello/{name}", "/hello/foo/bar", false},
-		{"param no match - missing segments", "/hello/{name}", "/hello", false},
-		{"wildcard match single", "/files/...", "/files/readme.txt", true},
-		{"wildcard match deep", "/files/...", "/files/a/b/c/d.txt", true},
-		{"wildcard no match - less segments", "/files/...", "/other", false},
-		{"param with wildcard", "/api/{version}/...", "/api/v1/users", true},
-		{"param with wildcard deep", "/api/{version}/...", "/api/v2/a/b/c", true},
-		{"static prefix mismatch", "/hello/{name}", "/world/test", false},
-		{"multiple params", "/users/{id}/posts/{slug}", "/users/123/posts/hello", true},
-		{"multiple params mismatch", "/users/{id}/posts/{slug}", "/users/123/comments/hello", false},
-		{"wildcard not enough segments", "/files/...", "/", false},
-		{"param with wildcard - root only", "/api/{version}/...", "/api/v1", true},
-		{"empty path", "/hello", "", false},
-		{"root only", "/", "/", true},
-		{"root mismatch", "/", "/hello", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			zhtest.AssertEqual(t, matchPattern(tt.pattern, tt.path), tt.want)
-		})
-	}
 }
 
 func TestRouter_Configuration(t *testing.T) {

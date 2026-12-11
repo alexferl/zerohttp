@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/internal/problem"
 	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/middleware/etag"
@@ -310,13 +311,23 @@ type RouteInspector interface {
 	// registered by nested groups. The result is sorted by pattern and method.
 	Routes() []Route
 
-	// RoutePattern returns the registered path pattern that matches the given
-	// method and concrete path, e.g. "/users/{id}" for GET /users/42.
+	// RoutePattern returns the registered path pattern for the request,
+	// e.g. "/users/{id}" for GET /users/42.
 	//
-	// It is intended for low-cardinality labels in metrics and logs. When
-	// several patterns match, the most specific one is returned. It returns
-	// false when no route is registered for the method and path.
-	RoutePattern(method, path string) (string, bool)
+	// When the request has already been routed, the pattern matched by
+	// ServeMux is returned. Before routing, the request is resolved against
+	// the same ServeMux semantics used for dispatch. Implicit HEAD requests
+	// resolve to their GET route, and OPTIONS requests resolve to the path's
+	// route because the router generates OPTIONS responses automatically.
+	// Unmatched requests return false.
+	//
+	// It is intended for low-cardinality labels in metrics and logs.
+	RoutePattern(r *http.Request) (string, bool)
+
+	// RoutePatternPath returns the registered path pattern for a method and
+	// concrete path. It is an approximation of RoutePattern for callers that
+	// do not have a request; prefer RoutePattern whenever one is available.
+	RoutePatternPath(method, path string) (string, bool)
 
 	// RouteHandler returns the handler registered for the given method and
 	// registered path pattern, e.g. "/users/{id}". Static file routes
@@ -412,6 +423,10 @@ type defaultRouter struct {
 	// This is used to distinguish between 404 Not Found and 405 Method Not Allowed
 	registeredRoutes map[string]map[string]bool // path -> method -> bool
 
+	// match mirrors the ServeMux registrations for 404/405 decisions and
+	// route pattern introspection. Groups share the same matcher.
+	match *routeMatcher
+
 	// routeHandlers stores the handler registered for each route, keyed by
 	// path pattern and method.
 	routeHandlers map[string]map[string]http.Handler // path -> method -> handler
@@ -470,6 +485,7 @@ func newRouterWithConfig(logger *slog.Logger, cfg Config, mw ...MiddlewareFunc) 
 		methodNotAllowedHandler: defaultMethodNotAllowedHandler,
 		routesMu:                &sync.RWMutex{},
 		registeredRoutes:        make(map[string]map[string]bool),
+		match:                   newRouteMatcher(),
 		routeHandlers:           make(map[string]map[string]http.Handler),
 		routeChain:              make(map[string]map[string][]MiddlewareFunc),
 		routeGroupChain:         make(map[string]map[string][]MiddlewareFunc),
@@ -524,6 +540,7 @@ func (r *defaultRouter) Group(fn func(Router)) {
 		methodNotAllowedHandler: methodNotAllowedHandler,
 		routesMu:                r.routesMu,         // Share mutex with parent
 		registeredRoutes:        r.registeredRoutes, // Share map with parent
+		match:                   r.match,            // Share matcher with parent
 		routeHandlers:           r.routeHandlers,    // Share map with parent
 		routeChain:              r.routeChain,       // Share map with parent
 		routeGroupChain:         r.routeGroupChain,  // Share map with parent
@@ -628,6 +645,7 @@ func (r *defaultRouter) Files(prefix string, embedFS embed.FS, dir string) {
 		prefix += "/"
 	}
 	r.trackRoute(http.MethodGet, prefix+"{path...}", slices.Clone(r.chain), handler)
+	r.match.add("GET "+prefix, prefix+"{path...}")
 	r.mux.Handle("GET "+prefix, r.wrap(handler, nil))
 }
 
@@ -642,6 +660,7 @@ func (r *defaultRouter) FilesDir(prefix, dir string) {
 		prefix += "/"
 	}
 	r.trackRoute(http.MethodGet, prefix+"{path...}", slices.Clone(r.chain), handler)
+	r.match.add("GET "+prefix, prefix+"{path...}")
 	r.mux.Handle("GET "+prefix, r.wrap(handler, nil))
 }
 
@@ -686,7 +705,9 @@ func (r *defaultRouter) Static(embedFS embed.FS, distDir string, fallback bool, 
 	r.checkAndMarkRoot("Static()", handler)
 
 	r.trackRoute(http.MethodGet, "/{path...}", slices.Clone(r.chain), handler)
+	r.match.add("GET /{$}", "/")
 	r.mux.Handle("GET /{$}", r.wrap(handler, nil))
+	r.match.add("GET /{path...}", "/{path...}")
 	r.mux.Handle("GET /{path...}", r.wrap(handler, nil))
 }
 
@@ -701,7 +722,9 @@ func (r *defaultRouter) StaticDir(dir string, fallback bool, apiPrefix ...string
 	r.checkAndMarkRoot("StaticDir()", handler)
 
 	r.trackRoute(http.MethodGet, "/{path...}", slices.Clone(r.chain), handler)
+	r.match.add("GET /{$}", "/")
 	r.mux.Handle("GET /{$}", r.wrap(handler, nil))
+	r.match.add("GET /{path...}", "/{path...}")
 	r.mux.Handle("GET /{path...}", r.wrap(handler, nil))
 }
 
@@ -1061,6 +1084,14 @@ func (r *defaultRouter) ServeMux() *http.ServeMux {
 // with Go's standard HTTP server. This is the entry point for all HTTP requests.
 func (r *defaultRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	req = req.WithContext(log.WithLogger(req.Context(), r.logger))
+	// Report the pattern matched by ServeMux, including auto-generated
+	// OPTIONS and 405 responses, to outer middleware. The request passed to
+	// the mux is a copy, so a context-carried state is used instead of
+	// relying on those middleware seeing this request pointer.
+	patternState := mwutil.RoutePatternStateFromContext(req.Context())
+	if patternState != nil {
+		defer func() { patternState.Set(req.Pattern) }()
+	}
 	// Auto-finalize on first use - safe for concurrent access.
 	// The catch-all applies the matching route's middleware itself, so
 	// auto-generated OPTIONS/405 responses get group middleware exactly once.
@@ -1124,11 +1155,14 @@ func (r *defaultRouter) handle(method, path string, fn http.Handler, mw []Middle
 
 	// Special handling for root path to prevent catch-all behavior
 	// The {$} pattern ensures exact match for the root path
+	servePattern := method + " " + path
 	if path == "/" {
-		r.mux.Handle(method+" /{$}", r.wrap(fn, mw))
-	} else {
-		r.mux.Handle(method+" "+path, r.wrap(fn, mw))
+		servePattern = method + " /{$}"
 	}
+	// Register with the matcher first so a newly servable route is already
+	// visible to 404/405 decisions and labels.
+	r.match.add(servePattern, path)
+	r.mux.Handle(servePattern, r.wrap(fn, mw))
 }
 
 // trackRoute records a route, its middleware chain, and its handler for
@@ -1182,17 +1216,18 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 		// with handle() which writes to the same inner map.
 		r.routesMu.RLock()
 
-		// Check if this path matches any registered route pattern.
-		// For parameterized routes, we need to match the pattern, not the exact path.
-		pattern, methods, exists := r.findMatchingRoute(req.URL.Path)
+		// Resolve the path against the ServeMux-backed registry so subtree
+		// patterns, {$}, and wildcards behave exactly as they do for dispatch,
+		// including when different methods registered different patterns.
+		match, exists := r.match.resolvePath(req.URL.Path)
 
 		var groupChain []MiddlewareFunc
 		var methodAllowed bool
 		var allowHeader string
 		var optionsAllowHeader string
 		if exists {
-			optionsAllowHeader = allowedMethods(methods)
-			methodAllowed = methods[req.Method]
+			optionsAllowHeader = allowedMethods(match.methods)
+			methodAllowed = match.methods[req.Method]
 			if !methodAllowed {
 				allowHeader = optionsAllowHeader
 			}
@@ -1201,8 +1236,8 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 			// auto OPTIONS/405 would let auth middleware reject preflights and
 			// would return 401 where the router should return 405.
 			if req.Method == http.MethodOptions && isCORSPreflight(req) {
-				if chains := r.routeGroupChain[pattern]; chains != nil {
-					groupChain = slices.Clone(chains[firstMethod(methods)])
+				if chains := r.routeGroupChain[match.public]; chains != nil {
+					groupChain = slices.Clone(chains[firstMethod(match.methods)])
 				}
 			}
 		}
@@ -1212,12 +1247,19 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 		r.routesMu.RUnlock()
 
 		if !exists {
+			// The catch-all pattern is not a registered route. Clear it so
+			// outer middleware and metrics use the unmatched label.
+			req.Pattern = ""
 			r.handlerMu.RLock()
 			notFoundHandler := r.notFoundHandler
 			r.handlerMu.RUnlock()
 			applyMiddleware(notFoundHandler, slices.Clone(r.chain)).ServeHTTP(w, req)
 			return
 		}
+
+		// ServeMux matched the catch-all for auto-generated responses. Set the
+		// resolved pattern so outer middleware and metrics see the route.
+		req.Pattern = match.serve
 
 		// Auto-generate OPTIONS response
 		if req.Method == http.MethodOptions {
@@ -1266,41 +1308,6 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 	}
 }
 
-// findMatchingRoute checks if the request path matches any registered route pattern.
-// It returns the matched pattern, its methods map, and true if a match is found.
-// This handles parameterized routes like /hello/{name} matching /hello/as.
-// When several patterns match, the most specific one is selected, with a
-// lexical tie-break, so results are deterministic.
-func (r *defaultRouter) findMatchingRoute(path string) (string, map[string]bool, bool) {
-	// First try exact match (fast path for static routes)
-	if methods, exists := r.registeredRoutes[path]; exists {
-		return path, methods, true
-	}
-
-	// For parameterized routes, we need to check each pattern
-	// Go's ServeMux uses patterns like /hello/{name}
-	// We need to check if our path matches any registered pattern
-	bestPattern := ""
-	var bestMethods map[string]bool
-	bestScore := 0
-	for pattern, methods := range r.registeredRoutes {
-		if !matchPattern(pattern, path) {
-			continue
-		}
-		score := patternSpecificity(pattern)
-		if bestPattern == "" || score > bestScore || (score == bestScore && pattern < bestPattern) {
-			bestPattern = pattern
-			bestMethods = methods
-			bestScore = score
-		}
-	}
-
-	if bestPattern == "" {
-		return "", nil, false
-	}
-	return bestPattern, bestMethods, true
-}
-
 // autoResponseWriter shares the underlying header map but discards status and
 // body writes. It is used for CORS preflight so middleware side effects such as
 // CORS headers survive without letting auth or rate limiting reject the
@@ -1340,47 +1347,6 @@ func applyMiddleware(h http.Handler, chain []MiddlewareFunc) http.Handler {
 		h = m(h)
 	}
 	return h
-}
-
-// matchPattern checks if a path matches a route pattern.
-// It handles parameterized segments like {name} and trailing wildcards like
-// {name...} and {...}.
-func matchPattern(pattern, path string) bool {
-	// Split pattern and path into segments
-	patternParts := strings.Split(strings.Trim(pattern, "/"), "/")
-	pathParts := strings.Split(strings.Trim(path, "/"), "/")
-
-	// A trailing wildcard matches the rest of the path, including no segments.
-	if len(patternParts) > 0 {
-		last := patternParts[len(patternParts)-1]
-		if last == "..." || (strings.HasPrefix(last, "{") && strings.HasSuffix(last, "...}")) {
-			if len(pathParts) < len(patternParts)-1 {
-				return false
-			}
-			patternParts = patternParts[:len(patternParts)-1]
-			pathParts = pathParts[:len(patternParts)]
-		}
-	}
-
-	// Different number of segments means no match.
-	if len(patternParts) != len(pathParts) {
-		return false
-	}
-
-	// Compare each segment.
-	for i, p := range patternParts {
-		// Parameterized segment like {name}, it matches any value.
-		if strings.HasPrefix(p, "{") && strings.HasSuffix(p, "}") {
-			continue
-		}
-
-		// Exact match required.
-		if p != pathParts[i] {
-			return false
-		}
-	}
-
-	return true
 }
 
 // defaultNotFoundHandler is the default handler for 404 Not Found responses.

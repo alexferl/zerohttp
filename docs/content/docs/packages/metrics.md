@@ -72,7 +72,7 @@ hist.WithLabelValues("/api/users").Observe(0.045)
 | `ExcludedPaths` | none | Paths to skip |
 | `IncludedPaths` | none | Paths to include exclusively |
 | `PathLabelFunc` | identity | Transform the path label |
-| `RoutePattern` | nil | Resolve concrete paths to route patterns |
+| `RoutePattern` | nil | Resolve requests to route patterns |
 | `CustomLabels` | nil | Add per-request labels |
 
 `ExcludedPaths` and `IncludedPaths` support exact matches, prefixes ending in `/`, and wildcards ending in `*`. Setting both panics.

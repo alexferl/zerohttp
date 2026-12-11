@@ -136,7 +136,7 @@ func ExampleRouter_RoutePattern() {
 		return nil
 	}))
 
-	pattern, ok := router.RoutePattern(http.MethodGet, "/users/42")
+	pattern, ok := router.RoutePattern(httptest.NewRequest(http.MethodGet, "/users/42", nil))
 	fmt.Println(pattern, ok)
 	// Output:
 	// /users/{id} true

@@ -55,7 +55,7 @@ func TestRouter_Routes_Empty(t *testing.T) {
 
 	zhtest.AssertEqual(t, 0, len(router.Routes()))
 
-	_, ok := router.RoutePattern(http.MethodGet, "/")
+	_, ok := router.RoutePatternPath(http.MethodGet, "/")
 	zhtest.AssertFalse(t, ok)
 }
 
@@ -86,7 +86,7 @@ func TestRouter_RoutePattern(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := router.RoutePattern(tt.method, tt.path)
+			got, ok := router.RoutePatternPath(tt.method, tt.path)
 			zhtest.AssertEqual(t, tt.wantOK, ok)
 			zhtest.AssertEqual(t, tt.want, got)
 		})
@@ -98,7 +98,7 @@ func TestRouter_RoutePattern_MostSpecific(t *testing.T) {
 	router.GET("/users/{id...}", testHandler("wildcard"))
 	router.GET("/users/{id}", testHandler("parameter"))
 
-	got, ok := router.RoutePattern(http.MethodGet, "/users/42")
+	got, ok := router.RoutePatternPath(http.MethodGet, "/users/42")
 	zhtest.AssertTrue(t, ok)
 	zhtest.AssertEqual(t, "/users/{id}", got)
 }
@@ -109,7 +109,7 @@ func TestRouter_RoutePattern_Group(t *testing.T) {
 		g.GET("/admin/{section}", testHandler("admin"))
 	})
 
-	got, ok := router.RoutePattern(http.MethodGet, "/admin/users")
+	got, ok := router.RoutePatternPath(http.MethodGet, "/admin/users")
 	zhtest.AssertTrue(t, ok)
 	zhtest.AssertEqual(t, "/admin/{section}", got)
 }
@@ -133,11 +133,11 @@ func TestRouter_Routes_Static(t *testing.T) {
 		zhtest.AssertEqual(t, want[i], got[i])
 	}
 
-	pattern, ok := router.RoutePattern(http.MethodGet, "/static/app.js")
+	pattern, ok := router.RoutePatternPath(http.MethodGet, "/static/app.js")
 	zhtest.AssertTrue(t, ok)
 	zhtest.AssertEqual(t, "/static/{path...}", pattern)
 
-	pattern, ok = router.RoutePattern(http.MethodGet, "/index.html")
+	pattern, ok = router.RoutePatternPath(http.MethodGet, "/index.html")
 	zhtest.AssertTrue(t, ok)
 	zhtest.AssertEqual(t, "/{path...}", pattern)
 

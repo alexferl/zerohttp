@@ -41,13 +41,16 @@ app.GET("/users/{id}/posts/{postID}", zh.HandlerFunc(func(w http.ResponseWriter,
 }))
 ```
 
-`{name...}` captures the rest of the path, and `{$}` matches only the exact
-root path:
+`{name...}` captures the rest of the path and `{$}` matches only the end of a
+path. A trailing slash registers a subtree:
 
 ```go
 app.GET("/files/{path...}", serveFile)
-app.GET("/{$}", home)
+app.GET("/health/{$}", healthCheck) // /health/ only, not /health/details
+app.GET("/assets/", assetsHandler)  // /assets/ and every path below it
 ```
+
+Other methods on a matching path return 405 Method Not Allowed, not 404.
 
 ## Route groups
 

@@ -60,12 +60,17 @@ type Config struct {
 	// Default: identity function (path used as-is)
 	PathLabelFunc func(path string) string
 
-	// RoutePattern resolves a concrete request path to its registered route
-	// pattern, e.g. "/users/{id}" for "/users/42". When set, it takes
-	// precedence over PathLabelFunc. HEAD requests fall back to the GET
-	// pattern, and requests that match no route use UnmatchedPathLabel.
+	// RoutePattern resolves a request to its registered route pattern, e.g.
+	// "/users/{id}" for "/users/42". When set, it takes precedence over
+	// PathLabelFunc. HEAD requests fall back to the GET pattern, and requests
+	// that match no route use UnmatchedPathLabel. Auto-generated OPTIONS and
+	// 405 responses resolve to the path's route pattern.
+	//
+	// The middleware calls RoutePattern before dispatch, when r.Pattern is
+	// empty, and again after the handler returns so a resolver backed by
+	// ServeMux can report the pattern that actually matched.
 	// Default: nil
-	RoutePattern func(method, path string) (string, bool)
+	RoutePattern func(r *http.Request) (string, bool)
 
 	// CustomLabels allows adding user-defined labels to all metrics.
 	// Called per-request to extract dynamic labels.
