@@ -4,6 +4,28 @@
 // custom storage backends (Redis, PostgreSQL, etc.) for middlewares like cache
 // and idempotency.
 //
+// # Contract
+//
+// Implementations must follow these rules. The [storagetest] package checks
+// them with a conformance suite.
+//
+//   - Concurrency: a backend is safe for concurrent use by multiple goroutines.
+//     One instance may be shared by several middleware and handlers.
+//   - Values: Set copies val before retaining it, and Get returns bytes that
+//     the caller may modify without changing the stored value. Backends that
+//     keep values in memory must copy on both paths; remote backends copy
+//     naturally over the wire.
+//   - Keys: keys are opaque, case-sensitive strings. Backends must not parse
+//     them. Middleware adapters may add prefixes, so the same key means
+//     different records in different adapters.
+//   - TTL: a positive TTL expires the key after that duration. A zero TTL
+//     stores the value without expiry. Implementations may round up to their
+//     time resolution, but a positive TTL must never become "no expiry".
+//     Negative TTLs are invalid; adapters do not pass them.
+//   - Lifecycle: the caller that created the backend owns it and calls Close
+//     once, after in-flight operations. Other methods must not be called after
+//     Close. Middleware adapters forward Close but never call it themselves.
+//
 // Example user implementation:
 //
 //	type MyRedisStorage struct { client *redis.Client }
@@ -19,4 +41,9 @@
 // lock only when given that token. Implementations should store the token with
 // the lock and release it with compare-and-delete, so an expired lease cannot
 // be released by its previous holder after another caller acquires it.
+// Lock and Unlock must be safe for concurrent use, and Lock must be atomic: at
+// most one caller acquires a key at a time.
+//
+// Inspector implementations return the remaining TTL for an existing key with
+// an expiry, and zero for a missing key or one without an expiry.
 package storage
