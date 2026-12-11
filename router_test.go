@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -265,9 +266,8 @@ func TestNewRouter(t *testing.T) {
 	t.Run("without middleware", func(t *testing.T) {
 		router := NewRouter()
 		zhtest.AssertNotNil(t, router)
-		zhtest.AssertNotNil(t, router.Logger())
 
-		cfg := router.Config()
+		cfg := router.(*defaultRouter).config.get()
 		zhtest.AssertEqual(t, cfg.RequestID.Header, "X-Request-Id")
 		zhtest.AssertNotNil(t, cfg.RequestID.Generator)
 	})
@@ -286,6 +286,14 @@ func TestNewRouter(t *testing.T) {
 		zhtest.AssertWith(t, w).Status(http.StatusOK)
 		zhtest.AssertEqual(t, calls, []string{"mw1", "mw2"})
 	})
+}
+
+func TestRouterInterfaceHasNoOwnershipMethods(t *testing.T) {
+	routerType := reflect.TypeFor[Router]()
+	for _, name := range []string{"Logger", "SetLogger", "Config", "SetConfig"} {
+		_, found := routerType.MethodByName(name)
+		zhtest.AssertFalse(t, found)
+	}
 }
 
 func TestRouter_HTTPMethods(t *testing.T) {
@@ -886,15 +894,6 @@ func TestMatchPattern(t *testing.T) {
 }
 
 func TestRouter_Configuration(t *testing.T) {
-	t.Run("logger management", func(t *testing.T) {
-		router := NewRouter()
-		zhtest.AssertNotNil(t, router.Logger())
-
-		customLogger := slog.New(slog.DiscardHandler)
-		router = newRouter(customLogger)
-		zhtest.AssertEqual(t, router.Logger(), customLogger)
-	})
-
 	t.Run("config management", func(t *testing.T) {
 		app := New(Config{
 			RequestID: requestid.Config{
@@ -1112,13 +1111,10 @@ func TestRouter_StaticDirectoryListings(t *testing.T) {
 	})
 
 	t.Run("Files - enabled with config", func(t *testing.T) {
-		router := NewRouter()
-		router.Files("/static/", testFilesFS, "testdata/files")
-
-		// SetConfig after registration must still take effect.
 		cfg := DefaultConfig
 		cfg.StaticDirectoryListings = true
-		router.SetConfig(cfg)
+		router := newRouterWithConfig(slog.Default(), cfg)
+		router.Files("/static/", testFilesFS, "testdata/files")
 
 		req := httptest.NewRequest(http.MethodGet, "/static/listing/", nil)
 		w := httptest.NewRecorder()
@@ -1166,10 +1162,9 @@ func TestRouter_StaticDirectoryListings(t *testing.T) {
 		zhtest.AssertNoError(t, os.Mkdir(filepath.Join(dir, "listing"), 0o755))
 		zhtest.AssertNoError(t, os.WriteFile(filepath.Join(dir, "listing", "child.txt"), []byte("child"), 0o644))
 
-		router := NewRouter()
 		cfg := DefaultConfig
 		cfg.StaticDirectoryListings = true
-		router.SetConfig(cfg)
+		router := newRouterWithConfig(slog.Default(), cfg)
 		router.FilesDir("/files/", dir)
 
 		for target, entry := range map[string]string{
@@ -1708,58 +1703,53 @@ func TestRouter_CONNECT_WebTransport(t *testing.T) {
 
 func TestShouldLogRequest(t *testing.T) {
 	t.Run("returns true when Enabled is nil (default)", func(t *testing.T) {
-		r := NewRouter().(*defaultRouter)
-		r.SetConfig(Config{
+		r := newRouterWithConfig(slog.Default(), Config{
 			RequestLogger: requestlogger.Config{
 				Enabled: nil, // use default
 			},
-		})
+		}).(*defaultRouter)
 
 		zhtest.AssertTrue(t, r.shouldLogRequest())
 	})
 
 	t.Run("returns true when Enabled is explicitly true", func(t *testing.T) {
-		r := NewRouter().(*defaultRouter)
-		r.SetConfig(Config{
+		r := newRouterWithConfig(slog.Default(), Config{
 			RequestLogger: requestlogger.Config{
 				Enabled: new(true),
 			},
-		})
+		}).(*defaultRouter)
 
 		zhtest.AssertTrue(t, r.shouldLogRequest())
 	})
 
 	t.Run("returns false when Enabled is explicitly false", func(t *testing.T) {
-		r := NewRouter().(*defaultRouter)
-		r.SetConfig(Config{
+		r := newRouterWithConfig(slog.Default(), Config{
 			RequestLogger: requestlogger.Config{
 				Enabled: new(false),
 			},
-		})
+		}).(*defaultRouter)
 
 		zhtest.AssertFalse(t, r.shouldLogRequest())
 	})
 
 	t.Run("returns false when DisableDefaultMiddlewares is true", func(t *testing.T) {
-		r := NewRouter().(*defaultRouter)
-		r.SetConfig(Config{
+		r := newRouterWithConfig(slog.Default(), Config{
 			DisableDefaultMiddlewares: true,
 			RequestLogger: requestlogger.Config{
 				Enabled: new(true), // even if Enabled is true
 			},
-		})
+		}).(*defaultRouter)
 
 		zhtest.AssertFalse(t, r.shouldLogRequest())
 	})
 
 	t.Run("returns true when DisableDefaultMiddlewares is false and Enabled is nil", func(t *testing.T) {
-		r := NewRouter().(*defaultRouter)
-		r.SetConfig(Config{
+		r := newRouterWithConfig(slog.Default(), Config{
 			DisableDefaultMiddlewares: false,
 			RequestLogger: requestlogger.Config{
 				Enabled: nil,
 			},
-		})
+		}).(*defaultRouter)
 
 		zhtest.AssertTrue(t, r.shouldLogRequest())
 	})
@@ -2321,8 +2311,7 @@ func TestDefaultMethodNotAllowedHandler_PlainText(t *testing.T) {
 }
 
 func TestRouter_StaticCacheControl(t *testing.T) {
-	router := NewRouter()
-	router.SetConfig(Config{
+	router := newRouterWithConfig(slog.Default(), Config{
 		StaticCacheControl: func(name string, fallback bool) string {
 			if fallback || name == "index.html" {
 				return "no-cache"
@@ -2347,8 +2336,7 @@ func TestRouter_StaticCacheControl(t *testing.T) {
 }
 
 func TestRouter_FilesCacheControl(t *testing.T) {
-	router := NewRouter()
-	router.SetConfig(Config{
+	router := newRouterWithConfig(slog.Default(), Config{
 		StaticCacheControl: func(name string, fallback bool) string {
 			if fallback {
 				return "no-cache"
@@ -2407,15 +2395,12 @@ func TestRouter_StaticPrefixServesExistingFiles(t *testing.T) {
 	zhtest.AssertWith(t, w).Status(http.StatusOK).BodyContains("<!DOCTYPE html>")
 }
 
-func TestRouter_StaticCacheControlAfterGroupRegistration(t *testing.T) {
-	router := NewRouter()
+func TestRouter_StaticCacheControlBeforeGroupRegistration(t *testing.T) {
+	router := newRouterWithConfig(slog.Default(), Config{
+		StaticCacheControl: func(string, bool) string { return "max-age=60" },
+	})
 	router.Group(func(g Router) {
 		g.Static(testStaticFS, "testdata/static", true)
-	})
-
-	// Groups share the parent's config holder, so a later SetConfig applies.
-	router.SetConfig(Config{
-		StaticCacheControl: func(string, bool) string { return "max-age=60" },
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
@@ -2426,8 +2411,7 @@ func TestRouter_StaticCacheControlAfterGroupRegistration(t *testing.T) {
 }
 
 func TestRouter_StaticCacheControlDirectoryIndex(t *testing.T) {
-	router := NewRouter()
-	router.SetConfig(Config{
+	router := newRouterWithConfig(slog.Default(), Config{
 		StaticCacheControl: func(name string, fallback bool) string { return "file:" + name },
 	})
 	router.FilesDir("/files/", "testdata/files")
@@ -2452,33 +2436,6 @@ func TestRouter_StaticCacheControlDirectoryIndex(t *testing.T) {
 	router.ServeHTTP(w, req)
 	zhtest.AssertWith(t, w).Status(http.StatusOK).BodyContains("docs index")
 	zhtest.AssertEqual(t, "file:docs/index.html", w.Header().Get(httpx.HeaderCacheControl))
-}
-
-func TestRouter_StaticCacheControlConcurrentSetConfig(t *testing.T) {
-	router := NewRouter()
-	router.SetConfig(Config{
-		StaticCacheControl: func(string, bool) string { return "max-age=1" },
-	})
-	router.Static(testStaticFS, "testdata/static", true)
-
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		for range 200 {
-			router.SetConfig(Config{
-				StaticCacheControl: func(string, bool) string { return "max-age=2" },
-			})
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		for range 200 {
-			req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
-			router.ServeHTTP(httptest.NewRecorder(), req)
-		}
-	}()
-	wg.Wait()
 }
 
 func TestHasPathPrefix(t *testing.T) {
@@ -2514,8 +2471,6 @@ func (statErrorFS) Open(string) (fs.File, error) { return statErrorFile{}, nil }
 
 func TestConfigHolderNil(t *testing.T) {
 	var h *configHolder
-	zhtest.AssertEqual(t, "", h.get().Addr)
-	h.set(Config{Addr: "ignored"})
 	zhtest.AssertEqual(t, "", h.get().Addr)
 }
 

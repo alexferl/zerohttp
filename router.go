@@ -334,33 +334,15 @@ type Router interface {
 	// ServeHTTP implements the http.Handler interface, making the router compatible
 	// with Go's standard HTTP server and middleware ecosystem.
 	ServeHTTP(w http.ResponseWriter, req *http.Request)
-
-	// Logger returns the logger instance used by the router for logging
-	// requests, errors, and other router-specific events.
-	Logger() *slog.Logger
-
-	// Config returns the current configuration used by the router.
-	// This configuration controls various aspects of router behavior
-	// including middleware settings and error response handling.
-	Config() Config
-
-	// SetConfig updates the router's configuration. This affects how
-	// the router handles various behaviors including middleware settings
-	// and error response processing.
-	//
-	// Note: Changing the configuration affects both regular routes
-	// and 404/405 error responses.
-	SetConfig(config Config)
 }
 
 // Ensure defaultRouter implements Router
 var _ Router = (*defaultRouter)(nil)
 
 // configHolder stores a router's configuration. The parent router and every
-// group share one holder, so SetConfig on either applies everywhere and
+// group share one holder, so they observe the same configuration and
 // request-time reads (such as StaticCacheControl) are race-free.
 type configHolder struct {
-	mu  sync.RWMutex
 	cfg Config
 }
 
@@ -368,18 +350,7 @@ func (h *configHolder) get() Config {
 	if h == nil {
 		return Config{}
 	}
-	h.mu.RLock()
-	defer h.mu.RUnlock()
 	return h.cfg
-}
-
-func (h *configHolder) set(cfg Config) {
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	h.cfg = cfg
-	h.mu.Unlock()
 }
 
 // defaultRouter is the concrete implementation of the Router interface.
@@ -453,10 +424,14 @@ func NewRouter(mw ...MiddlewareFunc) Router {
 	return newRouter(slog.Default(), mw...)
 }
 
-// newRouter creates a router with the provided logger. The server uses this to
-// share its configured logger with the router without a global setter.
+// newRouter creates a router with the default configuration.
 func newRouter(logger *slog.Logger, mw ...MiddlewareFunc) Router {
-	cfg := DefaultConfig
+	return newRouterWithConfig(logger, DefaultConfig, mw...)
+}
+
+// newRouterWithConfig creates a router with the provided logger and
+// configuration. The server uses this to share its settings with the router.
+func newRouterWithConfig(logger *slog.Logger, cfg Config, mw ...MiddlewareFunc) Router {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -898,13 +873,10 @@ func statStaticFile(filesystem fs.FS, name string) (fs.FileInfo, bool) {
 	return info, true
 }
 
-// staticCacheControl returns a function that reads the router's current static
-// cache policy, so SetConfig is honored even when called after route
-// registration.
+// staticCacheControl returns a function that reads the router's static cache
+// policy.
 func (r *defaultRouter) staticCacheControl() func(string, bool) string {
 	return func(name string, fallback bool) string {
-		// Snapshot under the config lock; the callback itself runs outside it
-		// so it may safely call SetConfig.
 		cfg := r.config.get()
 		if cfg.StaticCacheControl == nil {
 			return ""
@@ -913,9 +885,8 @@ func (r *defaultRouter) staticCacheControl() func(string, bool) string {
 	}
 }
 
-// staticDirectoryListings returns a function that reads the router's current
-// directory listing policy, so SetConfig is honored even when called after
-// route registration.
+// staticDirectoryListings returns a function that reads the router's directory
+// listing policy.
 func (r *defaultRouter) staticDirectoryListings() func() bool {
 	return func() bool {
 		return r.config.get().StaticDirectoryListings
@@ -1070,31 +1041,6 @@ func (r *defaultRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		r.mux.Handle("/", r.catchAllHandler())
 	})
 	r.mux.ServeHTTP(w, req)
-}
-
-// Logger returns the logger instance used by the router for logging
-// requests, errors, and other router-specific events.
-func (r *defaultRouter) Logger() *slog.Logger {
-	return r.logger
-}
-
-// Config returns the current configuration used by the router.
-// This configuration controls various aspects of router behavior
-// including middleware settings and error response handling.
-func (r *defaultRouter) Config() Config {
-	return r.config.get()
-}
-
-// SetConfig updates the router's configuration. This affects how
-// the router handles various behaviors including middleware settings
-// and error response processing. Groups share the parent's configuration,
-// so the change applies to routes registered in either scope. It is safe
-// to call while the router is serving requests.
-//
-// Note: Changing the configuration affects both regular routes
-// and 404/405 error responses.
-func (r *defaultRouter) SetConfig(cfg Config) {
-	r.config.set(cfg)
 }
 
 // wrap applies middleware to a handler function.

@@ -63,7 +63,7 @@ must be marked as deferred here and scheduled for `v2.1`.
 
 ## Track B: API and routing
 
-- [ ] **API1. Logger and router ownership**
+- [x] **API1. Logger and router ownership**
   - Findings: `A-01`, `A-02`
   - Scope: remove the split-brain logger where `Server.Logger` shadows the embedded router logger, and remove the misleading router configuration surface.
   - Depends on: LOG1 for the logger type.

@@ -83,6 +83,17 @@ app.Use(requestlogger.New(requestlogger.Config{Logger: logger}))
 When the middleware is installed by `zh.New`, the server's configured logger is
 used automatically.
 
+### Router configuration and logging
+
+`Router.Logger`, `Router.SetLogger`, `Router.Config`, and `Router.SetConfig` are
+removed from the `Router` interface. The server owns both concerns:
+
+- Configure logging with `Config.Logger` when creating the server.
+  `Server.Logger()` returns the configured logger.
+- Routing options are fixed when the server or router is constructed.
+  `zh.New` applies its `Config` to the router, and `NewRouter` uses
+  `DefaultConfig`. There is no runtime router configuration setter.
+
 ### Standard library adapter
 
 `log.StdLogger` still returns a `*log.Logger`, but it now accepts a
