@@ -4,11 +4,14 @@ import (
 	"bufio"
 	"compress/flate"
 	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
+	"net/textproto"
 	"strings"
 	"testing"
 
@@ -1428,4 +1431,60 @@ func TestCompressStructuredSuffixRespectsAllowedTypes(t *testing.T) {
 	handler.ServeHTTP(rr, req)
 
 	zhtest.AssertEqual(t, "", rr.Header().Get(httpx.HeaderContentEncoding))
+}
+
+type tracedResponse struct {
+	status int
+	oneXX  []int
+	body   string
+	header http.Header
+}
+
+func doTracedRequest(t *testing.T, handler http.Handler, method string) tracedResponse {
+	t.Helper()
+
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	var oneXX []int
+	trace := &httptrace.ClientTrace{
+		Got1xxResponse: func(code int, _ textproto.MIMEHeader) error {
+			oneXX = append(oneXX, code)
+			return nil
+		},
+	}
+	req, err := http.NewRequestWithContext(
+		httptrace.WithClientTrace(context.Background(), trace),
+		method, srv.URL+"/", nil,
+	)
+	zhtest.AssertNoError(t, err)
+
+	resp, err := http.DefaultClient.Do(req)
+	zhtest.AssertNoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(resp.Body)
+	zhtest.AssertNoError(t, err)
+
+	return tracedResponse{
+		status: resp.StatusCode,
+		oneXX:  oneXX,
+		body:   string(body),
+		header: resp.Header.Clone(),
+	}
+}
+
+func TestCompress_EarlyHintsDoNotCommitFinalStatus(t *testing.T) {
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlainCharset)
+		w.Header().Add(httpx.HeaderLink, `</style.css>; rel="preload"; as="style"`)
+		w.WriteHeader(http.StatusEarlyHints)
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte("missing"))
+	}))
+
+	resp := doTracedRequest(t, handler, http.MethodGet)
+	zhtest.AssertEqual(t, http.StatusNotFound, resp.status)
+	zhtest.AssertEqual(t, []int{http.StatusEarlyHints}, resp.oneXX)
+	zhtest.AssertEqual(t, "missing", resp.body)
 }

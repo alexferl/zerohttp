@@ -16,6 +16,7 @@ import (
 	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/internal/mwutil"
 	"github.com/alexferl/zerohttp/internal/problem"
+	"github.com/alexferl/zerohttp/internal/rwutil"
 	"github.com/alexferl/zerohttp/metrics"
 )
 
@@ -156,7 +157,23 @@ func (tw *timeoutWriter) Write(p []byte) (int, error) {
 func (tw *timeoutWriter) WriteHeader(code int) {
 	tw.mu.Lock()
 	defer tw.mu.Unlock()
+
+	if rwutil.IsInformational(code) {
+		tw.writeInformationalLocked(code)
+		return
+	}
 	tw.writeHeaderLocked(code)
+}
+
+// writeInformationalLocked forwards a 1xx response immediately. Informational
+// responses never commit the final status; per RFC 8297 their headers stay in
+// the map and are sent again with the final response.
+func (tw *timeoutWriter) writeInformationalLocked(code int) {
+	if tw.err != nil || tw.wroteHeader || tw.wroteUnderlying || tw.hijacked {
+		return
+	}
+	maps.Copy(tw.w.Header(), tw.h)
+	tw.w.WriteHeader(code)
 }
 
 func (tw *timeoutWriter) writeHeaderLocked(code int) {
