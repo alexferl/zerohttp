@@ -164,7 +164,7 @@ var preferencesKey = contextKey{}
 // It parses the Prefer request header and stores the result in the request
 // context, where handlers can retrieve it with FromContext.
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("prefer.New", cfg); ok {
 		c = user.withDefaults()
 	}

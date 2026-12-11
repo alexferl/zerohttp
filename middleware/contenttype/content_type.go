@@ -13,7 +13,7 @@ import (
 // New creates a content type middleware with the provided configuration that enforces a whitelist
 // of request Content-Types otherwise responds with a 415 Unsupported Media Type status.
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("contenttype.New", cfg); ok {
 		c = user.withDefaults()
 	}

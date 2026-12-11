@@ -15,7 +15,7 @@ import (
 
 // New creates an ETag middleware with the provided configuration
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("etag.New", cfg); ok {
 		c = user.withDefaults()
 	}
@@ -23,7 +23,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "ETag")
 
 	if c.Algorithm != FNV && c.Algorithm != MD5 {
-		c.Algorithm = DefaultConfig.Algorithm
+		c.Algorithm = DefaultConfig().Algorithm
 	}
 
 	return func(next http.Handler) http.Handler {

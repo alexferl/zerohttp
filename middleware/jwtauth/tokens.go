@@ -33,7 +33,7 @@ func GenerateAccessToken(r *http.Request, claims JWTClaims, cfg Config) (string,
 
 	ttl := cfg.AccessTokenTTL
 	if ttl == 0 {
-		ttl = DefaultConfig.AccessTokenTTL
+		ttl = DefaultConfig().AccessTokenTTL
 	}
 
 	claims, err := prepareClaimsForGeneration(claims)
@@ -67,7 +67,7 @@ func GenerateRefreshToken(r *http.Request, claims JWTClaims, cfg Config) (string
 
 	ttl := cfg.RefreshTokenTTL
 	if ttl == 0 {
-		ttl = DefaultConfig.RefreshTokenTTL
+		ttl = DefaultConfig().RefreshTokenTTL
 	}
 
 	claims, err := prepareClaimsForGeneration(claims)

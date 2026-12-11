@@ -20,7 +20,7 @@ func BenchmarkRequestLogger_FieldConfiguration(b *testing.B) {
 		fields []LogField
 	}{
 		{"Minimal", []LogField{FieldMethod, FieldPath, FieldStatus}},
-		{"Default", DefaultConfig.Fields},
+		{"Default", DefaultConfig().Fields},
 		{"AllFields", []LogField{
 			FieldMethod, FieldURI, FieldPath, FieldHost,
 			FieldProtocol, FieldReferer, FieldUserAgent,

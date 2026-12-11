@@ -11,7 +11,7 @@ import (
 )
 
 func TestDefaultJWTAuthConfig(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 
 	zhtest.AssertEqual(t, 15*time.Minute, cfg.AccessTokenTTL)
 	zhtest.AssertEqual(t, 7*24*time.Hour, cfg.RefreshTokenTTL)

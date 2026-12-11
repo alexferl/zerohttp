@@ -7,7 +7,7 @@ import (
 )
 
 func TestRequestBodySizeConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, int64(1<<20), cfg.MaxBytes)
 	zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))
 	zhtest.AssertEqual(t, 0, len(cfg.IncludedPaths))
@@ -189,7 +189,7 @@ func TestRequestBodySizeConfig_StructAssignment(t *testing.T) {
 	})
 
 	t.Run("modify struct fields", func(t *testing.T) {
-		cfg := DefaultConfig
+		cfg := DefaultConfig()
 
 		// Modify fields directly
 		cfg.MaxBytes = 2097152 // 2MB

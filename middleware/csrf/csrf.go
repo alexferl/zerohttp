@@ -35,7 +35,7 @@ const (
 // New creates a CSRF middleware with the provided configuration that provides protection
 // using the double-submit cookie pattern
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("csrf.New", cfg); ok {
 		c = user.withDefaults()
 	}

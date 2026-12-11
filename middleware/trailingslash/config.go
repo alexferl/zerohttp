@@ -29,18 +29,20 @@ type Config struct {
 	RedirectCode int
 }
 
-// DefaultConfig contains the default values for trailing slash configuration.
-var DefaultConfig = Config{
-	Action:              RedirectAction,
-	PreferTrailingSlash: false, // Most APIs prefer no trailing slash
-	RedirectCode:        http.StatusMovedPermanently,
+// DefaultConfig returns the default values for trailing slash configuration.
+func DefaultConfig() Config {
+	return Config{
+		Action:              RedirectAction,
+		PreferTrailingSlash: false, // Most APIs prefer no trailing slash
+		RedirectCode:        http.StatusMovedPermanently,
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Action != "" {
 		d.Action = c.Action
 	}

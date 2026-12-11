@@ -1,6 +1,11 @@
 package metrics
 
-import "net/http"
+import (
+	"net/http"
+	"slices"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+)
 
 // Config allows customization of metrics behavior.
 type Config struct {
@@ -68,24 +73,26 @@ type Config struct {
 	CustomLabels func(r *http.Request) map[string]string
 }
 
-// DefaultConfig contains default values for metrics configuration.
-var DefaultConfig = Config{
-	Endpoint:        "/metrics",
-	ServerAddr:      new("localhost:9090"),
-	DurationBuckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
-	SizeBuckets:     []float64{100, 1000, 10000, 100000, 1000000, 10000000},
-	ExcludedPaths:   []string{},
-	IncludedPaths:   []string{},
-	PathLabelFunc:   func(p string) string { return p },
+// DefaultConfig returns default values for metrics configuration.
+func DefaultConfig() Config {
+	return Config{
+		Endpoint:        "/metrics",
+		ServerAddr:      new("localhost:9090"),
+		DurationBuckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
+		SizeBuckets:     []float64{100, 1000, 10000, 100000, 1000000, 10000000},
+		ExcludedPaths:   []string{},
+		IncludedPaths:   []string{},
+		PathLabelFunc:   func(p string) string { return p },
+	}
 }
 
 // WithDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) WithDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Enabled != nil {
-		d.Enabled = c.Enabled
+		d.Enabled = zconfig.ClonePtr(c.Enabled)
 	}
 	if c.Registry != nil {
 		d.Registry = c.Registry
@@ -94,19 +101,19 @@ func (c Config) WithDefaults() Config {
 		d.Endpoint = c.Endpoint
 	}
 	if c.ServerAddr != nil {
-		d.ServerAddr = c.ServerAddr
+		d.ServerAddr = zconfig.ClonePtr(c.ServerAddr)
 	}
 	if c.DurationBuckets != nil {
-		d.DurationBuckets = c.DurationBuckets
+		d.DurationBuckets = slices.Clone(c.DurationBuckets)
 	}
 	if c.SizeBuckets != nil {
-		d.SizeBuckets = c.SizeBuckets
+		d.SizeBuckets = slices.Clone(c.SizeBuckets)
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.PathLabelFunc != nil {
 		d.PathLabelFunc = c.PathLabelFunc

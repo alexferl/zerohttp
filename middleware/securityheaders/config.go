@@ -1,6 +1,9 @@
 package securityheaders
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // https://www.permissionspolicy.com/
 var permissionPolicyFeatures = []string{
@@ -158,27 +161,29 @@ type Config struct {
 	IncludedPaths []string
 }
 
-// DefaultConfig contains the default values for security headers configuration.
-var DefaultConfig = Config{
-	ContentSecurityPolicy:     "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; frame-ancestors 'self'; form-action 'self';",
-	CrossOriginEmbedderPolicy: "require-corp",
-	CrossOriginOpenerPolicy:   "same-origin",
-	CrossOriginResourcePolicy: "same-origin",
-	PermissionsPolicy:         strings.Join(permissionPolicyFeatures, ", "),
-	ReferrerPolicy:            "no-referrer",
-	StrictTransportSecurity:   DefaultStrictTransportSecurity,
-	XContentTypeOptions:       "nosniff",
-	XFrameOptions:             "DENY",
-	DisableHeaders:            []string{},
-	ExcludedPaths:             []string{},
-	IncludedPaths:             []string{},
+// DefaultConfig returns the default values for security headers configuration.
+func DefaultConfig() Config {
+	return Config{
+		ContentSecurityPolicy:     "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; frame-ancestors 'self'; form-action 'self';",
+		CrossOriginEmbedderPolicy: "require-corp",
+		CrossOriginOpenerPolicy:   "same-origin",
+		CrossOriginResourcePolicy: "same-origin",
+		PermissionsPolicy:         strings.Join(permissionPolicyFeatures, ", "),
+		ReferrerPolicy:            "no-referrer",
+		StrictTransportSecurity:   DefaultStrictTransportSecurity,
+		XContentTypeOptions:       "nosniff",
+		XFrameOptions:             "DENY",
+		DisableHeaders:            []string{},
+		ExcludedPaths:             []string{},
+		IncludedPaths:             []string{},
+	}
 }
 
 // WithDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) WithDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.ContentSecurityPolicy != "" {
 		d.ContentSecurityPolicy = c.ContentSecurityPolicy
 	}
@@ -217,13 +222,13 @@ func (c Config) WithDefaults() Config {
 		d.XFrameOptions = c.XFrameOptions
 	}
 	if c.DisableHeaders != nil {
-		d.DisableHeaders = c.DisableHeaders
+		d.DisableHeaders = slices.Clone(c.DisableHeaders)
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	return d
 }

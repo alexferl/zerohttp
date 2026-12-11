@@ -107,7 +107,7 @@ type Middleware struct {
 // NewMiddleware creates a new metrics middleware.
 // Uses default config if none provided, or merges user config with defaults.
 func NewMiddleware(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("metrics.NewMiddleware", cfg); ok {
 		c = user.WithDefaults()
 	}

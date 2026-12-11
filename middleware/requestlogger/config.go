@@ -3,6 +3,9 @@ package requestlogger
 import (
 	"log/slog"
 	"net/http"
+	"slices"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // LogField represents a field to log.
@@ -89,82 +92,86 @@ type Config struct {
 	CustomFields func(r *http.Request) []any
 }
 
-// DefaultSensitiveFields contains common sensitive field names that should be masked.
+// DefaultSensitiveFields returns common sensitive field names that should be masked.
 // These are case-insensitive matches.
-var DefaultSensitiveFields = []string{
-	"password",
-	"passwd",
-	"pwd",
-	"secret",
-	"token",
-	"api_key",
-	"apikey",
-	"access_token",
-	"refresh_token",
-	"id_token",
-	"authorization",
-	"auth",
-	"credential",
-	"credentials",
-	"private_key",
-	"privatekey",
-	"ssh_key",
-	"sshkey",
-	"credit_card",
-	"creditcard",
-	"cc_number",
-	"cvv",
-	"ssn",
-	"dob",
+func DefaultSensitiveFields() []string {
+	return []string{
+		"password",
+		"passwd",
+		"pwd",
+		"secret",
+		"token",
+		"api_key",
+		"apikey",
+		"access_token",
+		"refresh_token",
+		"id_token",
+		"authorization",
+		"auth",
+		"credential",
+		"credentials",
+		"private_key",
+		"privatekey",
+		"ssh_key",
+		"sshkey",
+		"credit_card",
+		"creditcard",
+		"cc_number",
+		"cvv",
+		"ssn",
+		"dob",
+	}
 }
 
-// DefaultConfig contains the default values for request logging configuration.
-var DefaultConfig = Config{
-	Enabled:   new(true),
-	LogErrors: new(true),
-	Fields: []LogField{
-		FieldMethod,
-		FieldURI,
-		FieldPath,
-		FieldHost,
-		FieldProtocol,
-		FieldReferer,
-		FieldUserAgent,
-		FieldStatus,
-		FieldDurationNS,
-		FieldDurationHuman,
-		FieldRemoteAddr,
-		FieldClientIP,
-		FieldRequestID,
-	},
-	ExcludedPaths:   []string{},
-	IncludedPaths:   []string{},
-	MaxBodySize:     new(1024), // 1KB default
-	SensitiveFields: DefaultSensitiveFields,
+// DefaultConfig returns the default values for request logging configuration.
+func DefaultConfig() Config {
+	return Config{
+		Enabled:   new(true),
+		LogErrors: new(true),
+		Fields: []LogField{
+			FieldMethod,
+			FieldURI,
+			FieldPath,
+			FieldHost,
+			FieldProtocol,
+			FieldReferer,
+			FieldUserAgent,
+			FieldStatus,
+			FieldDurationNS,
+			FieldDurationHuman,
+			FieldRemoteAddr,
+			FieldClientIP,
+			FieldRequestID,
+		},
+		ExcludedPaths:   []string{},
+		IncludedPaths:   []string{},
+		MaxBodySize:     new(1024), // 1KB default
+		SensitiveFields: DefaultSensitiveFields(),
+	}
 }
 
 // WithDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) WithDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Logger != nil {
 		d.Logger = c.Logger
 	}
 	if c.Enabled != nil {
-		d.Enabled = c.Enabled
+		d.Enabled = zconfig.ClonePtr(c.Enabled)
 	}
 	if c.LogErrors != nil {
-		d.LogErrors = c.LogErrors
+		d.LogErrors = zconfig.ClonePtr(c.LogErrors)
 	}
 	if c.Fields != nil {
-		d.Fields = c.Fields
+		d.Fields = slices.Clone(c.Fields)
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.LogRequestBody {
 		d.LogRequestBody = true
@@ -173,10 +180,10 @@ func (c Config) WithDefaults() Config {
 		d.LogResponseBody = true
 	}
 	if c.MaxBodySize != nil {
-		d.MaxBodySize = c.MaxBodySize
+		d.MaxBodySize = zconfig.ClonePtr(c.MaxBodySize)
 	}
 	if c.SensitiveFields != nil {
-		d.SensitiveFields = c.SensitiveFields
+		d.SensitiveFields = slices.Clone(c.SensitiveFields)
 	}
 	if c.CustomFields != nil {
 		d.CustomFields = c.CustomFields

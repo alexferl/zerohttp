@@ -8,7 +8,7 @@
 //	import "go.zerohttp.dev/zerohttp/v2/middleware/cors"
 //
 //	// Allow all origins (development only)
-//	app.Use(cors.New(cors.DefaultConfig))
+//	app.Use(cors.New(cors.DefaultConfig()))
 //
 //	// Custom configuration
 //	app.Use(cors.New(cors.Config{

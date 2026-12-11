@@ -183,7 +183,7 @@ func TestCache_StaleIfErrorFullFetch(t *testing.T) {
 		StoredAt: time.Now().Add(-10 * time.Second),
 	}
 	req := httptest.NewRequest(http.MethodGet, "/sie", nil)
-	seedCache(t, store, req, DefaultConfig.Vary, record, time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, time.Minute)
 
 	var calls atomic.Int32
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -216,7 +216,7 @@ func TestCache_StaleIfErrorFullFetchSuccess(t *testing.T) {
 		StoredAt: time.Now().Add(-10 * time.Second),
 	}
 	req := httptest.NewRequest(http.MethodGet, "/sie-success", nil)
-	seedCache(t, store, req, DefaultConfig.Vary, record, time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, time.Minute)
 
 	var calls atomic.Int32
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -252,7 +252,7 @@ func TestCache_StaleIfErrorRevalidation(t *testing.T) {
 		ETag:     `"v1"`,
 	}
 	req := httptest.NewRequest(http.MethodGet, "/sie-revalidate", nil)
-	seedCache(t, store, req, DefaultConfig.Vary, record, time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, time.Minute)
 
 	var calls atomic.Int32
 	var conditional atomic.Bool
@@ -289,7 +289,7 @@ func TestCache_StaleIfErrorExpired(t *testing.T) {
 		StoredAt: time.Now().Add(-10 * time.Second),
 	}
 	req := httptest.NewRequest(http.MethodGet, "/sie-expired", nil)
-	seedCache(t, store, req, DefaultConfig.Vary, record, time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, time.Minute)
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -317,7 +317,7 @@ func TestCache_StaleIfErrorMustRevalidate(t *testing.T) {
 		ETag:     `"v1"`,
 	}
 	req := httptest.NewRequest(http.MethodGet, "/sie-must", nil)
-	seedCache(t, store, req, DefaultConfig.Vary, record, time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, time.Minute)
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -346,7 +346,7 @@ func TestCache_StaleIfErrorRequestNoCache(t *testing.T) {
 		ETag:     `"v1"`,
 	}
 	req := httptest.NewRequest(http.MethodGet, "/sie-request", nil)
-	seedCache(t, store, req, DefaultConfig.Vary, record, time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, time.Minute)
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -374,7 +374,7 @@ func TestCache_StaleIfErrorFullFetchSingleflight(t *testing.T) {
 		StoredAt: time.Now().Add(-10 * time.Second),
 	}
 	req := httptest.NewRequest(http.MethodGet, "/sie-sf", nil)
-	seedCache(t, store, req, DefaultConfig.Vary, record, time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, time.Minute)
 
 	var calls atomic.Int32
 	started := make(chan struct{})
@@ -447,7 +447,7 @@ func TestCache_StaleWhileRevalidateConditional(t *testing.T) {
 		StoredAt: time.Now().Add(-90 * time.Second),
 		ETag:     `"v1"`,
 	}
-	key := seedCache(t, store, req, DefaultConfig.Vary, record, 2*time.Minute)
+	key := seedCache(t, store, req, DefaultConfig().Vary, record, 2*time.Minute)
 
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)

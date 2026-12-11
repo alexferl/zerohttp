@@ -25,7 +25,7 @@ import (
 // the encoded body. Repr-Digest is omitted when the response has a
 // Content-Encoding, because the decoded representation is not available.
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("digest.New", cfg); ok {
 		c = user.withDefaults()
 	}

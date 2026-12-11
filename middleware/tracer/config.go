@@ -34,26 +34,28 @@ type Config struct {
 	SpanNameFormatter func(r *http.Request) string
 }
 
-// DefaultConfig contains the default values for Config.
-var DefaultConfig = Config{
-	ExcludedPaths:     []string{},
-	IncludedPaths:     []string{},
-	SpanNameFormatter: nil,
+// DefaultConfig returns the default values for Config.
+func DefaultConfig() Config {
+	return Config{
+		ExcludedPaths:     []string{},
+		IncludedPaths:     []string{},
+		SpanNameFormatter: nil,
+	}
 }
 
 // WithDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) WithDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.TracerField != nil {
 		d.TracerField = c.TracerField
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.SpanNameFormatter != nil {
 		d.SpanNameFormatter = c.SpanNameFormatter

@@ -8,7 +8,7 @@ import (
 
 // New creates a set header middleware with the provided configuration that sets response headers
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("setheader.New", cfg); ok {
 		c = user.withDefaults()
 	}

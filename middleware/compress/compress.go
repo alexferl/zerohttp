@@ -53,7 +53,7 @@ func NewCompressor(level int, types ...string) *Compressor {
 			}
 		}
 	} else {
-		for _, t := range DefaultConfig.Types {
+		for _, t := range DefaultConfig().Types {
 			allowedTypes[t] = struct{}{}
 		}
 	}
@@ -416,7 +416,7 @@ func encoderDeflate(w io.Writer, level int) io.Writer {
 
 // New creates a compression middleware with the provided configuration
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("compress.New", cfg); ok {
 		c = user.withDefaults()
 	}

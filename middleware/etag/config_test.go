@@ -8,7 +8,7 @@ import (
 )
 
 func TestDefaultETagConfig(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 
 	zhtest.AssertEqual(t, FNV, cfg.Algorithm)
 	zhtest.AssertNotNil(t, cfg.Weak)

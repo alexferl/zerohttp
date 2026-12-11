@@ -159,7 +159,7 @@ func TestRecover_StringPanic(t *testing.T) {
 }
 
 func TestDefaultRecoverConfig(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	expectedStackSize := int64(4 << 10)
 	zhtest.AssertEqual(t, expectedStackSize, cfg.StackSize)
 	zhtest.AssertTrue(t, *cfg.EnableStackTrace)

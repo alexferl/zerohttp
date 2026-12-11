@@ -32,7 +32,7 @@ var ErrTimeoutWrite = errors.New("zerohttp: timeout middleware write failed")
 // appropriately, the timeout mechanism will be ineffective and the request will
 // continue processing beyond the intended timeout period.
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("timeout.New", cfg); ok {
 		c = user.withDefaults()
 	}

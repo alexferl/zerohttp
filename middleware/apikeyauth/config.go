@@ -3,6 +3,7 @@ package apikeyauth
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
@@ -81,21 +82,23 @@ type Config struct {
 	IncludedPaths []string
 }
 
-// DefaultConfig is the default configuration for the API key middleware.
-var DefaultConfig = Config{
-	HeaderName:    httpx.HeaderXAPIKey,
-	QueryParam:    "",
-	ExcludedPaths: []string{},
-	IncludedPaths: []string{},
+// DefaultConfig returns the default configuration for the API key middleware.
+func DefaultConfig() Config {
+	return Config{
+		HeaderName:    httpx.HeaderXAPIKey,
+		QueryParam:    "",
+		ExcludedPaths: []string{},
+		IncludedPaths: []string{},
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Keys != nil {
-		d.Keys = c.Keys
+		d.Keys = slices.Clone(c.Keys)
 	}
 	if c.Lookup != nil {
 		d.Lookup = c.Lookup
@@ -116,10 +119,10 @@ func (c Config) withDefaults() Config {
 		d.OnSuccess = c.OnSuccess
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	return d
 }

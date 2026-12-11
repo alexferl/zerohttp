@@ -113,7 +113,7 @@
 //
 // Test middleware in isolation:
 //
-//	mw := cors.New(cors.DefaultConfig)
+//	mw := cors.New(cors.DefaultConfig())
 //	w := zhtest.TestMiddleware(mw, req)
 //	zhtest.AssertWith(t, w).Header(httpx.HeaderAccessControlAllowOrigin, "*")
 //

@@ -8,7 +8,7 @@ import (
 )
 
 func TestDefaultMetricsConfig(t *testing.T) {
-	defaults := DefaultConfig
+	defaults := DefaultConfig()
 
 	zhtest.AssertEqual(t, "/metrics", defaults.Endpoint)
 	zhtest.AssertNotNil(t, defaults.ServerAddr)
@@ -29,6 +29,51 @@ func TestDefaultMetricsConfig(t *testing.T) {
 	zhtest.AssertNil(t, defaults.CustomLabels)
 	zhtest.AssertEqual(t, 0, len(defaults.IncludedPaths))
 	zhtest.AssertNil(t, defaults.Registry)
+}
+
+func TestDefaultMetricsConfig_ReturnsIndependentCopies(t *testing.T) {
+	first := DefaultConfig()
+	second := DefaultConfig()
+
+	first.DurationBuckets[0] = 99
+	first.SizeBuckets[0] = 99
+	first.ExcludedPaths = append(first.ExcludedPaths, "/health")
+	*first.ServerAddr = "localhost:9999"
+
+	if second.DurationBuckets[0] != 0.005 {
+		t.Fatalf("second default duration bucket = %v, want 0.005", second.DurationBuckets[0])
+	}
+	if second.SizeBuckets[0] != 100 {
+		t.Fatalf("second default size bucket = %v, want 100", second.SizeBuckets[0])
+	}
+	if len(second.ExcludedPaths) != 0 {
+		t.Fatalf("second default excluded paths = %v, want empty", second.ExcludedPaths)
+	}
+	if *second.ServerAddr != "localhost:9090" {
+		t.Fatalf("second default ServerAddr = %q, want localhost:9090", *second.ServerAddr)
+	}
+	if first.ServerAddr == second.ServerAddr {
+		t.Fatal("DefaultConfig calls share the ServerAddr pointer")
+	}
+}
+
+func TestMetricsConfig_ClonesCallerReferences(t *testing.T) {
+	buckets := []float64{1}
+	serverAddr := "localhost:9091"
+	cfg := Config{
+		DurationBuckets: buckets,
+		ServerAddr:      &serverAddr,
+	}.WithDefaults()
+
+	buckets[0] = 99
+	serverAddr = "changed"
+
+	if cfg.DurationBuckets[0] != 1 {
+		t.Fatalf("WithDefaults retained the caller duration buckets: %v", cfg.DurationBuckets)
+	}
+	if *cfg.ServerAddr != "localhost:9091" {
+		t.Fatalf("WithDefaults retained the caller ServerAddr pointer: %q", *cfg.ServerAddr)
+	}
 }
 
 func TestMetricsConfig_CustomLabels(t *testing.T) {

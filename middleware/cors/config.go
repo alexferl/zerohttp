@@ -2,8 +2,10 @@ package cors
 
 import (
 	"net/http"
+	"slices"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // OriginValidator is a function that validates if an origin is allowed.
@@ -67,64 +69,66 @@ type Config struct {
 	AllowOriginFunc OriginValidator
 }
 
-// DefaultConfig contains the default values for CORS configuration.
-var DefaultConfig = Config{
-	AllowedOrigins: []string{"*"},
-	AllowedMethods: []string{
-		http.MethodGet,
-		http.MethodPost,
-		http.MethodPut,
-		http.MethodPatch,
-		http.MethodDelete,
-		http.MethodHead,
-		http.MethodOptions,
-	},
-	AllowedHeaders: []string{
-		httpx.HeaderAccept,
-		httpx.HeaderAuthorization,
-		httpx.HeaderContentType,
-		httpx.HeaderXCSRFToken,
-		httpx.HeaderXRequestId,
-	},
-	ExposedHeaders:     []string{},
-	AllowCredentials:   false,
-	MaxAge:             new(86400), // 24 hours
-	OptionsPassthrough: false,
-	ExcludedPaths:      []string{},
-	IncludedPaths:      []string{},
+// DefaultConfig returns the default values for CORS configuration.
+func DefaultConfig() Config {
+	return Config{
+		AllowedOrigins: []string{"*"},
+		AllowedMethods: []string{
+			http.MethodGet,
+			http.MethodPost,
+			http.MethodPut,
+			http.MethodPatch,
+			http.MethodDelete,
+			http.MethodHead,
+			http.MethodOptions,
+		},
+		AllowedHeaders: []string{
+			httpx.HeaderAccept,
+			httpx.HeaderAuthorization,
+			httpx.HeaderContentType,
+			httpx.HeaderXCSRFToken,
+			httpx.HeaderXRequestId,
+		},
+		ExposedHeaders:     []string{},
+		AllowCredentials:   false,
+		MaxAge:             new(86400), // 24 hours
+		OptionsPassthrough: false,
+		ExcludedPaths:      []string{},
+		IncludedPaths:      []string{},
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.AllowedOrigins != nil {
-		d.AllowedOrigins = c.AllowedOrigins
+		d.AllowedOrigins = slices.Clone(c.AllowedOrigins)
 	}
 	if c.AllowedMethods != nil {
-		d.AllowedMethods = c.AllowedMethods
+		d.AllowedMethods = slices.Clone(c.AllowedMethods)
 	}
 	if c.AllowedHeaders != nil {
-		d.AllowedHeaders = c.AllowedHeaders
+		d.AllowedHeaders = slices.Clone(c.AllowedHeaders)
 	}
 	if c.ExposedHeaders != nil {
-		d.ExposedHeaders = c.ExposedHeaders
+		d.ExposedHeaders = slices.Clone(c.ExposedHeaders)
 	}
 	if c.AllowCredentials {
 		d.AllowCredentials = true
 	}
 	if c.MaxAge != nil {
-		d.MaxAge = c.MaxAge
+		d.MaxAge = zconfig.ClonePtr(c.MaxAge)
 	}
 	if c.OptionsPassthrough {
 		d.OptionsPassthrough = true
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.AllowOriginFunc != nil {
 		d.AllowOriginFunc = c.AllowOriginFunc

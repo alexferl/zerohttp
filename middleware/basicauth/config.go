@@ -1,5 +1,10 @@
 package basicauth
 
+import (
+	"maps"
+	"slices"
+)
+
 // Config allows customization of basic authentication
 type Config struct {
 	// Realm is the authentication realm.
@@ -27,34 +32,36 @@ type Config struct {
 	IncludedPaths []string
 }
 
-// DefaultConfig contains the default basic authentication configuration
-var DefaultConfig = Config{
-	Realm:         "Restricted",
-	Credentials:   nil,
-	Validator:     nil,
-	ExcludedPaths: []string{},
-	IncludedPaths: []string{},
+// DefaultConfig returns the default basic authentication configuration
+func DefaultConfig() Config {
+	return Config{
+		Realm:         "Restricted",
+		Credentials:   nil,
+		Validator:     nil,
+		ExcludedPaths: []string{},
+		IncludedPaths: []string{},
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Realm != "" {
 		d.Realm = c.Realm
 	}
 	if c.Credentials != nil {
-		d.Credentials = c.Credentials
+		d.Credentials = maps.Clone(c.Credentials)
 	}
 	if c.Validator != nil {
 		d.Validator = c.Validator
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	return d
 }

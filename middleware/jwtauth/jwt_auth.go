@@ -116,7 +116,7 @@ var (
 
 // New creates a JWT authentication middleware with the provided configuration
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("jwtauth.New", cfg); ok {
 		c = user.withDefaults()
 	}

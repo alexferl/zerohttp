@@ -1179,7 +1179,7 @@ func (s *Server) Close() error {
 
 // mergeConfig merges user config with defaults.
 func mergeConfig(cfg ...Config) Config {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("zerohttp.New", cfg); ok {
 		c = user.withDefaults()
 	}

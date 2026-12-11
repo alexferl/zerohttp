@@ -3,7 +3,10 @@ package ratelimit
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // Store defines the interface for rate limit storage backends.
@@ -112,28 +115,30 @@ type Config struct {
 	MaxKeys *int
 }
 
-// DefaultConfig contains the default values for rate limit configuration.
+// DefaultConfig returns the default values for rate limit configuration.
 // The default KeyExtractor is IP-based (via ratelimit.IPKeyExtractor).
-var DefaultConfig = Config{
-	Rate:           100,
-	Window:         time.Minute,
-	Algorithm:      TokenBucket,
-	KeyExtractor:   nil, // Uses ratelimit.IPKeyExtractor() by default
-	StatusCode:     http.StatusTooManyRequests,
-	Message:        "Rate limit exceeded",
-	IncludeHeaders: new(true),
-	HeaderStyle:    HeaderStyleStandard,
-	PolicyName:     "default",
-	ExcludedPaths:  []string{},
-	IncludedPaths:  []string{},
-	MaxKeys:        new(DefaultMaxKeys),
+func DefaultConfig() Config {
+	return Config{
+		Rate:           100,
+		Window:         time.Minute,
+		Algorithm:      TokenBucket,
+		KeyExtractor:   nil, // Uses ratelimit.IPKeyExtractor() by default
+		StatusCode:     http.StatusTooManyRequests,
+		Message:        "Rate limit exceeded",
+		IncludeHeaders: new(true),
+		HeaderStyle:    HeaderStyleStandard,
+		PolicyName:     "default",
+		ExcludedPaths:  []string{},
+		IncludedPaths:  []string{},
+		MaxKeys:        new(DefaultMaxKeys),
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Rate != 0 {
 		d.Rate = c.Rate
 	}
@@ -153,7 +158,7 @@ func (c Config) withDefaults() Config {
 		d.Message = c.Message
 	}
 	if c.IncludeHeaders != nil {
-		d.IncludeHeaders = c.IncludeHeaders
+		d.IncludeHeaders = zconfig.ClonePtr(c.IncludeHeaders)
 	}
 	if c.HeaderStyle != "" {
 		d.HeaderStyle = c.HeaderStyle
@@ -162,16 +167,16 @@ func (c Config) withDefaults() Config {
 		d.PolicyName = c.PolicyName
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.Store != nil {
 		d.Store = c.Store
 	}
 	if c.MaxKeys != nil {
-		d.MaxKeys = c.MaxKeys
+		d.MaxKeys = zconfig.ClonePtr(c.MaxKeys)
 	}
 	return d
 }

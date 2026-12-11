@@ -35,18 +35,20 @@ type Config struct {
 	IPExtractor IPExtractor
 }
 
-// DefaultConfig contains the default values for real IP configuration.
+// DefaultConfig returns the default values for real IP configuration.
 // By default no proxies are trusted, so the client IP is taken from
 // r.RemoteAddr and forwarding headers supplied by clients are ignored.
-var DefaultConfig = Config{}
+func DefaultConfig() Config {
+	return Config{}
+}
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.TrustedProxies != nil {
-		d.TrustedProxies = c.TrustedProxies
+		d.TrustedProxies = slices.Clone(c.TrustedProxies)
 	}
 	if c.IPExtractor != nil {
 		d.IPExtractor = c.IPExtractor

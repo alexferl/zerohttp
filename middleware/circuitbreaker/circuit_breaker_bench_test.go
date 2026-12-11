@@ -46,7 +46,7 @@ func BenchmarkCircuitBreaker_States(b *testing.B) {
 		b.Run(s.name, func(b *testing.B) {
 			cbm := &circuitBreakerMiddleware{
 				circuits: make(map[string]*circuit),
-				config:   DefaultConfig,
+				config:   DefaultConfig(),
 			}
 
 			// Pre-create circuit in desired state
@@ -143,7 +143,7 @@ func BenchmarkCircuitBreaker_RecordResult(b *testing.B) {
 		b.Run(s.name, func(b *testing.B) {
 			cbm := &circuitBreakerMiddleware{
 				circuits: make(map[string]*circuit),
-				config:   DefaultConfig,
+				config:   DefaultConfig(),
 			}
 
 			c := cbm.getCircuit("test-key")
@@ -185,7 +185,7 @@ func BenchmarkCircuitBreaker_GetCircuit(b *testing.B) {
 		b.Run(s.name, func(b *testing.B) {
 			cbm := &circuitBreakerMiddleware{
 				circuits: make(map[string]*circuit),
-				config:   DefaultConfig,
+				config:   DefaultConfig(),
 			}
 
 			// Pre-populate circuits
@@ -215,7 +215,7 @@ func BenchmarkCircuitBreaker_ConfigVariations(b *testing.B) {
 	}{
 		{
 			name: "Default",
-			cfg:  DefaultConfig,
+			cfg:  DefaultConfig(),
 		},
 		{
 			name: "HighThreshold",
@@ -322,7 +322,7 @@ func BenchmarkCircuitBreaker_StateTransition(b *testing.B) {
 
 	for _, t := range transitions {
 		b.Run(t.name, func(b *testing.B) {
-			cfg := DefaultConfig
+			cfg := DefaultConfig()
 			cfg.FailureThreshold = 5
 			cfg.SuccessThreshold = 5
 			cbm := &circuitBreakerMiddleware{
@@ -413,7 +413,7 @@ func BenchmarkCircuitBreaker_MultipleCircuits(b *testing.B) {
 		b.Run(fmt.Sprintf("Circuits%d", count), func(b *testing.B) {
 			cbm := &circuitBreakerMiddleware{
 				circuits: make(map[string]*circuit),
-				config:   DefaultConfig,
+				config:   DefaultConfig(),
 			}
 
 			// Pre-create circuits

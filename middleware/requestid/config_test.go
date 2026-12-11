@@ -9,7 +9,7 @@ import (
 )
 
 func TestRequestIDConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, "X-Request-Id", cfg.Header)
 	zhtest.AssertNotNil(t, cfg.Generator)
 	zhtest.AssertEqual(t, ContextKey, cfg.ContextKey)

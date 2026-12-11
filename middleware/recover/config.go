@@ -1,6 +1,10 @@
 package recover
 
-import "log/slog"
+import (
+	"log/slog"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+)
 
 // Config allows customization of panic recovery
 type Config struct {
@@ -23,18 +27,20 @@ type Config struct {
 	RequestIDHeader string
 }
 
-// DefaultConfig contains the default panic recovery configuration
-var DefaultConfig = Config{
-	StackSize:        4 << 10, // 4KB
-	EnableStackTrace: new(true),
-	RequestIDHeader:  "X-Request-Id",
+// DefaultConfig returns the default panic recovery configuration
+func DefaultConfig() Config {
+	return Config{
+		StackSize:        4 << 10, // 4KB
+		EnableStackTrace: new(true),
+		RequestIDHeader:  "X-Request-Id",
+	}
 }
 
 // WithDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) WithDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Logger != nil {
 		d.Logger = c.Logger
 	}
@@ -42,7 +48,7 @@ func (c Config) WithDefaults() Config {
 		d.StackSize = c.StackSize
 	}
 	if c.EnableStackTrace != nil {
-		d.EnableStackTrace = c.EnableStackTrace
+		d.EnableStackTrace = zconfig.ClonePtr(c.EnableStackTrace)
 	}
 	if c.RequestIDHeader != "" {
 		d.RequestIDHeader = c.RequestIDHeader

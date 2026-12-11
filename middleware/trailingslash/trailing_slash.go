@@ -17,7 +17,7 @@ import (
 // Good:  router.GET("/docs", handler)  // middleware handles the redirect
 // Bad:   router.GET("/docs/", handler) // ServeMux handles the redirect
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("trailingslash.New", cfg); ok {
 		c = user.withDefaults()
 	}

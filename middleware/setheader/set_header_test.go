@@ -184,7 +184,7 @@ func TestSetHeader_WithDifferentHTTPMethods(t *testing.T) {
 }
 
 func TestDefaultSetHeaderConfig(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertNotNil(t, cfg.Headers)
 	zhtest.AssertEqual(t, 0, len(cfg.Headers))
 }

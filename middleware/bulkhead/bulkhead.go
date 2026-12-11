@@ -32,7 +32,7 @@ import (
 //	    WaitTimeout: 250 * time.Millisecond,
 //	}))
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("bulkhead.New", cfg); ok {
 		c = user.withDefaults()
 	}

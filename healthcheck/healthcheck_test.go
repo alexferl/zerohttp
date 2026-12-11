@@ -10,7 +10,7 @@ import (
 
 func TestDefaultHealthEndpoints(t *testing.T) {
 	app := zh.New()
-	New(app, DefaultConfig)
+	New(app, DefaultConfig())
 
 	endpoints := []string{"/livez", "/readyz", "/startupz"}
 	for _, endpoint := range endpoints {
@@ -25,7 +25,7 @@ func TestDefaultHealthEndpoints(t *testing.T) {
 func TestCustomEndpoints(t *testing.T) {
 	app := zh.New()
 
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	cfg.LivenessEndpoint = "/health/live"
 	cfg.ReadinessEndpoint = "/health/ready"
 	cfg.StartupEndpoint = "/health/startup"
@@ -69,7 +69,7 @@ func TestCustomHandlers(t *testing.T) {
 
 	app := zh.New()
 
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	cfg.LivenessHandler = livenessHandler
 	cfg.ReadinessHandler = readinessHandler
 	cfg.StartupHandler = startupHandler
@@ -112,7 +112,7 @@ func TestMixedOptions(t *testing.T) {
 
 	app := zh.New()
 
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	cfg.LivenessEndpoint = "/custom-livez"
 	cfg.ReadinessHandler = customHandler
 	New(app, cfg)
@@ -133,12 +133,12 @@ func TestMixedOptions(t *testing.T) {
 }
 
 func TestDefaultConfig(t *testing.T) {
-	zhtest.AssertEqual(t, "/livez", DefaultConfig.LivenessEndpoint)
-	zhtest.AssertEqual(t, "/readyz", DefaultConfig.ReadinessEndpoint)
-	zhtest.AssertEqual(t, "/startupz", DefaultConfig.StartupEndpoint)
-	zhtest.AssertNotNil(t, DefaultConfig.LivenessHandler)
-	zhtest.AssertNotNil(t, DefaultConfig.ReadinessHandler)
-	zhtest.AssertNotNil(t, DefaultConfig.StartupHandler)
+	zhtest.AssertEqual(t, "/livez", DefaultConfig().LivenessEndpoint)
+	zhtest.AssertEqual(t, "/readyz", DefaultConfig().ReadinessEndpoint)
+	zhtest.AssertEqual(t, "/startupz", DefaultConfig().StartupEndpoint)
+	zhtest.AssertNotNil(t, DefaultConfig().LivenessHandler)
+	zhtest.AssertNotNil(t, DefaultConfig().ReadinessHandler)
+	zhtest.AssertNotNil(t, DefaultConfig().StartupHandler)
 }
 
 func TestNoConfig(t *testing.T) {

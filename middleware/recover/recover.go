@@ -23,7 +23,7 @@ import (
 // Note: Handler errors are handled directly by the router without panic.
 // This middleware only catches actual panics from unexpected errors or explicit panic() calls.
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("recover.New", cfg); ok {
 		c = user.WithDefaults()
 	}

@@ -40,7 +40,7 @@ import (
 //	    TargetLatency: 100 * time.Millisecond,
 //	}))
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("loadshed.New", cfg); ok {
 		c = user.withDefaults()
 	}

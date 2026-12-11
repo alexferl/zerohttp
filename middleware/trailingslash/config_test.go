@@ -8,7 +8,7 @@ import (
 )
 
 func TestTrailingSlashConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, RedirectAction, cfg.Action)
 	zhtest.AssertFalse(t, cfg.PreferTrailingSlash)
 	zhtest.AssertEqual(t, http.StatusMovedPermanently, cfg.RedirectCode)
@@ -140,7 +140,7 @@ func TestTrailingSlashConfig_UsageScenarios(t *testing.T) {
 
 func TestTrailingSlashConfig_EdgeCases(t *testing.T) {
 	t.Run("boolean toggling", func(t *testing.T) {
-		cfg := DefaultConfig
+		cfg := DefaultConfig()
 		// Start with default (false)
 		zhtest.AssertFalse(t, cfg.PreferTrailingSlash)
 		// Toggle to true
@@ -152,7 +152,7 @@ func TestTrailingSlashConfig_EdgeCases(t *testing.T) {
 	})
 
 	t.Run("default behavior validation", func(t *testing.T) {
-		cfg := DefaultConfig
+		cfg := DefaultConfig()
 		// Should redirect by default
 		zhtest.AssertEqual(t, RedirectAction, cfg.Action)
 		// Should prefer no trailing slash (API style)

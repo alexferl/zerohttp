@@ -933,6 +933,39 @@ func TestReverseProxy_IncludedPaths(t *testing.T) {
 	}
 }
 
+func TestReverseProxy_ClonesCallerConfig(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		zhtest.AssertEqual(t, "", r.Header.Get("X-Added"))
+		zhtest.AssertEqual(t, "one", r.Header.Get("X-Original"))
+		_, _ = w.Write([]byte("upstream"))
+	}))
+	defer upstream.Close()
+
+	excluded := []string{"/health"}
+	headers := map[string]string{"X-Original": "one"}
+	mw, _ := New(Config{
+		Target:        upstream.URL,
+		ExcludedPaths: excluded,
+		SetHeaders:    headers,
+	})
+	excluded[0] = "/changed"
+	headers["X-Added"] = "two"
+
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("next"))
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	rec := httptest.NewRecorder()
+	mw(next).ServeHTTP(rec, req)
+	zhtest.AssertWith(t, rec).Body("next")
+
+	req = httptest.NewRequest(http.MethodGet, "/other", nil)
+	rec = httptest.NewRecorder()
+	mw(next).ServeHTTP(rec, req)
+	zhtest.AssertEqual(t, "upstream", rec.Body.String())
+}
+
 func TestReverseProxy_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

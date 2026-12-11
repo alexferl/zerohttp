@@ -77,9 +77,9 @@ func TestDefaultSpanNameFormatter(t *testing.T) {
 }
 
 func TestDefaultTracerConfig(t *testing.T) {
-	zhtest.AssertNotNil(t, DefaultConfig.ExcludedPaths)
-	zhtest.AssertEqual(t, 0, len(DefaultConfig.ExcludedPaths))
-	zhtest.AssertNotNil(t, DefaultConfig.IncludedPaths)
-	zhtest.AssertEqual(t, 0, len(DefaultConfig.IncludedPaths))
-	zhtest.AssertNil(t, DefaultConfig.SpanNameFormatter)
+	zhtest.AssertNotNil(t, DefaultConfig().ExcludedPaths)
+	zhtest.AssertEqual(t, 0, len(DefaultConfig().ExcludedPaths))
+	zhtest.AssertNotNil(t, DefaultConfig().IncludedPaths)
+	zhtest.AssertEqual(t, 0, len(DefaultConfig().IncludedPaths))
+	zhtest.AssertNil(t, DefaultConfig().SpanNameFormatter)
 }

@@ -167,7 +167,7 @@ func TestCache_StaleWhileRevalidate(t *testing.T) {
 		LastModified: time.Now().Add(-2 * time.Minute),
 		StoredAt:     time.Now().Add(-90 * time.Second),
 	}
-	key := seedCache(t, store, req, DefaultConfig.Vary, stale, 2*time.Minute)
+	key := seedCache(t, store, req, DefaultConfig().Vary, stale, 2*time.Minute)
 
 	reg := metrics.NewRegistry()
 	ctx := metrics.WithRegistry(context.Background(), reg)
@@ -237,7 +237,7 @@ func TestCache_StaleRefreshCoalesced(t *testing.T) {
 		Body:     []byte("stale"),
 		StoredAt: time.Now().Add(-90 * time.Second),
 	}
-	key := seedCache(t, store, req, DefaultConfig.Vary, stale, 2*time.Minute)
+	key := seedCache(t, store, req, DefaultConfig().Vary, stale, 2*time.Minute)
 
 	const n = 4
 	var wg sync.WaitGroup
@@ -283,7 +283,7 @@ func TestCache_StaleBeyondWindow(t *testing.T) {
 		Body:       []byte("stale"),
 		StoredAt:   time.Now().Add(-3 * time.Minute),
 	}
-	seedCache(t, store, req, DefaultConfig.Vary, record, 10*time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, 10*time.Minute)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -317,7 +317,7 @@ func TestCache_StaleDisabledTreatsOldAsFresh(t *testing.T) {
 		Body:       []byte("stale"),
 		StoredAt:   time.Now().Add(-2 * time.Minute),
 	}
-	seedCache(t, store, req, DefaultConfig.Vary, record, 10*time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, 10*time.Minute)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -356,7 +356,7 @@ func TestCache_RefreshTimeout(t *testing.T) {
 		StoredAt: time.Now().Add(-90 * time.Second),
 		ETag:     `"v1"`,
 	}
-	seedCache(t, store, req, DefaultConfig.Vary, record, 2*time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, 2*time.Minute)
 
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)

@@ -15,7 +15,7 @@ import (
 // It adds the RFC 9745 Deprecation header, the RFC 8594 Sunset header, and a
 // Link header with rel="deprecation" to matching responses.
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("deprecation.New", cfg); ok {
 		c = user.withDefaults()
 	}

@@ -42,22 +42,24 @@ func defaultHandler(w http.ResponseWriter, r *http.Request) error {
 	return err
 }
 
-// DefaultConfig is the default healthcheck configuration.
-// Modify this to change system-wide defaults.
-var DefaultConfig = Config{
-	LivenessEndpoint:  "/livez",
-	LivenessHandler:   defaultHandler,
-	ReadinessEndpoint: "/readyz",
-	ReadinessHandler:  defaultHandler,
-	StartupEndpoint:   "/startupz",
-	StartupHandler:    defaultHandler,
+// DefaultConfig returns the default healthcheck configuration.
+// Change this function to change system-wide defaults.
+func DefaultConfig() Config {
+	return Config{
+		LivenessEndpoint:  "/livez",
+		LivenessHandler:   defaultHandler,
+		ReadinessEndpoint: "/readyz",
+		ReadinessHandler:  defaultHandler,
+		StartupEndpoint:   "/startupz",
+		StartupHandler:    defaultHandler,
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.LivenessEndpoint != "" {
 		d.LivenessEndpoint = c.LivenessEndpoint
 	}
@@ -102,7 +104,7 @@ func (c Config) withDefaults() Config {
 //	    StartupHandler:    myCustomHandler,
 //	})
 func New(app *zh.Server, cfg ...Config) {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("healthcheck.New", cfg); ok {
 		c = user.withDefaults()
 	}

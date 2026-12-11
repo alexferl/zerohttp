@@ -169,7 +169,7 @@ func TestNewStorageAdapter_PartialConfig(t *testing.T) {
 	sa, ok := adapter.(*StorageAdapter)
 	zhtest.AssertTrue(t, ok)
 
-	zhtest.AssertEqual(t, DefaultStorageAdapterConfig.LockTTL, sa.lockTTL)
+	zhtest.AssertEqual(t, DefaultStorageAdapterConfig().LockTTL, sa.lockTTL)
 }
 
 // mockCodec is a test codec that prepends a prefix

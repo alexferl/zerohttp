@@ -69,7 +69,7 @@ func TestCache_InvalidationDeletesEveryVariant(t *testing.T) {
 	zhtest.AssertFalse(t, found)
 
 	for _, req := range []*http.Request{en, fr} {
-		_, found, err := store.Get(context.Background(), variantCacheKey(base, DefaultConfig.Vary, req))
+		_, found, err := store.Get(context.Background(), variantCacheKey(base, DefaultConfig().Vary, req))
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertFalse(t, found)
 	}
@@ -95,7 +95,7 @@ func TestCache_PublicInvalidateDeletesVariants(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	zhtest.AssertEqual(t, int32(1), calls.Load())
 
-	key := variantCacheKey(baseCacheKey(req), DefaultConfig.Vary, req)
+	key := variantCacheKey(baseCacheKey(req), DefaultConfig().Vary, req)
 	u := &url.URL{Scheme: "http", Host: req.Host, Path: req.URL.Path}
 	zhtest.AssertNoError(t, Invalidate(context.Background(), store, u))
 
@@ -152,7 +152,7 @@ func TestCache_RefreshStartedBeforeInvalidationIsDiscarded(t *testing.T) {
 		StoredAt: time.Now().Add(-90 * time.Second),
 		ETag:     `"v1"`,
 	}
-	key := seedCache(t, store, req, DefaultConfig.Vary, record, 2*time.Minute)
+	key := seedCache(t, store, req, DefaultConfig().Vary, record, 2*time.Minute)
 
 	// Start a forced revalidation that will be in flight across the
 	// invalidation.
@@ -216,7 +216,7 @@ func TestCache_HitsHonorPreconditions(t *testing.T) {
 		LastModified: lastModified,
 		StoredAt:     time.Now(),
 	}
-	seedCache(t, store, req, DefaultConfig.Vary, record, time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, time.Minute)
 
 	tests := []struct {
 		name    string
@@ -288,7 +288,7 @@ func TestCache_SMaxAgeImpliesProxyRevalidate(t *testing.T) {
 		ETag:     `"v1"`,
 		StoredAt: time.Now().Add(-90 * time.Second),
 	}
-	seedCache(t, store, req, DefaultConfig.Vary, record, 2*time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, 2*time.Minute)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

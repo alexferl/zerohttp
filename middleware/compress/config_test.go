@@ -8,7 +8,7 @@ import (
 )
 
 func TestCompressConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, 6, cfg.Level)
 	zhtest.AssertEqual(t, 11, len(cfg.Types))
 	zhtest.AssertEqual(t, 2, len(cfg.Algorithms))
@@ -29,8 +29,8 @@ func TestCompressConfig_StructAssignment(t *testing.T) {
 	t.Run("level assignment", func(t *testing.T) {
 		cfg := Config{
 			Level:         9,
-			Types:         DefaultConfig.Types,
-			Algorithms:    DefaultConfig.Algorithms,
+			Types:         DefaultConfig().Types,
+			Algorithms:    DefaultConfig().Algorithms,
 			ExcludedPaths: []string{},
 		}
 		zhtest.AssertEqual(t, 9, cfg.Level)
@@ -41,7 +41,7 @@ func TestCompressConfig_StructAssignment(t *testing.T) {
 		cfg := Config{
 			Level:         6,
 			Types:         types,
-			Algorithms:    DefaultConfig.Algorithms,
+			Algorithms:    DefaultConfig().Algorithms,
 			ExcludedPaths: []string{},
 		}
 		zhtest.AssertEqual(t, types, cfg.Types)
@@ -51,7 +51,7 @@ func TestCompressConfig_StructAssignment(t *testing.T) {
 		algorithms := []Algorithm{Gzip}
 		cfg := Config{
 			Level:         6,
-			Types:         DefaultConfig.Types,
+			Types:         DefaultConfig().Types,
 			Algorithms:    algorithms,
 			ExcludedPaths: []string{},
 		}
@@ -62,8 +62,8 @@ func TestCompressConfig_StructAssignment(t *testing.T) {
 		excludedPaths := []string{"/api/stream", "/download", "/static/images", "/videos"}
 		cfg := Config{
 			Level:         6,
-			Types:         DefaultConfig.Types,
-			Algorithms:    DefaultConfig.Algorithms,
+			Types:         DefaultConfig().Types,
+			Algorithms:    DefaultConfig().Algorithms,
 			ExcludedPaths: excludedPaths,
 		}
 		zhtest.AssertEqual(t, excludedPaths, cfg.ExcludedPaths)
@@ -73,8 +73,8 @@ func TestCompressConfig_StructAssignment(t *testing.T) {
 		includedPaths := []string{"/api/public", "/health"}
 		cfg := Config{
 			Level:         6,
-			Types:         DefaultConfig.Types,
-			Algorithms:    DefaultConfig.Algorithms,
+			Types:         DefaultConfig().Types,
+			Algorithms:    DefaultConfig().Algorithms,
 			ExcludedPaths: []string{},
 			IncludedPaths: includedPaths,
 		}
@@ -143,8 +143,8 @@ func TestCompressConfig_EdgeCases(t *testing.T) {
 		for _, level := range testCases {
 			cfg := Config{
 				Level:         level,
-				Types:         DefaultConfig.Types,
-				Algorithms:    DefaultConfig.Algorithms,
+				Types:         DefaultConfig().Types,
+				Algorithms:    DefaultConfig().Algorithms,
 				ExcludedPaths: []string{},
 			}
 			zhtest.AssertEqual(t, level, cfg.Level)
@@ -157,7 +157,7 @@ func TestCompressConfig_CustomScenarios(t *testing.T) {
 		algorithms := []Algorithm{Deflate, Gzip}
 		cfg := Config{
 			Level:         6,
-			Types:         DefaultConfig.Types,
+			Types:         DefaultConfig().Types,
 			Algorithms:    algorithms,
 			ExcludedPaths: []string{},
 		}
@@ -176,7 +176,7 @@ func TestCompressConfig_CustomScenarios(t *testing.T) {
 		cfg := Config{
 			Level:         6,
 			Types:         customTypes,
-			Algorithms:    DefaultConfig.Algorithms,
+			Algorithms:    DefaultConfig().Algorithms,
 			ExcludedPaths: []string{},
 		}
 		zhtest.AssertEqual(t, customTypes, cfg.Types)
@@ -193,8 +193,8 @@ func TestCompressConfig_CustomScenarios(t *testing.T) {
 		}
 		cfg := Config{
 			Level:         6,
-			Types:         DefaultConfig.Types,
-			Algorithms:    DefaultConfig.Algorithms,
+			Types:         DefaultConfig().Types,
+			Algorithms:    DefaultConfig().Algorithms,
 			ExcludedPaths: excludedPaths,
 		}
 		zhtest.AssertEqual(t, excludedPaths, cfg.ExcludedPaths)

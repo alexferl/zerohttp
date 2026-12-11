@@ -10,7 +10,7 @@ import (
 // New creates a no-cache middleware with the provided configuration that sets headers
 // on every response to prevent caching and deletes ETag headers.
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("nocache.New", cfg); ok {
 		c = user.withDefaults()
 	}

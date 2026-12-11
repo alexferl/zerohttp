@@ -11,7 +11,7 @@ import (
 
 func TestDefaultIdempotencyConfig(t *testing.T) {
 	t.Run("default values are set", func(t *testing.T) {
-		cfg := DefaultConfig
+		cfg := DefaultConfig()
 
 		zhtest.AssertEqual(t, "Idempotency-Key", cfg.HeaderName)
 		zhtest.AssertEqual(t, 24*time.Hour, cfg.TTL)
@@ -80,10 +80,10 @@ func TestIdempotencyConfig_IncludedPaths(t *testing.T) {
 	t.Run("custom included paths", func(t *testing.T) {
 		includedPaths := []string{"/api/public", "/health"}
 		cfg := Config{
-			HeaderName:    DefaultConfig.HeaderName,
-			TTL:           DefaultConfig.TTL,
-			MaxBodySize:   DefaultConfig.MaxBodySize,
-			MaxKeys:       DefaultConfig.MaxKeys,
+			HeaderName:    DefaultConfig().HeaderName,
+			TTL:           DefaultConfig().TTL,
+			MaxBodySize:   DefaultConfig().MaxBodySize,
+			MaxKeys:       DefaultConfig().MaxKeys,
 			IncludedPaths: includedPaths,
 		}
 		zhtest.AssertEqual(t, 2, len(cfg.IncludedPaths))

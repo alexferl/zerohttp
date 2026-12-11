@@ -83,7 +83,7 @@ app := zh.New(zh.Config{
 ## Defaults and unset fields
 
 Each config type applies its package defaults to the fields you leave zero. A
-non-nil slice or map is used as-is, so an empty non-nil value clears a default:
+non-nil slice or map replaces the default, so an empty non-nil value clears it:
 
 ```go
 app.Use(cors.New(cors.Config{
@@ -98,6 +98,12 @@ app.Use(csrf.New(csrf.Config{
     CookieMaxAge: new(0), // session cookie instead of 24 hours
 }))
 ```
+
+Package defaults are returned by functions such as `cors.DefaultConfig()`. Each
+call returns a fresh copy, so modifying it affects only that config value.
+Constructors snapshot their config: after `New` returns, mutating the config
+value or any slice, map, or pointer target it refers to does not change the
+running server.
 
 ## Logger and validator
 

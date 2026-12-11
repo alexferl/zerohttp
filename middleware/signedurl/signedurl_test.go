@@ -536,6 +536,44 @@ func BenchmarkSign(b *testing.B) {
 	}
 }
 
+func TestSignedURLConfig_ReturnsIndependentCopies(t *testing.T) {
+	first := DefaultConfig()
+	second := DefaultConfig()
+
+	*first.BindHost = false
+
+	if !*second.BindHost {
+		t.Fatal("second default BindHost was changed")
+	}
+	if first.BindHost == second.BindHost {
+		t.Fatal("DefaultConfig calls share the BindHost pointer")
+	}
+}
+
+func TestSignedURLConfig_ClonesCallerSecrets(t *testing.T) {
+	secret := []byte("first-key")
+	secrets := map[string][]byte{"key-1": secret}
+	cfg := Config{
+		Secret:      secret,
+		Secrets:     secrets,
+		ActiveKeyID: "key-1",
+	}.withDefaults()
+
+	secret[0] = 'X'
+	secrets["key-1"][0] = 'Y'
+	secrets["key-2"] = []byte("second-key")
+
+	if string(cfg.Secret) != "first-key" {
+		t.Fatalf("withDefaults retained the caller Secret slice: %q", cfg.Secret)
+	}
+	if string(cfg.Secrets["key-1"]) != "first-key" {
+		t.Fatalf("withDefaults retained the caller Secrets value: %q", cfg.Secrets["key-1"])
+	}
+	if _, ok := cfg.Secrets["key-2"]; ok {
+		t.Fatal("withDefaults retained the caller Secrets map")
+	}
+}
+
 func BenchmarkVerify(b *testing.B) {
 	signer := NewSigner(Config{Secret: testSecret})
 	now := time.Unix(1700000000, 0)

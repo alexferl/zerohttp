@@ -7,7 +7,7 @@ import (
 )
 
 func TestSetHeaderConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertNotNil(t, cfg.Headers)
 	zhtest.AssertEqual(t, 0, len(cfg.Headers))
 }

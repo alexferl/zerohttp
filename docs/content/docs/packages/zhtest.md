@@ -88,7 +88,7 @@ General purpose helpers include:
 ## Middleware and handlers
 
 ```go
-mw := cors.New(cors.DefaultConfig)
+mw := cors.New(cors.DefaultConfig())
 w := zhtest.TestMiddleware(mw, req)
 
 w = zhtest.TestHandler(myHandler, req)

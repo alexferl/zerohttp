@@ -7,7 +7,7 @@ import (
 )
 
 func TestBasicAuthConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, "Restricted", cfg.Realm)
 	zhtest.AssertNil(t, cfg.Credentials)
 	zhtest.AssertNil(t, cfg.Validator)

@@ -11,14 +11,14 @@ import (
 
 // New creates a request size limiting middleware with the provided configuration
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("requestbodysize.New", cfg); ok {
 		c = user.WithDefaults()
 	}
 
 	// Validate MaxBytes - use default if invalid
 	if c.MaxBytes <= 0 {
-		c.MaxBytes = DefaultConfig.MaxBytes
+		c.MaxBytes = DefaultConfig().MaxBytes
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "RequestBodySize")

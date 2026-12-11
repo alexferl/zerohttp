@@ -1,9 +1,12 @@
 package etag
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // Algorithm defines the hashing algorithm for ETag generation
@@ -57,61 +60,63 @@ type Config struct {
 	ExcludedFunc func(r *http.Request) bool
 }
 
-// DefaultConfig contains the default values for ETag configuration
-var DefaultConfig = Config{
-	Algorithm:     FNV,
-	Weak:          new(false),
-	MaxBufferSize: 1024 * 1024, // 1MB
-	SkipStatusCodes: map[int]struct{}{
-		http.StatusNoContent:           {},
-		http.StatusPartialContent:      {},
-		http.StatusMovedPermanently:    {},
-		http.StatusFound:               {},
-		http.StatusNotModified:         {},
-		http.StatusTemporaryRedirect:   {},
-		http.StatusPermanentRedirect:   {},
-		http.StatusBadRequest:          {},
-		http.StatusUnauthorized:        {},
-		http.StatusForbidden:           {},
-		http.StatusNotFound:            {},
-		http.StatusMethodNotAllowed:    {},
-		http.StatusInternalServerError: {},
-		http.StatusBadGateway:          {},
-		http.StatusServiceUnavailable:  {},
-	},
-	SkipContentTypes: map[string]struct{}{
-		httpx.MIMETextEventStream: {}, // SSE streaming
-	},
-	ExcludedPaths: []string{},
-	IncludedPaths: []string{},
-	ExcludedFunc:  nil,
+// DefaultConfig returns the default values for ETag configuration
+func DefaultConfig() Config {
+	return Config{
+		Algorithm:     FNV,
+		Weak:          new(false),
+		MaxBufferSize: 1024 * 1024, // 1MB
+		SkipStatusCodes: map[int]struct{}{
+			http.StatusNoContent:           {},
+			http.StatusPartialContent:      {},
+			http.StatusMovedPermanently:    {},
+			http.StatusFound:               {},
+			http.StatusNotModified:         {},
+			http.StatusTemporaryRedirect:   {},
+			http.StatusPermanentRedirect:   {},
+			http.StatusBadRequest:          {},
+			http.StatusUnauthorized:        {},
+			http.StatusForbidden:           {},
+			http.StatusNotFound:            {},
+			http.StatusMethodNotAllowed:    {},
+			http.StatusInternalServerError: {},
+			http.StatusBadGateway:          {},
+			http.StatusServiceUnavailable:  {},
+		},
+		SkipContentTypes: map[string]struct{}{
+			httpx.MIMETextEventStream: {}, // SSE streaming
+		},
+		ExcludedPaths: []string{},
+		IncludedPaths: []string{},
+		ExcludedFunc:  nil,
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Algorithm != "" {
 		d.Algorithm = c.Algorithm
 	}
 	if c.Weak != nil {
-		d.Weak = c.Weak
+		d.Weak = zconfig.ClonePtr(c.Weak)
 	}
 	if c.MaxBufferSize != 0 {
 		d.MaxBufferSize = c.MaxBufferSize
 	}
 	if c.SkipStatusCodes != nil {
-		d.SkipStatusCodes = c.SkipStatusCodes
+		d.SkipStatusCodes = maps.Clone(c.SkipStatusCodes)
 	}
 	if c.SkipContentTypes != nil {
-		d.SkipContentTypes = c.SkipContentTypes
+		d.SkipContentTypes = maps.Clone(c.SkipContentTypes)
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.ExcludedFunc != nil {
 		d.ExcludedFunc = c.ExcludedFunc

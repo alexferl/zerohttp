@@ -32,7 +32,7 @@ var certificateKey = contextKey{}
 //	})
 //	app.Use(mtls.New())
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("mtls.New", cfg); ok {
 		c = user.withDefaults()
 	}

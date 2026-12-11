@@ -8,7 +8,7 @@
 // Middleware can be applied at application, group, or route level:
 //
 //	// Application-level (all routes)
-//	app.Use(cors.New(cors.DefaultConfig))
+//	app.Use(cors.New(cors.DefaultConfig()))
 //	app.Use(requestid.New())
 //
 //	// Route group

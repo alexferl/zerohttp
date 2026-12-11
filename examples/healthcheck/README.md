@@ -11,7 +11,7 @@ This example demonstrates Kubernetes-style health check endpoints.
 
 ## Default Endpoints
 
-When using `healthcheck.DefaultConfig`:
+When using `healthcheck.DefaultConfig()`:
 
 | Endpoint    | Description       |
 |-------------|-------------------|

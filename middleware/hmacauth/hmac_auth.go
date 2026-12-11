@@ -108,7 +108,7 @@ type parsedAuth struct {
 
 // New creates an HMAC authentication middleware with the provided configuration that provides request signing authentication
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("hmacauth.New", cfg); ok {
 		c = user.withDefaults()
 	}

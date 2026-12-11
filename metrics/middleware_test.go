@@ -24,7 +24,7 @@ func (f *flusherRecorder) Flush() {
 }
 
 func newTestMiddleware(reg Registry, cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if len(cfg) > 0 {
 		c = cfg[0]
 	}

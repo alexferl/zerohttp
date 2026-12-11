@@ -2,6 +2,7 @@ package compress
 
 import (
 	"io"
+	"slices"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
@@ -14,19 +15,21 @@ const (
 	Deflate = Algorithm(httpx.ContentEncodingDeflate)
 )
 
-// DefaultCompressTypes are the MIME types compressed by default.
-var DefaultCompressTypes = []string{
-	httpx.MIMETextHTML,
-	httpx.MIMETextCSS,
-	httpx.MIMETextPlain,
-	httpx.MIMETextJavaScript,
-	httpx.MIMEApplicationJavaScript,
-	httpx.MIMEApplicationJSON,
-	httpx.MIMEApplicationXML,
-	httpx.MIMETextXML,
-	httpx.MIMEApplicationRSSXML,
-	httpx.MIMEApplicationAtomXML,
-	httpx.MIMEImageSVGXML,
+// DefaultCompressTypes returns the MIME types compressed by default.
+func DefaultCompressTypes() []string {
+	return []string{
+		httpx.MIMETextHTML,
+		httpx.MIMETextCSS,
+		httpx.MIMETextPlain,
+		httpx.MIMETextJavaScript,
+		httpx.MIMEApplicationJavaScript,
+		httpx.MIMEApplicationJSON,
+		httpx.MIMEApplicationXML,
+		httpx.MIMETextXML,
+		httpx.MIMEApplicationRSSXML,
+		httpx.MIMEApplicationAtomXML,
+		httpx.MIMEImageSVGXML,
+	}
 }
 
 // Encoder is the interface for compression encoders.
@@ -112,37 +115,39 @@ type Config struct {
 	Providers []Provider
 }
 
-// DefaultConfig contains the default values for compression configuration.
-var DefaultConfig = Config{
-	Level:         6,
-	Types:         DefaultCompressTypes,
-	Algorithms:    []Algorithm{Gzip, Deflate},
-	ExcludedPaths: []string{},
-	IncludedPaths: []string{},
+// DefaultConfig returns the default values for compression configuration.
+func DefaultConfig() Config {
+	return Config{
+		Level:         6,
+		Types:         DefaultCompressTypes(),
+		Algorithms:    []Algorithm{Gzip, Deflate},
+		ExcludedPaths: []string{},
+		IncludedPaths: []string{},
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.Level != 0 {
 		d.Level = c.Level
 	}
 	if c.Types != nil {
-		d.Types = c.Types
+		d.Types = slices.Clone(c.Types)
 	}
 	if c.Algorithms != nil {
-		d.Algorithms = c.Algorithms
+		d.Algorithms = slices.Clone(c.Algorithms)
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	if c.Providers != nil {
-		d.Providers = c.Providers
+		d.Providers = slices.Clone(c.Providers)
 	}
 	return d
 }

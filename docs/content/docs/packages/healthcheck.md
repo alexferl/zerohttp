@@ -48,7 +48,7 @@ Handlers use the standard `zh.HandlerFunc` signature, so returning an error rend
 | `StartupEndpoint` | `/startupz` | Startup path |
 | `StartupHandler` | `200 ok` | Startup handler |
 
-`DefaultConfig` is shared and can be modified to change system-wide defaults.
+`DefaultConfig()` returns a fresh copy of the default configuration. Modify the returned value to customize endpoints without changing later defaults.
 
 ## Kubernetes probes
 

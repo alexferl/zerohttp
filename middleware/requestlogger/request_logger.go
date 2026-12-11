@@ -18,7 +18,7 @@ import (
 // New creates a request logging middleware with the provided configuration.
 // The logger comes from [Config.Logger] and defaults to [slog.Default].
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("requestlogger.New", cfg); ok {
 		c = user.WithDefaults()
 	}

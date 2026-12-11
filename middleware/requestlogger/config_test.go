@@ -9,7 +9,7 @@ import (
 )
 
 func TestRequestLoggerConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 	zhtest.AssertTrue(t, *cfg.LogErrors)
 	zhtest.AssertEqual(t, 13, len(cfg.Fields))
 	zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))
@@ -21,6 +21,59 @@ func TestRequestLoggerConfig_DefaultValues(t *testing.T) {
 		FieldDurationHuman, FieldRemoteAddr, FieldClientIP, FieldRequestID,
 	}
 	zhtest.AssertEqual(t, expectedFields, cfg.Fields)
+}
+
+func TestRequestLoggerConfig_ReturnsIndependentCopies(t *testing.T) {
+	first := DefaultConfig()
+	second := DefaultConfig()
+
+	*first.Enabled = false
+	*first.LogErrors = false
+	*first.MaxBodySize = 1
+	first.Fields[0] = FieldMethod
+	first.Fields = append(first.Fields, FieldProtocol)
+	first.SensitiveFields[0] = "changed"
+
+	if !*second.Enabled || !*second.LogErrors {
+		t.Fatal("DefaultConfig calls share the Enabled or LogErrors pointer")
+	}
+	if *second.MaxBodySize != 1024 {
+		t.Fatalf("second default MaxBodySize = %d, want 1024", *second.MaxBodySize)
+	}
+	if first.Enabled == second.Enabled || first.LogErrors == second.LogErrors || first.MaxBodySize == second.MaxBodySize {
+		t.Fatal("DefaultConfig calls share a pointer field")
+	}
+	if len(second.Fields) != 13 {
+		t.Fatalf("second default field count = %d, want 13", len(second.Fields))
+	}
+	if second.SensitiveFields[0] == "changed" {
+		t.Fatal("DefaultConfig calls share the SensitiveFields slice")
+	}
+}
+
+func TestRequestLoggerConfig_ClonesCallerReferences(t *testing.T) {
+	fields := []LogField{FieldStatus}
+	sensitive := []string{"password"}
+	enabled := false
+	cfg := Config{
+		Enabled:         &enabled,
+		Fields:          fields,
+		SensitiveFields: sensitive,
+	}.WithDefaults()
+
+	fields[0] = FieldMethod
+	sensitive[0] = "changed"
+	enabled = true
+
+	if cfg.Fields[0] != FieldStatus {
+		t.Fatalf("WithDefaults retained the caller Fields slice: %v", cfg.Fields)
+	}
+	if cfg.SensitiveFields[0] != "password" {
+		t.Fatalf("WithDefaults retained the caller SensitiveFields slice: %v", cfg.SensitiveFields)
+	}
+	if *cfg.Enabled {
+		t.Fatal("WithDefaults retained the caller Enabled pointer")
+	}
 }
 
 func TestRequestLoggerConfig_FieldConstants(t *testing.T) {
@@ -52,7 +105,7 @@ func TestRequestLoggerConfig_StructAssignment(t *testing.T) {
 	t.Run("log errors assignment", func(t *testing.T) {
 		cfg := Config{
 			LogErrors:     new(false),
-			Fields:        DefaultConfig.Fields,
+			Fields:        DefaultConfig().Fields,
 			ExcludedPaths: []string{},
 		}
 		zhtest.AssertFalse(t, *cfg.LogErrors)
@@ -76,7 +129,7 @@ func TestRequestLoggerConfig_StructAssignment(t *testing.T) {
 		excludedPaths := []string{"/health", "/metrics", "/ping", "/status"}
 		cfg := Config{
 			LogErrors:     new(true),
-			Fields:        DefaultConfig.Fields,
+			Fields:        DefaultConfig().Fields,
 			ExcludedPaths: excludedPaths,
 		}
 		zhtest.AssertEqual(t, 4, len(cfg.ExcludedPaths))
@@ -176,7 +229,7 @@ func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 	t.Run("empty excluded paths", func(t *testing.T) {
 		cfg := Config{
 			LogErrors:     new(true),
-			Fields:        DefaultConfig.Fields,
+			Fields:        DefaultConfig().Fields,
 			ExcludedPaths: []string{},
 		}
 		zhtest.AssertNotNil(t, cfg.ExcludedPaths)
@@ -186,7 +239,7 @@ func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 	t.Run("nil excluded paths", func(t *testing.T) {
 		cfg := Config{
 			LogErrors:     new(true),
-			Fields:        DefaultConfig.Fields,
+			Fields:        DefaultConfig().Fields,
 			ExcludedPaths: nil,
 		}
 		zhtest.AssertNil(t, cfg.ExcludedPaths)
@@ -196,7 +249,7 @@ func TestRequestLoggerConfig_EdgeCases(t *testing.T) {
 		excludedPaths := []string{"", "/health", ""}
 		cfg := Config{
 			LogErrors:     new(true),
-			Fields:        DefaultConfig.Fields,
+			Fields:        DefaultConfig().Fields,
 			ExcludedPaths: excludedPaths,
 		}
 		zhtest.AssertEqual(t, 3, len(cfg.ExcludedPaths))
@@ -219,7 +272,7 @@ func TestRequestLoggerConfig_PathPatterns(t *testing.T) {
 		}
 		cfg := Config{
 			LogErrors:     new(true),
-			Fields:        DefaultConfig.Fields,
+			Fields:        DefaultConfig().Fields,
 			ExcludedPaths: excludedPaths,
 		}
 		zhtest.AssertEqual(t, len(excludedPaths), len(cfg.ExcludedPaths))
@@ -233,7 +286,7 @@ func TestRequestLoggerConfig_PathPatterns(t *testing.T) {
 		}
 		cfg := Config{
 			LogErrors:     new(true),
-			Fields:        DefaultConfig.Fields,
+			Fields:        DefaultConfig().Fields,
 			ExcludedPaths: excludedPaths,
 		}
 		zhtest.AssertEqual(t, len(excludedPaths), len(cfg.ExcludedPaths))
@@ -255,11 +308,11 @@ func TestRequestLoggerConfig_StructCreation(t *testing.T) {
 	})
 
 	t.Run("default values copy", func(t *testing.T) {
-		cfg := DefaultConfig
+		cfg := DefaultConfig()
 
-		zhtest.AssertEqual(t, *DefaultConfig.LogErrors, *cfg.LogErrors)
-		zhtest.AssertEqual(t, DefaultConfig.Fields, cfg.Fields)
-		zhtest.AssertEqual(t, DefaultConfig.ExcludedPaths, cfg.ExcludedPaths)
+		zhtest.AssertEqual(t, *DefaultConfig().LogErrors, *cfg.LogErrors)
+		zhtest.AssertEqual(t, DefaultConfig().Fields, cfg.Fields)
+		zhtest.AssertEqual(t, DefaultConfig().ExcludedPaths, cfg.ExcludedPaths)
 	})
 
 	t.Run("logging scenarios", func(t *testing.T) {
@@ -270,7 +323,7 @@ func TestRequestLoggerConfig_StructCreation(t *testing.T) {
 			excludedPaths []string
 		}{
 			{"minimal logging", false, []LogField{FieldMethod, FieldPath, FieldStatus}, []string{"/health"}},
-			{"verbose logging", true, DefaultConfig.Fields, []string{}},
+			{"verbose logging", true, DefaultConfig().Fields, []string{}},
 			{"performance focused", false, []LogField{FieldMethod, FieldStatus, FieldDurationHuman}, []string{"/health", "/metrics", "/ping"}},
 			{"security audit", true, []LogField{FieldMethod, FieldPath, FieldRemoteAddr, FieldClientIP, FieldUserAgent, FieldStatus}, []string{}},
 		}

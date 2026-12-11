@@ -13,7 +13,7 @@ import (
 // New creates a content charset middleware with the provided configuration that validates request charset and returns
 // 415 Unsupported Media Type if the charset doesn't match the allowed list
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig
+	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("contentcharset.New", cfg); ok {
 		c = user.withDefaults()
 	}

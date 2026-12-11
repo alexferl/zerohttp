@@ -39,7 +39,7 @@ func TestCache_BackgroundRefreshPanicRecovered(t *testing.T) {
 		Body:     []byte("stale"),
 		StoredAt: time.Now().Add(-90 * time.Second),
 	}
-	seedCache(t, store, req, DefaultConfig.Vary, record, 2*time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, 2*time.Minute)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -100,7 +100,7 @@ func TestCache_ForegroundDoesNotJoinBackgroundRefresh(t *testing.T) {
 		Body:     []byte("stale"),
 		StoredAt: time.Now().Add(-90 * time.Second),
 	}
-	seedCache(t, store, req, DefaultConfig.Vary, record, 2*time.Minute)
+	seedCache(t, store, req, DefaultConfig().Vary, record, 2*time.Minute)
 
 	// A stale hit starts a background refresh that blocks in the handler.
 	w := httptest.NewRecorder()

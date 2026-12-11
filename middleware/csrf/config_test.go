@@ -8,7 +8,7 @@ import (
 )
 
 func TestCSRFConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 
 	zhtest.AssertEqual(t, "csrf_token", cfg.CookieName)
 	zhtest.AssertEqual(t, 86400, *cfg.CookieMaxAge)
@@ -124,7 +124,7 @@ func TestCSRFConfig_IncludedPaths(t *testing.T) {
 }
 
 func TestCSRFConfig_ExcludedMethods(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 
 	expectedMethods := map[string]bool{
 		http.MethodGet:     true,
@@ -141,7 +141,7 @@ func TestCSRFConfig_ExcludedMethods(t *testing.T) {
 func TestCSRFConfig_withDefaults_Collections(t *testing.T) {
 	// nil keeps the default methods.
 	cfg := Config{}.withDefaults()
-	zhtest.AssertEqual(t, DefaultConfig.ExcludedMethods, cfg.ExcludedMethods)
+	zhtest.AssertEqual(t, DefaultConfig().ExcludedMethods, cfg.ExcludedMethods)
 
 	// An empty non-nil slice clears them.
 	cfg = Config{ExcludedMethods: []string{}}.withDefaults()

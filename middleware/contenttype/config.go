@@ -1,6 +1,10 @@
 package contenttype
 
-import "go.zerohttp.dev/zerohttp/v2/httpx"
+import (
+	"slices"
+
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+)
 
 // Config allows customization of allowed content types
 type Config struct {
@@ -23,30 +27,32 @@ type Config struct {
 	IncludedPaths []string
 }
 
-// DefaultConfig contains the default values for content type configuration.
-var DefaultConfig = Config{
-	ContentTypes: []string{
-		httpx.MIMEApplicationJSON,
-		httpx.MIMEApplicationFormURLEncoded,
-		httpx.MIMEMultipartFormData,
-	},
-	ExcludedPaths: []string{},
-	IncludedPaths: []string{},
+// DefaultConfig returns the default values for content type configuration.
+func DefaultConfig() Config {
+	return Config{
+		ContentTypes: []string{
+			httpx.MIMEApplicationJSON,
+			httpx.MIMEApplicationFormURLEncoded,
+			httpx.MIMEMultipartFormData,
+		},
+		ExcludedPaths: []string{},
+		IncludedPaths: []string{},
+	}
 }
 
 // withDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) withDefaults() Config {
-	d := DefaultConfig
+	d := DefaultConfig()
 	if c.ContentTypes != nil {
-		d.ContentTypes = c.ContentTypes
+		d.ContentTypes = slices.Clone(c.ContentTypes)
 	}
 	if c.ExcludedPaths != nil {
-		d.ExcludedPaths = c.ExcludedPaths
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
 	if c.IncludedPaths != nil {
-		d.IncludedPaths = c.IncludedPaths
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	return d
 }

@@ -8,7 +8,7 @@ import (
 )
 
 func TestHostValidationConfig_DefaultValues(t *testing.T) {
-	cfg := DefaultConfig
+	cfg := DefaultConfig()
 
 	zhtest.AssertEqual(t, 0, len(cfg.AllowedHosts))
 	zhtest.AssertFalse(t, cfg.AllowSubdomains)
