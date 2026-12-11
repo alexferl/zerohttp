@@ -63,6 +63,8 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 						attrs = append(attrs, "stack", string(stack[:length]))
 					}
 
+					// Request IDs are correlation identifiers, not credentials.
+					// codeql[go/clear-text-logging]
 					logger.Error("Recovered from panic", attrs...)
 
 					if r.Header.Get(httpx.HeaderConnection) != httpx.ConnectionUpgrade {

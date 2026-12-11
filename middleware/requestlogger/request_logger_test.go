@@ -190,7 +190,8 @@ func TestRequestLogger_NoRequestIDField(t *testing.T) {
 func TestRequestLogger_CustomFields(t *testing.T) {
 	capture, logger := newCaptureLogger()
 	handler := &statusTestHandler{statusCode: http.StatusOK}
-	middleware := New(Config{Logger: logger,
+	middleware := New(Config{
+		Logger: logger,
 		Fields: []LogField{
 			FieldMethod, FieldPath, FieldStatus,
 		},
@@ -248,7 +249,8 @@ func TestRequestLogger_NilFields(t *testing.T) {
 func TestRequestLogger_MultipleOptions(t *testing.T) {
 	capture, logger := newCaptureLogger()
 	handler := &statusTestHandler{statusCode: http.StatusOK}
-	middleware := New(Config{Logger: logger,
+	middleware := New(Config{
+		Logger: logger,
 		Fields: []LogField{FieldPath},
 	})(handler)
 
@@ -283,7 +285,8 @@ func TestRequestLogger_RequestBodyLogging(t *testing.T) {
 	t.Run("enabled", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := bodyReadingHandler(http.StatusOK)
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:         logger,
 			Fields:         []LogField{FieldMethod, FieldRequestBody},
 			LogRequestBody: true,
 		})(handler)
@@ -326,7 +329,8 @@ func TestRequestLogger_RequestBodyLogging(t *testing.T) {
 			_, _ = w.Write([]byte("read: " + string(body)))
 		})
 
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:         logger,
 			Fields:         []LogField{FieldMethod, FieldRequestBody},
 			LogRequestBody: true,
 		})(bodyReadingHandler)
@@ -347,7 +351,8 @@ func TestRequestLogger_ResponseBodyLogging(t *testing.T) {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{"status":"ok","id":123}`))
 		})
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:          logger,
 			Fields:          []LogField{FieldMethod, FieldResponseBody},
 			LogResponseBody: true,
 		})(handler)
@@ -386,7 +391,8 @@ func TestRequestLogger_ResponseBodyLogging(t *testing.T) {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`response data`))
 		})
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:          logger,
 			Fields:          []LogField{FieldStatus},
 			LogResponseBody: true,
 		})(handler)
@@ -402,7 +408,8 @@ func TestRequestLogger_MaxBodySize(t *testing.T) {
 	t.Run("request body truncated", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := bodyReadingHandler(http.StatusOK)
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:         logger,
 			Fields:         []LogField{FieldRequestBody},
 			LogRequestBody: true,
 			MaxBodySize:    new(10),
@@ -425,7 +432,8 @@ func TestRequestLogger_MaxBodySize(t *testing.T) {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`this is a long response body`))
 		})
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:          logger,
 			Fields:          []LogField{FieldResponseBody},
 			LogResponseBody: true,
 			MaxBodySize:     new(10),
@@ -446,7 +454,8 @@ func TestRequestLogger_MaxBodySize(t *testing.T) {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`short`))
 		})
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:          logger,
 			Fields:          []LogField{FieldResponseBody},
 			LogResponseBody: true,
 			MaxBodySize:     new(-1), // Unlimited
@@ -465,7 +474,8 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 	t.Run("masks password field", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := bodyReadingHandler(http.StatusOK)
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:         logger,
 			Fields:         []LogField{FieldRequestBody},
 			LogRequestBody: true,
 			MaxBodySize:    new(1024),
@@ -488,7 +498,8 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{"access_token":"abc123","refresh_token":"xyz789"}`))
 		})
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:          logger,
 			Fields:          []LogField{FieldResponseBody},
 			LogResponseBody: true,
 		})(handler)
@@ -507,7 +518,8 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 	t.Run("custom sensitive fields", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := bodyReadingHandler(http.StatusOK)
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:          logger,
 			Fields:          []LogField{FieldRequestBody},
 			LogRequestBody:  true,
 			SensitiveFields: []string{"ssn", "credit_card"},
@@ -530,7 +542,8 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 	t.Run("nested object masking", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := bodyReadingHandler(http.StatusOK)
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:         logger,
 			Fields:         []LogField{FieldRequestBody},
 			LogRequestBody: true,
 		})(handler)
@@ -551,7 +564,8 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 	t.Run("array of objects masking", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := bodyReadingHandler(http.StatusOK)
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:         logger,
 			Fields:         []LogField{FieldRequestBody},
 			LogRequestBody: true,
 		})(handler)
@@ -574,7 +588,8 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 	t.Run("non-json body passthrough", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := bodyReadingHandler(http.StatusOK)
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:         logger,
 			Fields:         []LogField{FieldRequestBody},
 			LogRequestBody: true,
 		})(handler)
@@ -592,7 +607,8 @@ func TestRequestLogger_SensitiveFieldMasking(t *testing.T) {
 	t.Run("empty sensitive fields list", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := bodyReadingHandler(http.StatusOK)
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:          logger,
 			Fields:          []LogField{FieldRequestBody},
 			LogRequestBody:  true,
 			SensitiveFields: []string{}, // Empty but not nil
@@ -692,7 +708,8 @@ func TestRequestLogger_BothBodies(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		_, _ = w.Write([]byte(`{"echo":` + string(body) + `}`))
 	})
-	middleware := New(Config{Logger: logger,
+	middleware := New(Config{
+		Logger:          logger,
 		Fields:          []LogField{FieldRequestBody, FieldResponseBody},
 		LogRequestBody:  true,
 		LogResponseBody: true,
@@ -731,7 +748,8 @@ func TestRequestLogger_IncludedPaths(t *testing.T) {
 			_, _ = io.ReadAll(r.Body)
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
 		})
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:          logger,
 			Fields:          []LogField{FieldPath, FieldRequestBody, FieldResponseBody},
 			LogRequestBody:  true,
 			LogResponseBody: true,
@@ -752,7 +770,8 @@ func TestRequestLogger_IncludedPaths(t *testing.T) {
 
 		// Request to non-allowed path - bodies should NOT be logged
 		capture2, logger2 := newCaptureLogger()
-		middleware2 := New(Config{Logger: logger2,
+		middleware2 := New(Config{
+			Logger:          logger2,
 			Fields:          []LogField{FieldPath, FieldRequestBody, FieldResponseBody},
 			LogRequestBody:  true,
 			LogResponseBody: true,
@@ -777,7 +796,8 @@ func TestRequestLogger_IncludedPaths(t *testing.T) {
 			_, _ = io.ReadAll(r.Body)
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
 		})
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:          logger,
 			Fields:          []LogField{FieldPath, FieldRequestBody, FieldResponseBody},
 			LogRequestBody:  true,
 			LogResponseBody: true,
@@ -801,7 +821,8 @@ func TestRequestLogger_IncludedPaths(t *testing.T) {
 			_, _ = io.ReadAll(r.Body)
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
 		})
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:          logger,
 			Fields:          []LogField{FieldPath, FieldRequestBody, FieldResponseBody},
 			LogRequestBody:  true,
 			LogResponseBody: true,
@@ -848,7 +869,6 @@ func TestRequestLogger_Flush(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-
 			var base http.ResponseWriter
 			var flushCalled *bool
 
@@ -878,7 +898,8 @@ func TestRequestLogger_Flush(t *testing.T) {
 func TestRequestLogger_Flush_SupportsSSE(t *testing.T) {
 	rec := &flusherRecorder{ResponseRecorder: httptest.NewRecorder()}
 
-	middleware := New(Config{Logger: slogtest.New().Logger(),
+	middleware := New(Config{
+		Logger: slogtest.New().Logger(),
 		Fields: []LogField{FieldPath, FieldStatus},
 	})
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -904,7 +925,8 @@ func TestRequestLogger_CustomFieldsCallback(t *testing.T) {
 	t.Run("custom fields from header", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := &statusTestHandler{statusCode: http.StatusOK}
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger: logger,
 			Fields: []LogField{FieldMethod, FieldPath},
 			CustomFields: func(r *http.Request) []any {
 				return []any{
@@ -932,7 +954,8 @@ func TestRequestLogger_CustomFieldsCallback(t *testing.T) {
 	t.Run("custom fields from context", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := &statusTestHandler{statusCode: http.StatusOK}
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger: logger,
 			Fields: []LogField{FieldMethod, FieldPath},
 			CustomFields: func(r *http.Request) []any {
 				if userID := r.Context().Value(userIDKey); userID != nil {
@@ -957,7 +980,8 @@ func TestRequestLogger_CustomFieldsCallback(t *testing.T) {
 	t.Run("nil custom fields callback", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := &statusTestHandler{statusCode: http.StatusOK}
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger:       logger,
 			Fields:       []LogField{FieldMethod, FieldPath},
 			CustomFields: nil,
 		})(handler)
@@ -978,7 +1002,8 @@ func TestRequestLogger_CustomFieldsCallback(t *testing.T) {
 	t.Run("empty custom fields returned", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := &statusTestHandler{statusCode: http.StatusOK}
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger: logger,
 			Fields: []LogField{FieldMethod, FieldPath},
 			CustomFields: func(r *http.Request) []any {
 				return []any{} // Empty slice
@@ -999,7 +1024,8 @@ func TestRequestLogger_CustomFieldsCallback(t *testing.T) {
 	t.Run("multiple custom fields", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := &statusTestHandler{statusCode: http.StatusOK}
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger: logger,
 			Fields: []LogField{FieldMethod},
 			CustomFields: func(r *http.Request) []any {
 				return []any{
@@ -1032,7 +1058,8 @@ func TestRequestLogger_CustomFieldsCallback(t *testing.T) {
 	t.Run("conditional custom fields", func(t *testing.T) {
 		capture, logger := newCaptureLogger()
 		handler := &statusTestHandler{statusCode: http.StatusOK}
-		middleware := New(Config{Logger: logger,
+		middleware := New(Config{
+			Logger: logger,
 			Fields: []LogField{FieldPath},
 			CustomFields: func(r *http.Request) []any {
 				var fields []any
@@ -1062,7 +1089,8 @@ func TestRequestLogger_CustomFieldsCallback(t *testing.T) {
 
 		// Request to non-admin path without internal header
 		capture2, logger2 := newCaptureLogger()
-		middleware2 := New(Config{Logger: logger2,
+		middleware2 := New(Config{
+			Logger: logger2,
 			Fields: []LogField{FieldPath},
 			CustomFields: func(r *http.Request) []any {
 				var fields []any

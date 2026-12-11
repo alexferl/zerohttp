@@ -38,7 +38,8 @@ func TestWithLoggerNilUsesDefault(t *testing.T) {
 
 func TestWithLoggerNilContext(t *testing.T) {
 	custom := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
-	ctx := WithLogger(nil, custom)
+	var nilCtx context.Context
+	ctx := WithLogger(nilCtx, custom)
 	zhtest.AssertEqual(t, custom, FromContext(ctx))
 }
 

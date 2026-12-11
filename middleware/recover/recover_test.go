@@ -84,7 +84,8 @@ func TestRecover_UpgradeConnection(t *testing.T) {
 
 func TestRecover_CustomConfig(t *testing.T) {
 	capture, logger := newCaptureLogger()
-	handler := New(Config{Logger: logger,
+	handler := New(Config{
+		Logger:           logger,
 		StackSize:        1024,
 		EnableStackTrace: new(true),
 	})(panicHandler("custom config panic"))
@@ -100,7 +101,8 @@ func TestRecover_CustomConfig(t *testing.T) {
 
 func TestRecover_DisabledStackTrace(t *testing.T) {
 	capture, logger := newCaptureLogger()
-	handler := New(Config{Logger: logger,
+	handler := New(Config{
+		Logger:           logger,
 		StackSize:        4096,
 		EnableStackTrace: new(false),
 	})(panicHandler("no stack panic"))
@@ -115,7 +117,8 @@ func TestRecover_DisabledStackTrace(t *testing.T) {
 
 func TestRecover_InvalidStackSize(t *testing.T) {
 	capture, logger := newCaptureLogger()
-	handler := New(Config{Logger: logger,
+	handler := New(Config{
+		Logger:           logger,
 		StackSize:        0,
 		EnableStackTrace: new(true),
 	})(panicHandler("invalid stack size"))
@@ -164,7 +167,8 @@ func TestDefaultRecoverConfig(t *testing.T) {
 
 func TestRecover_MultipleOptions(t *testing.T) {
 	capture, logger := newCaptureLogger()
-	handler := New(Config{Logger: logger,
+	handler := New(Config{
+		Logger:           logger,
 		StackSize:        1024,
 		EnableStackTrace: new(true),
 	})(panicHandler("multiple options"))
@@ -215,7 +219,7 @@ func TestRecover_NonHandlerError(t *testing.T) {
 	zhtest.AssertTrue(t, strings.Contains(body, `"title":"Internal Server Error"`))
 
 	// Test JSON response without Accept header (defaults to JSON)
-	capture, logger = newCaptureLogger() // Reset logger
+	_, logger = newCaptureLogger() // Reset logger
 	handler = New(Config{Logger: logger})(panicHandler("random panic"))
 	req = zhtest.NewRequest(http.MethodGet, "/").Build()
 	w = zhtest.Serve(handler, req)
