@@ -228,6 +228,10 @@ type Server struct {
 	// If nil, the default built-in validator will be used.
 	validator Validator
 
+	// errorHandler renders errors returned by HandlerFunc. If nil, the
+	// framework uses its built-in Problem Details mapping.
+	errorHandler ErrorHandlerFunc
+
 	// metricsRegistry holds the metrics registry for collecting and exposing metrics.
 	// If nil, metrics collection is disabled.
 	metricsRegistry metrics.Registry
@@ -380,6 +384,7 @@ func New(cfg ...Config) *Server {
 		metricsServer:      metricsServer,
 		metricsServerAddr:  zconfig.OrDefault(c.Metrics.ServerAddr, ""),
 		validator:          c.Validator,
+		errorHandler:       c.ErrorHandler,
 		logger:             logger,
 		preStartupHooks:    c.Lifecycle.PreStartupHooks,
 		startupHooks:       c.Lifecycle.StartupHooks,
@@ -1593,15 +1598,20 @@ func (s *Server) buildHandler() http.Handler {
 	preRouting := s.preMiddleware
 	s.mu.RUnlock()
 
-	// Install the configured validator in each request context so
-	// BindAndValidate and OpenAPI typed handlers use it.
+	// Install the configured validator and error handler in each request
+	// context so BindAndValidate, OpenAPI typed handlers, and HandlerFunc use
+	// the server's configuration.
 	router := s.serverRouter
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.RLock()
 		v := s.validator
+		eh := s.errorHandler
 		s.mu.RUnlock()
 		if v != nil {
 			r = r.WithContext(context.WithValue(r.Context(), validatorContextKey{}, v))
+		}
+		if eh != nil {
+			r = r.WithContext(withErrorHandler(r.Context(), eh))
 		}
 		router.ServeHTTP(w, r)
 	}))

@@ -1,6 +1,7 @@
 package zerohttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/internal/problem"
+	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/validator"
 )
@@ -81,10 +83,40 @@ type (
 // body or commits the status early, panics reach the recover middleware and
 // produce a 500 when the response has not been committed.
 func (h HandlerFunc) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Track whether the handler committed a response. Server middleware such
+	// as recover already wraps the writer with a Committed tracker, so only
+	// wrap standalone handlers.
+	committed, ok := w.(interface{ Committed() bool })
+	if !ok {
+		rw := rwutil.NewResponseWriter(w)
+		w = rw
+		committed = rw
+	}
+
 	if err := h(w, r); err != nil {
-		// Handle all errors directly - no panic propagation
+		if committed.Committed() {
+			log.FromContext(r.Context()).Error("Handler error after response committed", "error", err)
+			return
+		}
+		if handler := errorHandlerFromContext(r.Context()); handler != nil {
+			handler(w, r, err)
+			return
+		}
 		handleHandlerError(w, r, err)
 	}
+}
+
+type errorHandlerContextKey struct{}
+
+// withErrorHandler stores the configured handler error renderer in ctx.
+func withErrorHandler(ctx context.Context, handler ErrorHandlerFunc) context.Context {
+	return context.WithValue(ctx, errorHandlerContextKey{}, handler)
+}
+
+// errorHandlerFromContext returns the configured handler error renderer, or nil.
+func errorHandlerFromContext(ctx context.Context) ErrorHandlerFunc {
+	handler, _ := ctx.Value(errorHandlerContextKey{}).(ErrorHandlerFunc)
+	return handler
 }
 
 // handleHandlerError handles all handler errors.

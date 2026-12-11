@@ -15,6 +15,8 @@ type ResponseWriter struct {
 	http.ResponseWriter
 	statusCode    int
 	headerWritten bool
+	flushed       bool
+	hijacked      bool
 }
 
 // NewResponseWriter creates a new ResponseWriter with default status code 200.
@@ -70,9 +72,16 @@ func (rw *ResponseWriter) HeaderWritten() bool {
 	return rw.headerWritten
 }
 
+// Committed reports whether the response has started. It is true after a
+// final status or body write, a flush, or a successful hijack.
+func (rw *ResponseWriter) Committed() bool {
+	return rw.headerWritten || rw.flushed || rw.hijacked
+}
+
 // Flush implements http.Flusher to support streaming responses like SSE.
 // If the underlying ResponseWriter does not support flushing, this is a no-op.
 func (rw *ResponseWriter) Flush() {
+	rw.flushed = true
 	if f, ok := rw.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
@@ -89,7 +98,11 @@ func (rw *ResponseWriter) Unwrap() http.ResponseWriter {
 // ResponseWriter does not support hijacking.
 func (rw *ResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if hj, ok := rw.ResponseWriter.(http.Hijacker); ok {
-		return hj.Hijack()
+		conn, rw2, err := hj.Hijack()
+		if err == nil {
+			rw.hijacked = true
+		}
+		return conn, rw2, err
 	}
 	return nil, nil, errors.New("rwutil: underlying ResponseWriter does not support hijacking")
 }

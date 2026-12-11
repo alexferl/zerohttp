@@ -119,6 +119,9 @@ type HTTPConfig struct {
 	Listener net.Listener
 }
 
+// ErrorHandlerFunc renders an error returned by a [HandlerFunc].
+type ErrorHandlerFunc func(w http.ResponseWriter, r *http.Request, err error)
+
 // Config holds server and middleware configuration options for zerohttp.
 type Config struct {
 	// HTTP holds the configuration for the plain HTTP server.
@@ -135,6 +138,13 @@ type Config struct {
 	// retrieve it with log.FromContext(r.Context()).
 	// Default: nil (slog.Default() is used)
 	Logger *slog.Logger
+
+	// ErrorHandler handles errors returned by HandlerFunc. It is called only
+	// when the handler has not committed a response, so it cannot write over a
+	// partially sent response. If nil, errors use the built-in Problem Details
+	// mapping.
+	// Default: nil
+	ErrorHandler ErrorHandlerFunc
 
 	// DisableBuiltinMiddlewares disables the built-in middleware chain when true.
 	// Middleware added with Pre and route middleware are still applied, so
@@ -456,6 +466,9 @@ func (c Config) withDefaults() Config {
 	d.Lifecycle = c.Lifecycle.withDefaults(d.Lifecycle)
 	if c.Logger != nil {
 		d.Logger = c.Logger
+	}
+	if c.ErrorHandler != nil {
+		d.ErrorHandler = c.ErrorHandler
 	}
 	if c.DisableBuiltinMiddlewares {
 		d.DisableBuiltinMiddlewares = true

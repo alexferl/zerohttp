@@ -16,6 +16,7 @@ Run `go test . -run TestConfigurationReference -update` after changing a field.
 | `TLS` | `TLSConfig` | - | TLS holds the configuration for the HTTPS server. |
 | `Lifecycle` | `LifecycleConfig` | - | Lifecycle holds the server startup and shutdown hook configuration. |
 | `Logger` | `*slog.Logger` | nil (slog.Default() is used) | Logger is the logger used by the server, its middleware, and request contexts. Framework errors are logged through it, and handlers can retrieve it with log.FromContext(r.Context()). |
+| `ErrorHandler` | `ErrorHandlerFunc` | nil | ErrorHandler handles errors returned by HandlerFunc. It is called only when the handler has not committed a response, so it cannot write over a partially sent response. If nil, errors use the built-in Problem Details mapping. |
 | `DisableBuiltinMiddlewares` | `bool` | false (built-in middlewares are enabled) | DisableBuiltinMiddlewares disables the built-in middleware chain when true. Middleware added with Pre and route middleware are still applied, so they can provide a replacement chain. |
 | `Recover` | `recover.Config` | - | Recover holds the configuration for the panic recovery middleware. |
 | `RequestBodySize` | `requestbodysize.Config` | - | RequestBodySize holds the configuration for the request body size limiting middleware. |
