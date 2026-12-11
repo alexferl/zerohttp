@@ -376,3 +376,48 @@ func TestRecover_CustomRequestIDHeader(t *testing.T) {
 	}
 	zhtest.AssertFalse(t, foundDefaultID)
 }
+
+func TestRecover_DoesNotAppendToCommittedResponse(t *testing.T) {
+	handler := New(&mockLogger{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("partial"))
+		panic("boom")
+	}))
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, zhtest.NewRequest(http.MethodGet, "/").Build())
+
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+	zhtest.AssertEqual(t, "partial", rec.Body.String())
+}
+
+func TestRecover_DoesNotAppendAfterFlush(t *testing.T) {
+	handler := New(&mockLogger{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("partial"))
+		w.(http.Flusher).Flush()
+		panic("boom")
+	}))
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, zhtest.NewRequest(http.MethodGet, "/").Build())
+
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+	zhtest.AssertEqual(t, "partial", rec.Body.String())
+}
+
+func TestRecover_ClearsFramingHeaders(t *testing.T) {
+	handler := New(&mockLogger{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentLength, "999")
+		w.Header().Set(httpx.HeaderTransferEncoding, "chunked")
+		w.Header().Set(httpx.HeaderTrailer, "X-Trailer")
+		panic("boom")
+	}))
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, zhtest.NewRequest(http.MethodGet, "/").Build())
+
+	zhtest.AssertEqual(t, http.StatusInternalServerError, rec.Code)
+	zhtest.AssertEmpty(t, rec.Header().Get(httpx.HeaderContentLength))
+	zhtest.AssertEmpty(t, rec.Header().Get(httpx.HeaderTransferEncoding))
+	zhtest.AssertEmpty(t, rec.Header().Get(httpx.HeaderTrailer))
+}

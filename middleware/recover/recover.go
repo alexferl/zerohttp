@@ -9,6 +9,7 @@ import (
 	"github.com/alexferl/zerohttp/httpx"
 	zconfig "github.com/alexferl/zerohttp/internal/config"
 	"github.com/alexferl/zerohttp/internal/problem"
+	"github.com/alexferl/zerohttp/internal/rwutil"
 	"github.com/alexferl/zerohttp/log"
 	"github.com/alexferl/zerohttp/metrics"
 )
@@ -27,6 +28,10 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			rw := &recoverResponseWriter{
+				ResponseWriter: rwutil.NewResponseWriter(w),
+			}
+
 			defer func() {
 				if rvr := recover(); rvr != nil {
 					if rvr == http.ErrAbortHandler {
@@ -55,12 +60,40 @@ func New(logger log.Logger, cfg ...Config) func(http.Handler) http.Handler {
 					logger.Error("Recovered from panic", fields...)
 
 					if r.Header.Get(httpx.HeaderConnection) != httpx.ConnectionUpgrade {
+						// A committed response cannot be replaced: appending a
+						// 500 body would corrupt the response stream, and the
+						// headers have already been sent.
+						if rw.HeaderWritten() || rw.flushed {
+							return
+						}
+						clearFramingHeaders(rw.Header())
 						detail := problem.NewDetail(http.StatusInternalServerError, "Internal server error")
-						_ = detail.RenderAuto(w, r)
+						_ = detail.RenderAuto(rw, r)
 					}
 				}
 			}()
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(rw, r)
 		})
 	}
+}
+
+// recoverResponseWriter tracks a flush, which commits the response even when
+// no body has been written. It embeds rwutil.ResponseWriter, which tracks final
+// header and body writes and preserves the optional interfaces.
+type recoverResponseWriter struct {
+	*rwutil.ResponseWriter
+	flushed bool
+}
+
+func (rw *recoverResponseWriter) Flush() {
+	rw.flushed = true
+	rw.ResponseWriter.Flush()
+}
+
+// clearFramingHeaders removes headers that describe the body the handler was
+// going to write so the replacement error response is framed by the server.
+func clearFramingHeaders(h http.Header) {
+	h.Del(httpx.HeaderContentLength)
+	h.Del(httpx.HeaderTransferEncoding)
+	h.Del(httpx.HeaderTrailer)
 }
