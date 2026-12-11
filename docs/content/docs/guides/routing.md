@@ -131,5 +131,13 @@ app := zh.New(zh.Config{
 })
 ```
 
+By default, `Files` and `FilesDir` do not expose directory listings: a request
+for a directory without `index.html` returns 404. Enable listings explicitly
+with `Config.StaticDirectoryListings`. `Static` and `StaticDir` never list
+directories; they serve `index.html` or the NotFound handler instead.
+
+`FilesDir` and `StaticDir` open on-disk directories with `os.Root`, so
+symbolic links that resolve outside the served directory are not followed.
+
 See the [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp) for
 `Files`, `FilesDir`, `Static`, and `StaticDir`.

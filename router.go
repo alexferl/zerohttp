@@ -258,11 +258,20 @@ type Router interface {
 	// Files serves static files from embedded FS at the specified prefix.
 	// The prefix is stripped from URLs before looking up files in the embedFS.
 	// Files are served with file-based ETags and range support.
+	//
+	// Directory listings are disabled unless Config.StaticDirectoryListings
+	// is enabled. A directory request without an index.html returns 404.
 	Files(prefix string, embedFS embed.FS, dir string)
 
 	// FilesDir serves static files from a directory at the specified prefix.
 	// The prefix is stripped from URLs before looking up files in the directory.
 	// Files are served with file-based ETags and range support.
+	//
+	// Directory listings are disabled unless Config.StaticDirectoryListings
+	// is enabled. A directory request without an index.html returns 404.
+	//
+	// The directory is opened with os.Root, so symbolic links that resolve
+	// outside dir are not followed.
 	FilesDir(prefix, dir string)
 
 	// Static serves a static web application from embedded FS with configurable fallback behavior.
@@ -283,6 +292,9 @@ type Router interface {
 	// segment, so "/api/" matches "/api" and "/api/notes" but not "/apix".
 	// Files are served with file-based ETags and range support. The Cache-Control
 	// header for successful responses can be set with Config.StaticCacheControl.
+	//
+	// The directory is opened with os.Root, so symbolic links that resolve
+	// outside dir are not followed.
 	StaticDir(dir string, fallback bool, apiPrefix ...string)
 
 	// ServeMux returns the underlying http.ServeMux for advanced usage or integration.
@@ -598,13 +610,14 @@ func (r *defaultRouter) MethodNotAllowed(h http.Handler) {
 
 // Files serves static files from embedded FS at the specified prefix.
 // Files are served with file-based ETags and range support.
+// Directory listings are disabled unless Config.StaticDirectoryListings is set.
 func (r *defaultRouter) Files(prefix string, embedFS embed.FS, dir string) {
 	subFS, err := fs.Sub(embedFS, dir)
 	if err != nil {
 		panic(fmt.Errorf("failed to create sub-filesystem: %w", err))
 	}
 
-	handler := http.StripPrefix(prefix, staticFileHandler(subFS, newStaticETagCache(), r.staticCacheControl()))
+	handler := http.StripPrefix(prefix, staticFileHandler(subFS, newStaticETagCache(), r.staticCacheControl(), r.staticDirectoryListings()))
 
 	// Ensure prefix ends with slash for subtree matching
 	if !strings.HasSuffix(prefix, "/") {
@@ -616,8 +629,10 @@ func (r *defaultRouter) Files(prefix string, embedFS embed.FS, dir string) {
 
 // FilesDir serves static files from a directory at the specified prefix.
 // Files are served with file-based ETags and range support.
+// Directory listings are disabled unless Config.StaticDirectoryListings is set.
+// The directory is opened with os.Root, so symlinks cannot escape it.
 func (r *defaultRouter) FilesDir(prefix, dir string) {
-	handler := http.StripPrefix(prefix, staticFileHandler(os.DirFS(dir), newStaticETagCache(), r.staticCacheControl()))
+	handler := http.StripPrefix(prefix, staticDirHandler(dir, newStaticETagCache(), r.staticCacheControl(), r.staticDirectoryListings()))
 
 	if !strings.HasSuffix(prefix, "/") {
 		prefix += "/"
@@ -674,11 +689,10 @@ func (r *defaultRouter) Static(embedFS embed.FS, distDir string, fallback bool, 
 // StaticDir serves a static web application from a directory with fallback to index.html.
 // Files are served with file-based ETags and range support.
 func (r *defaultRouter) StaticDir(dir string, fallback bool, apiPrefix ...string) {
-	// Note: os.DirFS does not validate the path at construction time.
-	// Unlike fs.Sub in Static(), validation is deferred to Open calls.
-	filesystem := os.DirFS(dir)
-
-	handler := r.createStaticHandler(filesystem, fallback, apiPrefix, r.staticCacheControl())
+	// os.OpenRoot is called per request rather than at construction time, so
+	// a missing directory does not fail registration and is picked up once
+	// created. os.Root keeps symlinks from escaping dir.
+	handler := r.createStaticDirHandler(dir, fallback, apiPrefix, r.staticCacheControl())
 
 	r.checkAndMarkRoot("StaticDir()", handler)
 
@@ -764,57 +778,119 @@ func setStaticFileHeaders(w http.ResponseWriter, filesystem fs.FS, etags *static
 }
 
 // staticFileHandler serves files from filesystem with file-based ETags.
-func staticFileHandler(filesystem fs.FS, etags *staticETagCache, cacheControl func(string, bool) string) http.Handler {
+func staticFileHandler(filesystem fs.FS, etags *staticETagCache, cacheControl func(string, bool) string, directoryListings func() bool) http.Handler {
 	fileServer := http.FileServer(http.FS(filesystem))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-		switch {
-		case name == "" || name == ".":
-			// A directory root (for example /files/) is served as index.html.
-			if info, ok := statStaticFile(filesystem, "index.html"); ok {
-				setStaticFileHeaders(w, filesystem, etags, cacheControl, "index.html", info, false)
-			}
-		case !isIndexHTMLPath(name):
-			if info, ok := statStaticPath(filesystem, name); ok {
-				if info.IsDir() {
-					// Serve the directory index rather than the directory
-					// itself. Without a trailing slash FileServer redirects
-					// first, so only add metadata for the successful response.
-					if strings.HasSuffix(r.URL.Path, "/") {
-						index := name + "/index.html"
-						if indexInfo, ok := statStaticFile(filesystem, index); ok {
-							setStaticFileHeaders(w, filesystem, etags, cacheControl, index, indexInfo, false)
-						}
-					}
-				} else {
-					setStaticFileHeaders(w, filesystem, etags, cacheControl, name, info, false)
-				}
-			}
-		}
-		fileServer.ServeHTTP(w, r)
+		serveStaticFile(w, r, filesystem, fileServer, etags, cacheControl, directoryListings)
 	})
 }
 
+// staticDirHandler serves files from an on-disk directory. The directory is
+// opened as an os.Root on every request, so symlinks that resolve outside dir
+// are rejected and a directory created after route registration is still
+// served.
+func staticDirHandler(dir string, etags *staticETagCache, cacheControl func(string, bool) string, directoryListings func() bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			status := staticRootErrorStatus(err)
+			http.Error(w, http.StatusText(status), status)
+			return
+		}
+		defer func() { _ = root.Close() }()
+
+		filesystem := root.FS()
+		serveStaticFile(w, r, filesystem, http.FileServer(http.FS(filesystem)), etags, cacheControl, directoryListings)
+	})
+}
+
+// serveStaticFile serves a file from filesystem and adds ETag and cache
+// headers. Directory listings are served only when directoryListings reports
+// true; otherwise a directory without index.html returns 404.
+func serveStaticFile(w http.ResponseWriter, r *http.Request, filesystem fs.FS, fileServer http.Handler, etags *staticETagCache, cacheControl func(string, bool) string, directoryListings func() bool) {
+	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if name == "" {
+		name = "."
+	}
+
+	info, err := statStaticPath(filesystem, name)
+	if err != nil {
+		switch {
+		case errors.Is(err, fs.ErrNotExist), isRootEscapeError(err):
+			http.NotFound(w, r)
+		case errors.Is(err, fs.ErrPermission):
+			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+		default:
+			// Let FileServer produce its usual response for unexpected errors.
+			fileServer.ServeHTTP(w, r)
+		}
+		return
+	}
+
+	switch {
+	case name == ".":
+		// A directory root (for example /files/) is served as index.html.
+		if indexInfo, ok := statStaticFile(filesystem, "index.html"); ok {
+			setStaticFileHeaders(w, filesystem, etags, cacheControl, "index.html", indexInfo, false)
+		} else if !directoryListings() {
+			http.NotFound(w, r)
+			return
+		}
+	case info.IsDir():
+		index := path.Join(name, "index.html")
+		indexInfo, ok := statStaticFile(filesystem, index)
+		if ok {
+			// Serve the directory index rather than the directory itself.
+			// Without a trailing slash FileServer redirects first, so only
+			// add metadata for the successful response.
+			if strings.HasSuffix(r.URL.Path, "/") {
+				setStaticFileHeaders(w, filesystem, etags, cacheControl, index, indexInfo, false)
+			}
+		} else if !directoryListings() {
+			http.NotFound(w, r)
+			return
+		}
+	case !isIndexHTMLPath(name):
+		setStaticFileHeaders(w, filesystem, etags, cacheControl, name, info, false)
+	}
+	fileServer.ServeHTTP(w, r)
+}
+
+// staticRootErrorStatus maps an os.OpenRoot error to an HTTP status.
+func staticRootErrorStatus(err error) int {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return http.StatusNotFound
+	case errors.Is(err, fs.ErrPermission):
+		return http.StatusForbidden
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+// isRootEscapeError reports whether err is the os.Root error returned when a
+// path or symlink resolves outside the root. os.Root does not export the
+// error value, so match its documented message.
+func isRootEscapeError(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "path escapes from parent")
+}
+
 // statStaticPath returns info for an existing path, including a directory.
-func statStaticPath(filesystem fs.FS, name string) (fs.FileInfo, bool) {
+func statStaticPath(filesystem fs.FS, name string) (fs.FileInfo, error) {
 	file, err := filesystem.Open(name)
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 	defer func() { _ = file.Close() }()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, false
-	}
-	return info, true
+	return file.Stat()
 }
 
 // statStaticFile returns info for a regular file, or false when name is
 // missing or a directory.
 func statStaticFile(filesystem fs.FS, name string) (fs.FileInfo, bool) {
-	info, ok := statStaticPath(filesystem, name)
-	if !ok || info.IsDir() {
+	info, err := statStaticPath(filesystem, name)
+	if err != nil || info.IsDir() {
 		return nil, false
 	}
 	return info, true
@@ -832,6 +908,15 @@ func (r *defaultRouter) staticCacheControl() func(string, bool) string {
 			return ""
 		}
 		return cfg.StaticCacheControl(name, fallback)
+	}
+}
+
+// staticDirectoryListings returns a function that reads the router's current
+// directory listing policy, so SetConfig is honored even when called after
+// route registration.
+func (r *defaultRouter) staticDirectoryListings() func() bool {
+	return func() bool {
+		return r.config.get().StaticDirectoryListings
 	}
 }
 
@@ -867,66 +952,102 @@ func (r *defaultRouter) createStaticHandler(filesystem fs.FS, fallback bool, api
 	etags := newStaticETagCache()
 
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		r.handlerMu.RLock()
-		notFoundHandler := r.notFoundHandler
-		r.handlerMu.RUnlock()
+		r.serveStaticApp(w, req, filesystem, fileServer, etags, fallback, apiPrefixes, cacheControl, logger)
+	})
+}
 
-		// Security: reject any request whose raw path contains ".." before
-		// it can be resolved away by cleaning. fs.FS also enforces this at
-		// Open time via fs.ValidPath, but blocking early allows accurate logging.
-		if strings.Contains(req.URL.Path, "..") {
-			logger.Warn("Path traversal attempt blocked", log.F("path", req.URL.Path))
+// createStaticDirHandler serves a static web application from an on-disk
+// directory. The directory is opened as an os.Root on every request, so
+// symlinks that resolve outside dir are rejected and a directory created
+// after route registration is still served.
+func (r *defaultRouter) createStaticDirHandler(dir string, fallback bool, apiPrefixes []string, cacheControl func(string, bool) string) http.Handler {
+	logger := r.logger
+	etags := newStaticETagCache()
+
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			// An unavailable root is handled like a missing path, so the SPA
+			// fallback or the custom NotFound handler still applies.
+			r.serveNotFound(w, req)
+			return
+		}
+		defer func() { _ = root.Close() }()
+
+		filesystem := root.FS()
+		r.serveStaticApp(w, req, filesystem, http.FileServer(http.FS(filesystem)), etags, fallback, apiPrefixes, cacheControl, logger)
+	})
+}
+
+// serveNotFound serves the router's current NotFound handler.
+func (r *defaultRouter) serveNotFound(w http.ResponseWriter, req *http.Request) {
+	r.handlerMu.RLock()
+	notFoundHandler := r.notFoundHandler
+	r.handlerMu.RUnlock()
+	notFoundHandler.ServeHTTP(w, req)
+}
+
+// serveStaticApp serves a static web application request from filesystem.
+func (r *defaultRouter) serveStaticApp(w http.ResponseWriter, req *http.Request, filesystem fs.FS, fileServer http.Handler, etags *staticETagCache, fallback bool, apiPrefixes []string, cacheControl func(string, bool) string, logger log.Logger) {
+	r.handlerMu.RLock()
+	notFoundHandler := r.notFoundHandler
+	r.handlerMu.RUnlock()
+
+	// Security: reject any request whose raw path contains ".." before
+	// it can be resolved away by cleaning. fs.FS also enforces this at
+	// Open time via fs.ValidPath, but blocking early allows accurate logging.
+	if strings.Contains(req.URL.Path, "..") {
+		logger.Warn("Path traversal attempt blocked", log.F("path", req.URL.Path))
+		notFoundHandler.ServeHTTP(w, req)
+		return
+	}
+
+	cleanPath := path.Clean(req.URL.Path)
+
+	// Serve existing files first, including files under an apiPrefix. A
+	// prefix only suppresses the index.html fallback for missing paths, so
+	// "/assets/" can 404 missing assets while still serving real ones.
+	// Close immediately after stat - we only need to verify existence.
+	name := strings.TrimPrefix(cleanPath, "/")
+	if stat, ok := statStaticFile(filesystem, name); ok {
+		// http.FileServer redirects direct index.html requests to "./".
+		if !isIndexHTMLPath(name) {
+			if tag := etags.get(filesystem, name, stat); tag != "" {
+				w.Header().Set(httpx.HeaderETag, tag)
+			}
+			setStaticCacheControl(w, cacheControl, name, false)
+		}
+		fileServer.ServeHTTP(w, req)
+		return
+	}
+
+	// Missing paths under an API or asset prefix return 404 instead of
+	// falling back to the SPA shell.
+	for _, prefix := range apiPrefixes {
+		if hasPathPrefix(cleanPath, prefix) {
 			notFoundHandler.ServeHTTP(w, req)
 			return
 		}
+	}
 
-		cleanPath := path.Clean(req.URL.Path)
-
-		// Serve existing files first, including files under an apiPrefix. A
-		// prefix only suppresses the index.html fallback for missing paths, so
-		// "/assets/" can 404 missing assets while still serving real ones.
-		// Close immediately after stat - we only need to verify existence.
-		name := strings.TrimPrefix(cleanPath, "/")
-		if stat, ok := statStaticFile(filesystem, name); ok {
-			// http.FileServer redirects direct index.html requests to "./".
-			if !isIndexHTMLPath(name) {
-				if tag := etags.get(filesystem, name, stat); tag != "" {
-					w.Header().Set(httpx.HeaderETag, tag)
-				}
-				setStaticCacheControl(w, cacheControl, name, false)
+	if fallback {
+		if info, ok := statStaticFile(filesystem, "index.html"); ok {
+			if tag := etags.get(filesystem, "index.html", info); tag != "" {
+				w.Header().Set(httpx.HeaderETag, tag)
 			}
-			fileServer.ServeHTTP(w, req)
-			return
+			setStaticCacheControl(w, cacheControl, "index.html", true)
 		}
 
-		// Missing paths under an API or asset prefix return 404 instead of
-		// falling back to the SPA shell.
-		for _, prefix := range apiPrefixes {
-			if hasPathPrefix(cleanPath, prefix) {
-				notFoundHandler.ServeHTTP(w, req)
-				return
-			}
-		}
+		// Serve the SPA entry point. Restore the path so the server-level
+		// request logger and other outer middleware see the public path.
+		originalPath := req.URL.Path
+		req.URL.Path = "/"
+		defer func() { req.URL.Path = originalPath }()
+		fileServer.ServeHTTP(w, req)
+		return
+	}
 
-		if fallback {
-			if info, ok := statStaticFile(filesystem, "index.html"); ok {
-				if tag := etags.get(filesystem, "index.html", info); tag != "" {
-					w.Header().Set(httpx.HeaderETag, tag)
-				}
-				setStaticCacheControl(w, cacheControl, "index.html", true)
-			}
-
-			// Serve the SPA entry point. Restore the path so the server-level
-			// request logger and other outer middleware see the public path.
-			originalPath := req.URL.Path
-			req.URL.Path = "/"
-			defer func() { req.URL.Path = originalPath }()
-			fileServer.ServeHTTP(w, req)
-			return
-		}
-
-		notFoundHandler.ServeHTTP(w, req)
-	})
+	notFoundHandler.ServeHTTP(w, req)
 }
 
 // ServeMux returns the underlying http.ServeMux instance.

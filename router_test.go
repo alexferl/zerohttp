@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -1099,6 +1101,183 @@ func TestRouter_StaticFiles(t *testing.T) {
 		router.ServeHTTP(w, req)
 
 		zhtest.AssertWith(t, w).Status(http.StatusOK)
+	})
+}
+
+func TestRouter_StaticDirectoryListings(t *testing.T) {
+	t.Run("Files - disabled by default", func(t *testing.T) {
+		router := NewRouter()
+		router.Files("/static/", testFilesFS, "testdata/files")
+
+		req := httptest.NewRequest(http.MethodGet, "/static/listing/", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		zhtest.AssertWith(t, w).
+			Status(http.StatusNotFound).
+			BodyNotContains("child.txt")
+	})
+
+	t.Run("Files - enabled with config", func(t *testing.T) {
+		router := NewRouter()
+		router.Files("/static/", testFilesFS, "testdata/files")
+
+		// SetConfig after registration must still take effect.
+		cfg := DefaultConfig
+		cfg.StaticDirectoryListings = true
+		router.SetConfig(cfg)
+
+		req := httptest.NewRequest(http.MethodGet, "/static/listing/", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		zhtest.AssertWith(t, w).
+			Status(http.StatusOK).
+			BodyContains("child.txt")
+	})
+
+	t.Run("Files - directory index still served", func(t *testing.T) {
+		router := NewRouter()
+		router.Files("/static/", testFilesFS, "testdata/files")
+
+		req := httptest.NewRequest(http.MethodGet, "/static/docs/", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		zhtest.AssertWith(t, w).
+			Status(http.StatusOK).
+			BodyContains("docs index")
+	})
+
+	t.Run("FilesDir - disabled by default", func(t *testing.T) {
+		dir := t.TempDir()
+		zhtest.AssertNoError(t, os.Mkdir(filepath.Join(dir, "listing"), 0o755))
+		zhtest.AssertNoError(t, os.WriteFile(filepath.Join(dir, "listing", "child.txt"), []byte("child"), 0o644))
+
+		router := NewRouter()
+		router.FilesDir("/files/", dir)
+
+		for _, target := range []string{"/files/listing/", "/files/"} {
+			req := httptest.NewRequest(http.MethodGet, target, nil)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			zhtest.AssertWith(t, w).
+				Status(http.StatusNotFound).
+				BodyNotContains("child.txt")
+		}
+	})
+
+	t.Run("FilesDir - enabled with config", func(t *testing.T) {
+		dir := t.TempDir()
+		zhtest.AssertNoError(t, os.Mkdir(filepath.Join(dir, "listing"), 0o755))
+		zhtest.AssertNoError(t, os.WriteFile(filepath.Join(dir, "listing", "child.txt"), []byte("child"), 0o644))
+
+		router := NewRouter()
+		cfg := DefaultConfig
+		cfg.StaticDirectoryListings = true
+		router.SetConfig(cfg)
+		router.FilesDir("/files/", dir)
+
+		for target, entry := range map[string]string{
+			"/files/listing/": "child.txt",
+			"/files/":         "listing/",
+		} {
+			req := httptest.NewRequest(http.MethodGet, target, nil)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			zhtest.AssertWith(t, w).
+				Status(http.StatusOK).
+				BodyContains(entry)
+		}
+	})
+
+	t.Run("FilesDir - directory index still served", func(t *testing.T) {
+		router := NewRouter()
+		router.FilesDir("/files/", "testdata/files")
+
+		req := httptest.NewRequest(http.MethodGet, "/files/docs/", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		zhtest.AssertWith(t, w).
+			Status(http.StatusOK).
+			BodyContains("docs index")
+	})
+}
+
+func TestRouter_StaticSymlinkEscape(t *testing.T) {
+	outside := t.TempDir()
+	secretPath := filepath.Join(outside, "secret.txt")
+	zhtest.AssertNoError(t, os.WriteFile(secretPath, []byte("TOP SECRET"), 0o644))
+	outsideDir := filepath.Join(outside, "private")
+	zhtest.AssertNoError(t, os.Mkdir(outsideDir, 0o755))
+	zhtest.AssertNoError(t, os.WriteFile(filepath.Join(outsideDir, "private.txt"), []byte("PRIVATE"), 0o644))
+
+	root := t.TempDir()
+	zhtest.AssertNoError(t, os.WriteFile(filepath.Join(root, "inside.txt"), []byte("inside"), 0o644))
+	zhtest.AssertNoError(t, os.WriteFile(filepath.Join(root, "index.html"), []byte("spa index"), 0o644))
+
+	if err := os.Symlink(secretPath, filepath.Join(root, "leak.txt")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	zhtest.AssertNoError(t, os.Symlink(outsideDir, filepath.Join(root, "leakdir")))
+	zhtest.AssertNoError(t, os.Symlink("inside.txt", filepath.Join(root, "alias.txt")))
+
+	get := func(t *testing.T, router Router, target string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+
+	t.Run("FilesDir rejects escaping file symlink", func(t *testing.T) {
+		router := NewRouter()
+		router.FilesDir("/files/", root)
+
+		w := get(t, router, "/files/leak.txt")
+		zhtest.AssertEqual(t, http.StatusNotFound, w.Code)
+		zhtest.AssertNotContains(t, w.Body.String(), "TOP SECRET")
+	})
+
+	t.Run("FilesDir rejects escaping directory symlink", func(t *testing.T) {
+		router := NewRouter()
+		router.FilesDir("/files/", root)
+
+		w := get(t, router, "/files/leakdir/private.txt")
+		zhtest.AssertEqual(t, http.StatusNotFound, w.Code)
+		zhtest.AssertNotContains(t, w.Body.String(), "PRIVATE")
+	})
+
+	t.Run("FilesDir serves relative symlink inside root", func(t *testing.T) {
+		router := NewRouter()
+		router.FilesDir("/files/", root)
+
+		w := get(t, router, "/files/alias.txt")
+		zhtest.AssertWith(t, w).
+			Status(http.StatusOK).
+			Body("inside")
+	})
+
+	t.Run("StaticDir rejects escaping file symlink", func(t *testing.T) {
+		router := NewRouter()
+		router.StaticDir(root, false)
+
+		w := get(t, router, "/leak.txt")
+		zhtest.AssertEqual(t, http.StatusNotFound, w.Code)
+		zhtest.AssertNotContains(t, w.Body.String(), "TOP SECRET")
+	})
+
+	t.Run("StaticDir SPA fallback does not serve escape target", func(t *testing.T) {
+		router := NewRouter()
+		router.StaticDir(root, true)
+
+		w := get(t, router, "/leak.txt")
+		zhtest.AssertWith(t, w).
+			Status(http.StatusOK).
+			Body("spa index")
 	})
 }
 
@@ -2354,8 +2533,8 @@ func TestSetStaticCacheControlNil(t *testing.T) {
 }
 
 func TestStatStaticPath_StatError(t *testing.T) {
-	_, ok := statStaticPath(statErrorFS{}, "file")
-	zhtest.AssertFalse(t, ok)
+	_, err := statStaticPath(statErrorFS{}, "file")
+	zhtest.AssertNotNil(t, err)
 }
 
 func TestStaticInvalidEmbedDirPanics(t *testing.T) {
