@@ -68,7 +68,7 @@ must be marked as deferred here and scheduled for `v2.1`.
   - Scope: remove the split-brain logger where `Server.Logger` shadows the embedded router logger, and remove the misleading router configuration surface.
   - Depends on: LOG1 for the logger type.
   - Done when: one logger is configured per server, and routing options belong only to the router.
-  - Completed in:
+  - Completed in: #292
 
 - [ ] **API2. Split the Router interface**
   - Findings: `A-03`, `A-04`
