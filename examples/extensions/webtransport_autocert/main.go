@@ -9,11 +9,11 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/quic-go/quic-go/http3"
+	"github.com/quic-go/webtransport-go"
 	zh "go.zerohttp.dev/zerohttp/v2"
 	zautocert "go.zerohttp.dev/zerohttp/v2/extensions/autocert"
 	zwebtransport "go.zerohttp.dev/zerohttp/v2/extensions/webtransport"
-	"github.com/quic-go/quic-go/http3"
-	"github.com/quic-go/webtransport-go"
 	"golang.org/x/crypto/acme/autocert"
 )
 
@@ -67,25 +67,8 @@ func main() {
 		HostPolicy: autocert.HostWhitelist(*domain),
 	}
 
-	// Create zerohttp app with the x/crypto autocert manager directly.
-	app := zh.New(
-		zh.Config{
-			DisableDefaultMiddlewares: true,
-			Addr:                      ":80", // HTTP port for ACME challenges
-			TLS: zh.TLSConfig{
-				Addr: ":443", // HTTPS port
-			},
-			Extensions: zh.ExtensionsConfig{
-				AutocertManager: mgr,
-			},
-		},
-	)
-
 	// Create HTTP/3 server
-	h3 := &http3.Server{
-		Addr:    ":443",
-		Handler: app,
-	}
+	h3 := &http3.Server{Addr: ":443"}
 
 	// Create WebTransport server
 	wt := &webtransport.Server{
@@ -99,8 +82,21 @@ func main() {
 	// Wrap the server to implement WebTransportServerWithAutocert
 	wtServer := &webtransportAutocertServer{server: wt}
 
-	// Set WebTransport server - zerohttp will start it automatically
-	app.SetWebTransportServer(wtServer)
+	// Create zerohttp app with the x/crypto autocert manager directly.
+	app := zh.New(
+		zh.Config{
+			DisableDefaultMiddlewares: true,
+			Addr:                      ":80", // HTTP port for ACME challenges
+			TLS: zh.TLSConfig{
+				Addr: ":443", // HTTPS port
+			},
+			Extensions: zh.ExtensionsConfig{
+				AutocertManager:    mgr,
+				WebTransportServer: wtServer,
+			},
+		},
+	)
+	h3.Handler = app
 
 	// Serve the HTML client
 	app.GET("/", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {

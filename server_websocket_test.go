@@ -74,23 +74,13 @@ func TestWebSocketConnInterface(t *testing.T) {
 	var _ websocket.Upgrader = (*mockWebSocketUpgrader)(nil)
 }
 
-func TestServerWebSocketUpgrader(t *testing.T) {
-	// Test that WebSocket upgrader can be set and retrieved
+func TestServerWebSocketUpgraderDefault(t *testing.T) {
 	app := New()
-
-	// Initially should be nil
 	zhtest.AssertNil(t, app.WebSocketUpgrader())
-
-	// Set upgrader
-	mockUpgrader := &mockWebSocketUpgrader{}
-	app.SetWebSocketUpgrader(mockUpgrader)
-
-	// Should be retrievable
-	zhtest.AssertEqual(t, mockUpgrader, app.WebSocketUpgrader())
 }
 
 func TestServerWithWebSocketUpgrader(t *testing.T) {
-	// Test that WebSocket upgrader can be set via config option
+	// Test that WebSocket upgrader configured at construction is retrievable
 	mockUpgrader := &mockWebSocketUpgrader{}
 	app := New(Config{Extensions: ExtensionsConfig{WebSocketUpgrader: mockUpgrader}})
 

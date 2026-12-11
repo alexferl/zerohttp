@@ -15,9 +15,8 @@ import (
 
 func TestServer_Shutdown_WithWebTransportError(t *testing.T) {
 	// Test WebTransport close error logging path
-	server := New()
 	wtServer := &mockWebTransportServerWithCloseError{}
-	server.SetWebTransportServer(wtServer)
+	server := New(Config{Extensions: ExtensionsConfig{WebTransportServer: wtServer}})
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -57,9 +56,11 @@ func TestServer_StartAutoTLS_WithWebTransportAutocert(t *testing.T) {
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
-		Extensions: ExtensionsConfig{AutocertManager: mgr},
+		Extensions: ExtensionsConfig{
+			AutocertManager:    mgr,
+			WebTransportServer: wtServer,
+		},
 	})
-	server.SetWebTransportServer(wtServer)
 	cleanupServer(t, server)
 
 	// Run StartAutoTLS in a goroutine since it blocks
@@ -98,8 +99,10 @@ func TestServer_StartAutoTLS_WithWebTransportNoAutocert(t *testing.T) {
 	mgr := &mockAutocertManager{}
 	wtServer := &mockWebTransportServer{} // This doesn't implement WebTransportServerWithAutocert
 
-	server := New(Config{Extensions: ExtensionsConfig{AutocertManager: mgr}})
-	server.SetWebTransportServer(wtServer)
+	server := New(Config{Extensions: ExtensionsConfig{
+		AutocertManager:    mgr,
+		WebTransportServer: wtServer,
+	}})
 	cleanupServer(t, server)
 
 	// Run StartAutoTLS in a goroutine since it blocks
@@ -120,9 +123,8 @@ func TestServer_StartAutoTLS_WithWebTransportNoAutocert(t *testing.T) {
 
 func TestServer_ListenAndServeTLS_WithWebTransport(t *testing.T) {
 	// Test WebTransport startup in ListenAndServeTLS
-	server := New()
 	mockWT := &mockWebTransportServer{}
-	server.SetWebTransportServer(mockWT)
+	server := New(Config{Extensions: ExtensionsConfig{WebTransportServer: mockWT}})
 
 	certFile, keyFile := writeTestCertFiles(t)
 
@@ -156,6 +158,7 @@ func TestServer_ListenAndServeTLS_WithWebTransport(t *testing.T) {
 func TestServer_Start_WithWebTransport(t *testing.T) {
 	certFile, keyFile := writeTestCertFiles(t)
 
+	mockWT := &mockWebTransportServer{}
 	server := New(Config{
 		Addr: "127.0.0.1:0",
 		TLS: TLSConfig{
@@ -163,10 +166,8 @@ func TestServer_Start_WithWebTransport(t *testing.T) {
 			CertFile: certFile,
 			KeyFile:  keyFile,
 		},
+		Extensions: ExtensionsConfig{WebTransportServer: mockWT},
 	})
-
-	mockWT := &mockWebTransportServer{}
-	server.SetWebTransportServer(mockWT)
 
 	done := make(chan struct{})
 	go func() {
@@ -220,16 +221,7 @@ func (m *mockWebTransportServer) Close() error {
 	return nil
 }
 
-func TestServer_SetWebTransportServer(t *testing.T) {
-	server := New()
-	mockWT := &mockWebTransportServer{}
-
-	server.SetWebTransportServer(mockWT)
-
-	zhtest.AssertEqual(t, mockWT, server.webTransportServer)
-}
-
-func TestServer_SetWebTransportServer_WithConfig(t *testing.T) {
+func TestServer_WebTransportServer(t *testing.T) {
 	mockWT := &mockWebTransportServer{}
 	server := New(Config{Extensions: ExtensionsConfig{WebTransportServer: mockWT}})
 
@@ -237,9 +229,8 @@ func TestServer_SetWebTransportServer_WithConfig(t *testing.T) {
 }
 
 func TestServer_Close_WithWebTransport(t *testing.T) {
-	server := New()
 	mockWT := &mockWebTransportServer{}
-	server.SetWebTransportServer(mockWT)
+	server := New(Config{Extensions: ExtensionsConfig{WebTransportServer: mockWT}})
 
 	err := server.Close()
 	zhtest.AssertNoError(t, err)
@@ -247,9 +238,8 @@ func TestServer_Close_WithWebTransport(t *testing.T) {
 }
 
 func TestServer_Shutdown_WithWebTransport(t *testing.T) {
-	server := New()
 	mockWT := &mockWebTransportServer{}
-	server.SetWebTransportServer(mockWT)
+	server := New(Config{Extensions: ExtensionsConfig{WebTransportServer: mockWT}})
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()

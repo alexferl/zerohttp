@@ -7,11 +7,11 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/quic-go/quic-go/http3"
 	zh "go.zerohttp.dev/zerohttp/v2"
 	zautocert "go.zerohttp.dev/zerohttp/v2/extensions/autocert"
 	zhttp3 "go.zerohttp.dev/zerohttp/v2/extensions/http3"
 	"go.zerohttp.dev/zerohttp/v2/httpx"
-	"github.com/quic-go/quic-go/http3"
 	"golang.org/x/crypto/acme/autocert"
 )
 
@@ -68,6 +68,10 @@ func main() {
 		HostPolicy: autocert.HostWhitelist(*domain),
 	}
 
+	// Create HTTP/3 server with autocert support. The handler is set after
+	// construction because it needs the zerohttp app.
+	h3Server := &http3AutocertServer{server: &http3.Server{Addr: ":443"}}
+
 	// Create zerohttp server with the x/crypto autocert manager directly.
 	app := zh.New(
 		zh.Config{
@@ -77,9 +81,11 @@ func main() {
 			},
 			Extensions: zh.ExtensionsConfig{
 				AutocertManager: manager,
+				HTTP3Server:     h3Server,
 			},
 		},
 	)
+	h3Server.server.Handler = app
 
 	// Add Alt-Svc header to advertise HTTP/3 support
 	app.Use(func(next http.Handler) http.Handler {
@@ -95,15 +101,6 @@ func main() {
 		_, err := w.Write([]byte("Hello over HTTP/3!\n"))
 		return err
 	}))
-
-	// Create HTTP/3 server with autocert support
-	h3Server := &http3AutocertServer{
-		server: &http3.Server{
-			Addr:    ":443",
-			Handler: app,
-		},
-	}
-	app.SetHTTP3Server(h3Server)
 
 	// Start server with AutoTLS (HTTP, HTTPS, and HTTP/3)
 	// This starts:

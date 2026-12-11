@@ -68,5 +68,5 @@ This allows you to inject [quic-go/http3](https://github.com/quic-go/quic-go) or
 - HTTP/3 requires TLS (QUIC uses TLS 1.3)
 - You can run HTTP/3 alongside HTTP/1 and HTTP/2 on the same port (QUIC handles this)
 - The zerohttp `Shutdown()` method will gracefully shut down all servers including HTTP/3
-- The `SetHTTP3Server()` method allows injecting the HTTP/3 server after creating the zerohttp instance
+- Set `Extensions.HTTP3Server` when constructing the server to inject an HTTP/3 implementation
 - Implement `HTTP3ServerWithAutocert` for automatic Let's Encrypt certificate support

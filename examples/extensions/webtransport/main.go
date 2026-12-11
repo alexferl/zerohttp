@@ -8,14 +8,28 @@ import (
 	"net/http"
 	"time"
 
-	zh "go.zerohttp.dev/zerohttp/v2"
-	"go.zerohttp.dev/zerohttp/v2/httpx"
 	"github.com/quic-go/quic-go/http3"
 	"github.com/quic-go/webtransport-go"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 func main() {
 	certFile, keyFile := "localhost+2.pem", "localhost+2-key.pem"
+
+	h3 := &http3.Server{
+		Addr: ":8443",
+		TLSConfig: &tls.Config{
+			NextProtos: []string{"h3"},
+		},
+	}
+
+	wtServer := &webtransport.Server{
+		H3:          h3,
+		CheckOrigin: func(r *http.Request) bool { return true },
+	}
+
+	webtransport.ConfigureHTTP3Server(h3)
 
 	app := zh.New(
 		zh.Config{
@@ -25,24 +39,12 @@ func main() {
 				CertFile: certFile,
 				KeyFile:  keyFile,
 			},
+			Extensions: zh.ExtensionsConfig{
+				WebTransportServer: wtServer,
+			},
 		},
 	)
-
-	h3 := &http3.Server{
-		Addr: ":8443",
-		TLSConfig: &tls.Config{
-			NextProtos: []string{"h3"},
-		},
-		Handler: app,
-	}
-
-	wtServer := &webtransport.Server{
-		H3:          h3,
-		CheckOrigin: func(r *http.Request) bool { return true },
-	}
-
-	webtransport.ConfigureHTTP3Server(h3)
-	app.SetWebTransportServer(wtServer)
+	h3.Handler = app
 
 	app.GET("/", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Add(httpx.HeaderAltSvc, `h3=":8443"; ma=86400`)

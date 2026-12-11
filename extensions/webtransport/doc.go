@@ -18,11 +18,13 @@
 //	    "github.com/quic-go/webtransport-go"
 //	)
 //
-//	app := zh.New()
-//	wtServer := &webtransport.Server{
-//	    H3: &http3.Server{Addr: ":443", Handler: app},
-//	}
-//	app.SetWebTransportServer(wtServer)
+//	h3 := &http3.Server{Addr: ":443"}
+//	wtServer := &webtransport.Server{H3: h3}
+//	app := zh.New(zh.Config{
+//	    TLS:        zh.TLSConfig{Addr: ":443"},
+//	    Extensions: zh.ExtensionsConfig{WebTransportServer: wtServer},
+//	})
+//	h3.Handler = app
 //
 //	// WebTransport starts automatically with TLS
 //	log.Fatal(app.StartTLS("cert.pem", "key.pem"))

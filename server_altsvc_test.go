@@ -153,7 +153,7 @@ func TestServer_AltSvcCustomConfig(t *testing.T) {
 	zhtest.AssertEqual(t, `h3=":9443"; ma=3600`, rec.Header().Get(httpx.HeaderAltSvc))
 }
 
-func TestServer_AltSvcAfterSetHTTP3Server(t *testing.T) {
+func TestServer_AltSvcWithoutHTTP3Server(t *testing.T) {
 	s := New(Config{
 		TLS: TLSConfig{
 			Addr:     "localhost:8443",
@@ -165,12 +165,6 @@ func TestServer_AltSvcAfterSetHTTP3Server(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.tlsServer.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	zhtest.AssertEqual(t, "", rec.Header().Get(httpx.HeaderAltSvc))
-
-	s.SetHTTP3Server(&mockHTTP3Server{})
-
-	rec = httptest.NewRecorder()
-	s.tlsServer.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	zhtest.AssertEqual(t, `h3=":8443"; ma=86400`, rec.Header().Get(httpx.HeaderAltSvc))
 }
 
 func TestServer_AltSvcHandlerOverride(t *testing.T) {
