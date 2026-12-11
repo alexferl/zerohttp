@@ -78,18 +78,3 @@ func (s *Server) ListenAndServeHTTP3(certFile, keyFile string) error {
 func (s *Server) StartHTTP3(certFile, keyFile string) error {
 	return s.ListenAndServeHTTP3(certFile, keyFile)
 }
-
-// SetHTTP3Server sets the HTTP/3 server instance. This can be used to inject
-// an HTTP/3 implementation (e.g., quic-go/http3) after creating the server.
-//
-// The HTTP/3 server will be started automatically when ListenAndServeTLS or StartTLS
-// is called. You don't need to call ListenAndServeTLS on the HTTP/3 server yourself.
-//
-// Parameters:
-//   - server: An HTTP/3 server instance implementing the HTTP3Server interface
-func (s *Server) SetHTTP3Server(server http3.Server) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.http3Server = server
-	s.altSvcHeader = buildAltSvcHeader(server, s.altSvc, s.tlsOptions.Addr)
-}

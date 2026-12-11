@@ -798,25 +798,6 @@ func (s *Server) Logger() *slog.Logger {
 	return s.logger
 }
 
-// SetValidator sets the struct validator instance. This can be used to inject
-// a custom validation implementation (e.g., go-playground/validator/v10) after
-// creating the server. If nil, the default built-in validator will be used.
-//
-// Example:
-//
-//	import "github.com/go-playground/validator/v10"
-//
-//	app := zerohttp.New()
-//	app.SetValidator(&myValidator{v: validator.New()})
-//
-// Parameters:
-//   - validator: A validator instance implementing the Validator interface
-func (s *Server) SetValidator(validator Validator) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.validator = validator
-}
-
 // Validator returns the configured struct validator (if any).
 // Returns nil if no custom validator has been configured - in this case,
 // the default built-in validator (zh.V) should be used.
@@ -1396,9 +1377,7 @@ func (s *Server) buildHandler() http.Handler {
 	s.mu.RUnlock()
 
 	// Install the configured validator in each request context so
-	// BindAndValidate and OpenAPI typed handlers use it. The validator is read
-	// per request because SetValidator can replace it after the server is
-	// built.
+	// BindAndValidate and OpenAPI typed handlers use it.
 	router := s.serverRouter
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.RLock()

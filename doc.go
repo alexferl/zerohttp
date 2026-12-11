@@ -497,12 +497,14 @@
 //
 // HTTP/3 support over QUIC:
 //
-//	h3Server := &http3.Server{
-//	    Addr:    ":443",
-//	    Handler: app,
-//	}
+//	h3Server := &http3.Server{Addr: ":443"}
 //
-//	app.SetHTTP3Server(h3Server)
+//	app := zh.New(zh.Config{
+//	    TLS:        zh.TLSConfig{Addr: ":443"},
+//	    Extensions: zh.ExtensionsConfig{HTTP3Server: h3Server},
+//	})
+//	h3Server.Handler = app
+//
 //	app.StartTLS("cert.pem", "key.pem") // HTTP/3 starts automatically
 //
 // HTTPS responses advertise the HTTP/3 server automatically with an Alt-Svc
@@ -559,11 +561,16 @@
 //
 // Low-latency bidirectional communication over HTTP/3:
 //
-//	h3 := &http3.Server{Addr: ":8443", Handler: app}
+//	h3 := &http3.Server{Addr: ":8443"}
 //	wtServer := &webtransport.Server{H3: h3, CheckOrigin: func(r *http.Request) bool { return true }}
 //	webtransport.ConfigureHTTP3Server(h3)
 //
-//	app.SetWebTransportServer(wtServer)
+//	app := zh.New(zh.Config{
+//	    TLS:        zh.TLSConfig{Addr: ":8443"},
+//	    Extensions: zh.ExtensionsConfig{WebTransportServer: wtServer},
+//	})
+//	h3.Handler = app
+//
 //	app.ListenAndServeTLS("cert.pem", "key.pem")
 //
 // # Configuration

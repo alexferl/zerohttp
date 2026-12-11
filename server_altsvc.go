@@ -43,8 +43,8 @@ func buildAltSvcHeader(server http3.Server, cfg HTTP3AltSvcConfig, tlsAddr strin
 }
 
 // withAltSvc wraps next so HTTPS responses advertise the configured HTTP/3
-// server. The header value is read under the server lock so a later
-// SetHTTP3Server call is reflected.
+// server. The header value is computed once at construction and read under
+// the server lock.
 func (s *Server) withAltSvc(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.RLock()

@@ -114,6 +114,36 @@ handler := versioningMiddleware(app)
 The router cannot be replaced after `zh.New`, so routing and introspection
 always observe the same router.
 
+### Extension configuration
+
+Extension setters are removed. Configure extensions once through
+`Config.Extensions`, or through the dedicated config field where one exists:
+
+| v1 | v2 |
+|---|---|
+| `server.SetHTTP3Server(h3Server)` | `Config.Extensions.HTTP3Server` |
+| `server.SetWebTransportServer(wtServer)` | `Config.Extensions.WebTransportServer` |
+| `server.SetWebSocketUpgrader(upgrader)` | `Config.Extensions.WebSocketUpgrader` |
+| `server.SetSSEProvider(provider)` | `Config.Extensions.SSEProvider` |
+| `server.SetValidator(v)` | `Config.Validator` |
+
+Extensions that need the server as their handler are created first and wired
+in two steps:
+
+```go
+h3Server := &http3.Server{Addr: ":443"}
+app := zh.New(zh.Config{
+    TLS:        zh.TLSConfig{Addr: ":443"},
+    Extensions: zh.ExtensionsConfig{HTTP3Server: h3Server},
+})
+h3Server.Handler = app
+```
+
+The getters (`Server.WebSocketUpgrader()`, `Server.SSEProvider()`, and
+`Server.Validator()`) still report the configured implementations. Because
+extensions cannot change after construction, the data plane and lifecycle
+methods always observe the same instances.
+
 ### Standard library adapter
 
 `log.StdLogger` still returns a `*log.Logger`, but it now accepts a

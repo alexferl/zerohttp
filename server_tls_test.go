@@ -169,9 +169,11 @@ func TestStartAutoTLS_HTTPReadyGatesWarmUp(t *testing.T) {
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
-		Extensions: ExtensionsConfig{AutocertManager: mgr},
+		Extensions: ExtensionsConfig{
+			AutocertManager: mgr,
+			HTTP3Server:     h3Server,
+		},
 	})
-	server.SetHTTP3Server(h3Server)
 	cleanupServer(t, server)
 
 	// Start in goroutine
@@ -217,10 +219,12 @@ func TestStartAutoTLS_SyncOnceSignalsOnce(t *testing.T) {
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
-		Extensions: ExtensionsConfig{AutocertManager: mgr},
+		Extensions: ExtensionsConfig{
+			AutocertManager:    mgr,
+			HTTP3Server:        h3Server,
+			WebTransportServer: wtServer,
+		},
 	})
-	server.SetHTTP3Server(h3Server)
-	server.SetWebTransportServer(wtServer)
 	cleanupServer(t, server)
 
 	// Start in goroutine
@@ -243,18 +247,19 @@ func TestStartAutoTLS_SyncOnceSignalsOnce(t *testing.T) {
 func TestStartAutoTLS_MultipleConsumersUnblock(t *testing.T) {
 	mgr := &mockAutocertManager{}
 
+	h3Server := &mockHTTP3ServerWithAutocert{}
+	wtServer := &mockWebTransportServerWithAutocert{}
 	server := New(Config{
 		Addr: "localhost:0",
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
-		Extensions: ExtensionsConfig{AutocertManager: mgr},
+		Extensions: ExtensionsConfig{
+			AutocertManager:    mgr,
+			HTTP3Server:        h3Server,
+			WebTransportServer: wtServer,
+		},
 	})
-
-	h3Server := &mockHTTP3ServerWithAutocert{}
-	wtServer := &mockWebTransportServerWithAutocert{}
-	server.SetHTTP3Server(h3Server)
-	server.SetWebTransportServer(wtServer)
 	cleanupServer(t, server)
 
 	// Start in goroutine
@@ -297,9 +302,11 @@ func TestStartAutoTLS_WarmUpTimeout(t *testing.T) {
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
-		Extensions: ExtensionsConfig{AutocertManager: mgr},
+		Extensions: ExtensionsConfig{
+			AutocertManager: mgr,
+			HTTP3Server:     h3Server,
+		},
 	})
-	server.SetHTTP3Server(h3Server)
 	cleanupServer(t, server)
 
 	// Start should not panic even when warm-up times out
@@ -369,9 +376,11 @@ func TestStartAutoTLS_EmptyHostnames(t *testing.T) {
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
-		Extensions: ExtensionsConfig{AutocertManager: mgr},
+		Extensions: ExtensionsConfig{
+			AutocertManager: mgr,
+			HTTP3Server:     h3Server,
+		},
 	})
-	server.SetHTTP3Server(h3Server)
 	cleanupServer(t, server)
 
 	go func() {
@@ -392,9 +401,11 @@ func TestStartAutoTLS_NoHostnamesProvider(t *testing.T) {
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
-		Extensions: ExtensionsConfig{AutocertManager: mgr},
+		Extensions: ExtensionsConfig{
+			AutocertManager: mgr,
+			HTTP3Server:     h3Server,
+		},
 	})
-	server.SetHTTP3Server(h3Server)
 	cleanupServer(t, server)
 
 	go func() {
@@ -414,9 +425,11 @@ func TestStartAutoTLS_NoHTTPServer(t *testing.T) {
 		TLS: TLSConfig{
 			Addr: "localhost:0",
 		},
-		Extensions: ExtensionsConfig{AutocertManager: mgr},
+		Extensions: ExtensionsConfig{
+			AutocertManager: mgr,
+			HTTP3Server:     h3Server,
+		},
 	})
-	server.SetHTTP3Server(h3Server)
 
 	// Manually set server to nil to simulate no HTTP server
 	server.server = nil

@@ -1,34 +1,9 @@
-// This file provides SSE provider configuration. See [Server.SetSSEProvider] and [Server.SSEProvider].
+// This file provides access to the SSE provider configured through
+// [ExtensionsConfig.SSEProvider].
 
 package zerohttp
 
 import "go.zerohttp.dev/zerohttp/v2/sse"
-
-// SetSSEProvider sets the SSE provider instance. This can be used to inject
-// an SSE implementation after creating the server.
-//
-// Users can implement their own SSE provider or use the built-in stdlib provider:
-//
-//	app := zerohttp.New()
-//	app.SetSSEProvider(zh.NewDefaultProvider())
-//
-//	app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-//	    provider := app.SSEProvider()
-//	    sse, err := provider.New(w, r)
-//	    if err != nil {
-//	        return err
-//	    }
-//	    defer sse.Close()
-//	    // ... stream events ...
-//	}))
-//
-// Parameters:
-//   - provider: An SSE provider instance implementing the SSEProvider interface
-func (s *Server) SetSSEProvider(provider sse.Provider) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.sseProvider = provider
-}
 
 // SSEProvider returns the configured SSE provider (if any).
 // Returns nil if no SSE provider has been configured.

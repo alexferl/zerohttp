@@ -4,13 +4,15 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/quic-go/quic-go/http3"
 	zh "go.zerohttp.dev/zerohttp/v2"
 	"go.zerohttp.dev/zerohttp/v2/httpx"
-	"github.com/quic-go/quic-go/http3"
 )
 
 func main() {
 	certFile, keyFile := "localhost+2.pem", "localhost+2-key.pem"
+
+	h3Server := &http3.Server{Addr: ":8443"}
 
 	app := zh.New(
 		zh.Config{
@@ -19,8 +21,12 @@ func main() {
 				CertFile: certFile,
 				KeyFile:  keyFile,
 			},
+			Extensions: zh.ExtensionsConfig{
+				HTTP3Server: h3Server,
+			},
 		},
 	)
+	h3Server.Handler = app
 
 	// Add Alt-Svc header middleware to advertise HTTP/3
 	app.Use(func(next http.Handler) http.Handler {
@@ -35,13 +41,6 @@ func main() {
 		_, err := w.Write([]byte("Hello over HTTP/3!\n"))
 		return err
 	}))
-
-	// Create HTTP/3 server using quic-go
-	h3Server := &http3.Server{
-		Addr:    ":8443",
-		Handler: app,
-	}
-	app.SetHTTP3Server(h3Server)
 
 	// Start HTTPS server - HTTP/3 starts automatically!
 	log.Fatal(app.StartTLS(certFile, keyFile))

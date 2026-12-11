@@ -447,15 +447,16 @@ func TestServer_Start_WithCertLoading(t *testing.T) {
 
 func TestServer_Start_PassesCertFilesToQUICServer(t *testing.T) {
 	certFile, keyFile := writeTestCertFiles(t)
-	server := New(Config{TLS: TLSConfig{
-		Addr:     "localhost:0",
-		CertFile: certFile,
-		KeyFile:  keyFile,
-	}})
-	server.server = nil // Disable HTTP server
-
 	h3Server := &mockHTTP3Server{}
-	server.SetHTTP3Server(h3Server)
+	server := New(Config{
+		TLS: TLSConfig{
+			Addr:     "localhost:0",
+			CertFile: certFile,
+			KeyFile:  keyFile,
+		},
+		Extensions: ExtensionsConfig{HTTP3Server: h3Server},
+	})
+	server.server = nil // Disable HTTP server
 
 	done := make(chan struct{})
 	go func() {
@@ -619,9 +620,9 @@ func TestServerValidator(t *testing.T) {
 	// Initially should be nil
 	zhtest.AssertNil(t, app.Validator())
 
-	// Set validator
+	// Configure a validator before construction.
 	mockVal := &mockValidator{}
-	app.SetValidator(mockVal)
+	app = New(Config{Validator: mockVal})
 
 	// Should be retrievable
 	zhtest.AssertEqual(t, mockVal, app.Validator())
@@ -1029,9 +1030,11 @@ func TestServer_StartAutoTLS_AppliesTLSOptionsToH3(t *testing.T) {
 			Addr:                   "localhost:0",
 			SessionTicketsDisabled: true,
 		},
-		Extensions: ExtensionsConfig{AutocertManager: &mockAutocertManager{}},
+		Extensions: ExtensionsConfig{
+			AutocertManager: &mockAutocertManager{},
+			HTTP3Server:     h3,
+		},
 	})
-	server.SetHTTP3Server(h3)
 
 	go func() {
 		_ = server.StartAutoTLS()

@@ -68,8 +68,8 @@ zerohttp ships with a built-in validator supporting common rules, including
 `gte`, `lte`, and numeric comparisons. Validation errors include the field and
 message, which is what the automatic 422 response renders.
 
-You can swap the validator through `zh.Config.Validator` or
-`Server.SetValidator` if you prefer a different implementation. The configured
+You can swap the validator through `zh.Config.Validator` if you prefer a
+different implementation. The configured
 validator applies to `zh.BindAndValidate` and typed OpenAPI handlers on that
 server. Call `zh.ValidatorForRequest(r)` to use the same validator in your own
 code; it falls back to the package-level `zh.Validate` when no custom validator

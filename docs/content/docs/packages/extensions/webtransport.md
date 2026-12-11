@@ -27,16 +27,18 @@ import (
     wt "github.com/quic-go/webtransport-go"
 )
 
-app := zh.New()
-wtServer := &wt.Server{
-    H3: &quichttp3.Server{Addr: ":443", Handler: app},
-}
-app.SetWebTransportServer(wtServer)
+h3 := &quichttp3.Server{Addr: ":443"}
+wtServer := &wt.Server{H3: h3}
+app := zh.New(zh.Config{
+    TLS:        zh.TLSConfig{Addr: ":443"},
+    Extensions: zh.ExtensionsConfig{WebTransportServer: wtServer},
+})
+h3.Handler = app
 
 log.Fatal(app.StartTLS("cert.pem", "key.pem"))
 ```
 
-Setting `Extensions.WebTransportServer` at construction is equivalent to `SetWebTransportServer`. The server starts automatically with TLS; you do not call its `ListenAndServeTLS` yourself.
+The WebTransport server is configured once at construction through `Extensions.WebTransportServer`. It starts automatically with TLS; you do not call its `ListenAndServeTLS` yourself.
 
 ## Relationship to HTTP/3
 

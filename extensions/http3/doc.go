@@ -13,12 +13,12 @@
 //	    quichttp3 "github.com/quic-go/quic-go/http3"
 //	)
 //
-//	app := zh.New()
-//	h3Server := &quichttp3.Server{
-//	    Addr:    ":443",
-//	    Handler: app,
-//	}
-//	app.SetHTTP3Server(h3Server)
+//	h3Server := &quichttp3.Server{Addr: ":443"}
+//	app := zh.New(zh.Config{
+//	    TLS:        zh.TLSConfig{Addr: ":443"},
+//	    Extensions: zh.ExtensionsConfig{HTTP3Server: h3Server},
+//	})
+//	h3Server.Handler = app
 //
 //	// Start with TLS - HTTP/3 starts automatically alongside HTTPS
 //	log.Fatal(app.StartTLS("cert.pem", "key.pem"))
