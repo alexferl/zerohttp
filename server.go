@@ -295,6 +295,7 @@ type Server struct {
 var _ Router = (*Server)(nil)
 
 // New creates and configures a new Server instance with the provided Config.
+// It accepts zero or one Config and panics when more than one is supplied.
 // It initializes the server with sensible defaults that can be overridden
 // using the provided Config.
 //
