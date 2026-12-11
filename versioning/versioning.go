@@ -40,8 +40,8 @@
 package versioning
 
 import (
-	"embed"
 	"io"
+	"io/fs"
 	"mime"
 	"net/http"
 	"net/url"
@@ -765,19 +765,19 @@ func (g *group) Group(fn func(zerohttp.Router)) {
 	})
 }
 
-func (g *group) Files(prefix string, embedFS embed.FS, dir string) {
-	g.Router.Files(g.path(prefix), embedFS, dir)
+func (g *group) Files(prefix string, fsys fs.FS, dir string) {
+	g.Router.Files(g.path(prefix), fsys, dir)
 }
 
 func (g *group) FilesDir(prefix, dir string) {
 	g.Router.FilesDir(g.path(prefix), dir)
 }
 
-func (g *group) Static(embed.FS, string, bool, ...string) {
+func (g *group) Static(fs.FS, string, zerohttp.StaticConfig) {
 	panic("versioning: Static is not supported on a version group; use Files or register it on the parent router")
 }
 
-func (g *group) StaticDir(string, bool, ...string) {
+func (g *group) StaticDir(string, zerohttp.StaticConfig) {
 	panic("versioning: StaticDir is not supported on a version group; use FilesDir or register it on the parent router")
 }
 

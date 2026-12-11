@@ -168,10 +168,11 @@ type Config struct {
 
 	// StaticDirectoryListings enables directory listings for on-disk and
 	// embedded directories served by Files and FilesDir when the directory
-	// has no index.html. When false, such requests return 404.
+	// has no index.html. When false, such requests use the router's NotFound
+	// handler.
 	//
-	// Static and StaticDir never list directories: they serve index.html or
-	// the NotFound handler.
+	// Static and StaticDir never list directories: they serve index.html, the
+	// SPA fallback, or the NotFound handler.
 	// Default: false
 	StaticDirectoryListings bool
 

@@ -245,6 +245,32 @@ The `MuxProvider` interface and `Router.ServeMux()` are removed. Registering
 routes on the raw mux bypassed route tracking, introspection, and 404/405
 decisions. Use the router's route methods instead.
 
+### Static file serving
+
+`Files` and `Static` accept any `fs.FS`, so `embed.FS`, `os.DirFS`, and other
+implementations work. `dir` selects a subdirectory within the filesystem; an
+empty string or "." serves the root. Use `fs.Sub` or the `dir` argument when
+the filesystem contains a subdirectory. When serving disk-backed files, prefer
+`FilesDir` and `StaticDir`: they open the directory with `os.Root`, so symlinks
+cannot escape the served directory. A plain `os.DirFS` follows symlinks outside
+the root.
+
+`Static` and `StaticDir` replace the positional fallback boolean and variadic
+API prefixes with `StaticConfig`:
+
+```go
+app.StaticDir("./dist", zh.StaticConfig{
+    Fallback:    true,
+    APIPrefixes: []string{"/api/", "/assets/"},
+})
+```
+
+Static serving now resolves `index.html` for the filesystem root and for
+nested directories before considering SPA fallback or NotFound. Missing files
+served by `Files` and `FilesDir` use the router's NotFound handler. Legitimate
+file names containing `..` are served normally; path traversal is rejected by
+filesystem path cleaning and `os.Root`.
+
 ### Server lifecycle
 
 `Start` now takes a context and is the only high-level entry point. It runs the

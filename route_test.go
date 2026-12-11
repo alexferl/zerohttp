@@ -119,7 +119,7 @@ func TestRouter_Routes_Static(t *testing.T) {
 
 	router := NewRouter()
 	router.FilesDir("/static", dir)
-	router.StaticDir(dir, true)
+	router.StaticDir(dir, StaticConfig{Fallback: true})
 
 	want := []Route{
 		{Method: http.MethodGet, Pattern: "/", Middleware: 0},

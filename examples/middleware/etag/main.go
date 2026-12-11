@@ -42,7 +42,7 @@ func main() {
 
 	// Serve static files with file-based ETags
 	// The middleware will handle ETag generation for these too
-	app.StaticDir("./static", false)
+	app.StaticDir("./static", zh.StaticConfig{})
 
 	// Custom file handler with file-based ETag
 	app.GET("/file/{name}", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {

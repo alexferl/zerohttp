@@ -624,10 +624,10 @@ func TestGroup_StaticPanics(t *testing.T) {
 	v1 := v.Group(app, "v1")
 
 	zhtest.AssertPanic(t, func() {
-		v1.Static(embed.FS{}, "", true)
+		v1.Static(embed.FS{}, "", zerohttp.StaticConfig{Fallback: true})
 	})
 	zhtest.AssertPanic(t, func() {
-		v1.StaticDir("", true)
+		v1.StaticDir("", zerohttp.StaticConfig{Fallback: true})
 	})
 }
 
