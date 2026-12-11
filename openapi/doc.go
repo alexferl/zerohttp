@@ -21,6 +21,11 @@
 // renders the response. Use [NoBody] and [NoContent] when either side has no
 // payload.
 //
+// Endpoint.Status must be zero (200, or 204 for [NoContent]) or a final HTTP
+// status code between 200 and 599. [Handler] panics on anything else. Statuses
+// that cannot carry a body (204, 205, and 304) produce a response without
+// content, both at runtime and in the generated document.
+//
 // [Collect] walks the registered routes and builds the document:
 //
 //	doc, err := openapi.Collect(app, openapi.Config{
@@ -31,7 +36,10 @@
 //	}
 //	app.GET("/openapi.json", doc.Handler())
 //
-// Routes registered with a plain http.Handler are ignored.
+// Routes registered with a plain http.Handler are ignored. Middleware applied
+// by manually wrapping a typed handler also hides it unless the wrapping is
+// done with [Wrap]; Collect additionally follows handlers that implement
+// Unwrap() http.Handler.
 //
 // # Security
 //
@@ -75,6 +83,12 @@
 // Multiple schemes may use the same middleware; each is inferred as an
 // alternative security requirement.
 //
+// Endpoint.Security names and inferred scheme names must be declared in
+// Config.Security. Collect returns an error when an operation references an
+// undeclared scheme, and when a scheme name is empty or declared twice. A
+// declared scheme with a nil Middleware is emitted in the document but is
+// never inferred.
+//
 // # Document
 //
 // Build a document directly when you need full control:
@@ -111,7 +125,10 @@
 //
 // [SchemaSet] converts Go types into JSON Schema 2020-12 schemas. Named
 // struct types are registered as components and referenced with $ref, so
-// recursive types work. Anonymous structs are inlined.
+// recursive types work. Anonymous structs are inlined. Component names depend
+// only on the Go types, not on the order they are registered: a name collision
+// renames both participants with package-qualified names, or with a stable
+// hash suffix when two packages share a name.
 //
 // Struct fields are mapped using their json tags. Validation constraints from
 // validate tags are reflected in the schema where a direct JSON Schema
@@ -121,11 +138,17 @@
 // A few common types are special-cased: time.Time is a date-time string,
 // time.Duration is an integer, []byte is a base64 string, json.RawMessage is
 // unconstrained, net.IP is an IP string, and url.URL is a URI string.
+//
+// Types that implement json.Marshaler are unconstrained because their JSON
+// shape is not visible to reflection. Types that implement
+// encoding.TextMarshaler are strings. Nil slices, maps, and pointers encode as
+// JSON null, so their schemas allow null as well.
 package openapi
 
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 )
 
 // Version is the OpenAPI version emitted by [New].
@@ -160,15 +183,19 @@ func (d *Document) JSON() ([]byte, error) {
 }
 
 // Handler returns an http.Handler that serves the document as JSON with the
-// application/openapi+json content type.
+// application/openapi+json content type. The document is encoded once when
+// Handler is called; later changes to the Document are not reflected.
 func (d *Document) Handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		data, err := d.JSON()
-		if err != nil {
+	data, err := d.JSON()
+	if err != nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "failed to encode OpenAPI document", http.StatusInternalServerError)
-			return
-		}
+		})
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/openapi+json; charset=utf-8")
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 		_, _ = w.Write(data)
 	})
 }

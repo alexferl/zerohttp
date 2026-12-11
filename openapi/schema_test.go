@@ -5,6 +5,8 @@ import (
 	"net"
 	"net/url"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,6 +100,40 @@ func (v testTextValue) MarshalText() ([]byte, error) { return []byte(v.Value), n
 type testTextID [16]byte
 
 func (id testTextID) MarshalText() ([]byte, error) { return id[:], nil }
+
+type testJSONMarshaler struct {
+	Value string
+}
+
+func (m testJSONMarshaler) MarshalJSON() ([]byte, error) {
+	return json.Marshal(m.Value)
+}
+
+type testJSONMarshalerPtr struct {
+	Value string
+}
+
+func (m *testJSONMarshalerPtr) MarshalJSON() ([]byte, error) {
+	return json.Marshal(m.Value)
+}
+
+type testBothMarshaler struct {
+	Value string
+}
+
+func (m testBothMarshaler) MarshalJSON() ([]byte, error) {
+	return json.Marshal(m.Value)
+}
+
+func (m testBothMarshaler) MarshalText() ([]byte, error) {
+	return []byte(m.Value), nil
+}
+
+type testMarshalerFields struct {
+	Value testJSONMarshaler    `json:"value"`
+	Ptr   testJSONMarshalerPtr `json:"ptr"`
+	Both  testBothMarshaler    `json:"both"`
+}
 
 type testBox[T any] struct {
 	Value T `json:"value"`
@@ -215,12 +251,12 @@ func TestSchema_Collections(t *testing.T) {
 	set := NewSchemaSet()
 
 	slice := schemaOf(t, set, []string{})
-	if !reflect.DeepEqual(Schema{Type: Type{TypeArray}, Items: &Schema{Type: Type{TypeString}}}, *slice) {
+	if !reflect.DeepEqual(Schema{Type: Type{TypeArray, TypeNull}, Items: &Schema{Type: Type{TypeString}}}, *slice) {
 		t.Fatalf("slice schema = %+v", *slice)
 	}
 
 	bytes := schemaOf(t, set, []byte{})
-	if !reflect.DeepEqual(Schema{Type: Type{TypeString}, Format: "byte"}, *bytes) {
+	if !reflect.DeepEqual(Schema{Type: Type{TypeString, TypeNull}, Format: "byte"}, *bytes) {
 		t.Fatalf("[]byte schema = %+v", *bytes)
 	}
 
@@ -237,7 +273,7 @@ func TestSchema_Collections(t *testing.T) {
 
 	m := schemaOf(t, set, map[string]int{})
 	wantMap := Schema{
-		Type:                 Type{TypeObject},
+		Type:                 Type{TypeObject, TypeNull},
 		AdditionalProperties: &Schema{Type: Type{TypeInteger}, Format: "int64"},
 	}
 	if !reflect.DeepEqual(wantMap, *m) {
@@ -369,7 +405,7 @@ func TestSchema_SpecialTypes(t *testing.T) {
 		"raw":  {},
 		"ip":   {Type: Type{TypeString}, Format: "ip"},
 		"url":  {Type: Type{TypeString}, Format: "uri"},
-		"data": {Type: Type{TypeString}, Format: "byte"},
+		"data": {Type: Type{TypeString, TypeNull}, Format: "byte"},
 	}
 	for name, want := range tests {
 		if got := schema.Properties[name]; !reflect.DeepEqual(want, *got) {
@@ -454,6 +490,68 @@ func TestSchema_Nil(t *testing.T) {
 	}
 }
 
+func TestSchema_JSONMarshaler(t *testing.T) {
+	set := NewSchemaSet()
+
+	tests := []struct {
+		name string
+		v    any
+	}{
+		{"value", testJSONMarshaler{}},
+		{"pointer receiver value", testJSONMarshalerPtr{}},
+		{"pointer", &testJSONMarshaler{}},
+		{"both marshalers", testBothMarshaler{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := schemaOf(t, set, tt.v)
+			if !reflect.DeepEqual(Schema{}, *got) {
+				t.Fatalf("schema = %+v, want unconstrained", *got)
+			}
+		})
+	}
+
+	schemaOf(t, set, testMarshalerFields{})
+	props := set.Schemas()["testMarshalerFields"].Properties
+	for _, name := range []string{"value", "ptr", "both"} {
+		if got := props[name]; got == nil || len(got.Type) != 0 || got.Properties != nil {
+			t.Fatalf("%s schema = %+v, want unconstrained", name, got)
+		}
+	}
+}
+
+func TestSchema_NilValuesMatchEncoding(t *testing.T) {
+	type nilValues struct {
+		Slice []string       `json:"slice"`
+		Map   map[string]int `json:"map"`
+		Ptr   *string        `json:"ptr"`
+		Bytes []byte         `json:"bytes"`
+	}
+
+	data, err := json.Marshal(nilValues{})
+	if err != nil {
+		t.Fatalf("Marshal error = %v", err)
+	}
+	var encoded map[string]json.RawMessage
+	if err := json.Unmarshal(data, &encoded); err != nil {
+		t.Fatalf("Unmarshal error = %v", err)
+	}
+	for name, raw := range encoded {
+		if string(raw) != "null" {
+			t.Fatalf("%s encoded as %s, want null", name, raw)
+		}
+	}
+
+	set := NewSchemaSet()
+	schemaOf(t, set, nilValues{})
+	props := set.Schemas()["nilValues"].Properties
+	for name := range encoded {
+		if got := props[name]; got == nil || !slices.Contains(got.Type, TypeNull) {
+			t.Fatalf("%s schema = %+v, want a nullable type", name, got)
+		}
+	}
+}
+
 func TestSchema_TextMarshaler(t *testing.T) {
 	set := NewSchemaSet()
 	wantString := Schema{Type: Type{TypeString}}
@@ -467,7 +565,7 @@ func TestSchema_TextMarshaler(t *testing.T) {
 
 	m := schemaOf(t, set, map[testTextKey]int{})
 	wantMap := Schema{
-		Type:                 Type{TypeObject},
+		Type:                 Type{TypeObject, TypeNull},
 		AdditionalProperties: &Schema{Type: Type{TypeInteger}, Format: "int64"},
 	}
 	if !reflect.DeepEqual(wantMap, *m) {
@@ -504,7 +602,7 @@ func TestSchema_MapKeyTypes(t *testing.T) {
 	}
 
 	got := schemaOf(t, set, map[int]string{})
-	want := Schema{Type: Type{TypeObject}, AdditionalProperties: &Schema{Type: Type{TypeString}}}
+	want := Schema{Type: Type{TypeObject, TypeNull}, AdditionalProperties: &Schema{Type: Type{TypeString}}}
 	if !reflect.DeepEqual(want, *got) {
 		t.Fatalf("int key map schema = %+v", *got)
 	}
@@ -525,6 +623,21 @@ func TestSchema_PointerToSlice(t *testing.T) {
 	}
 	if !reflect.DeepEqual(want, *got) {
 		t.Fatalf("pointer to slice schema = %+v", *got)
+	}
+}
+
+func TestSchema_PointerToSpecialTypes(t *testing.T) {
+	set := NewSchemaSet()
+
+	when := schemaOf(t, set, (*time.Time)(nil))
+	wantWhen := Schema{Type: Type{TypeString, TypeNull}, Format: "date-time"}
+	if !reflect.DeepEqual(wantWhen, *when) {
+		t.Fatalf("pointer to time schema = %+v", *when)
+	}
+
+	raw := schemaOf(t, set, (*json.RawMessage)(nil))
+	if !reflect.DeepEqual(Schema{}, *raw) {
+		t.Fatalf("pointer to raw message schema = %+v", *raw)
 	}
 }
 
@@ -595,13 +708,13 @@ func TestSchema_ComponentNameCollision(t *testing.T) {
 	first := schemaOf(t, set, alpha.Thing{})
 	second := schemaOf(t, set, beta.Thing{})
 
-	if first.Ref != Ref("Thing") {
+	if first.Ref != Ref("alpha.Thing") {
 		t.Fatalf("first ref = %q", first.Ref)
 	}
 	if second.Ref != Ref("beta.Thing") {
 		t.Fatalf("second ref = %q", second.Ref)
 	}
-	for _, name := range []string{"Thing", "beta.Thing"} {
+	for _, name := range []string{"alpha.Thing", "beta.Thing"} {
 		if _, ok := set.Schemas()[name]; !ok {
 			t.Fatalf("component %q missing", name)
 		}
@@ -804,22 +917,103 @@ func TestSchema_EmbeddedError(t *testing.T) {
 	}
 }
 
-func TestSchema_ComponentNameCounter(t *testing.T) {
+func TestSchema_ComponentNameManualCollision(t *testing.T) {
+	set := NewSchemaSet()
+	set.AddComponent("Thing", &Schema{Type: Type{TypeString}})
+
+	ref := schemaOf(t, set, alpha.Thing{})
+	if ref.Ref != Ref("alpha.Thing") {
+		t.Fatalf("ref = %q, want alpha.Thing", ref.Ref)
+	}
+	if set.Schemas()["Thing"] == nil {
+		t.Fatal("manual component was replaced")
+	}
+}
+
+func TestSchema_ComponentNameSharedPackage(t *testing.T) {
 	set := NewSchemaSet()
 
-	refs := []string{
-		schemaOf(t, set, alpha.Thing{}).Ref,
-		schemaOf(t, set, beta.Thing{}).Ref,
-		schemaOf(t, set, xalpha.Thing{}).Ref,
-		schemaOf(t, set, yalpha.Thing{}).Ref,
+	refs := []*Schema{
+		schemaOf(t, set, alpha.Thing{}),
+		schemaOf(t, set, beta.Thing{}),
+		schemaOf(t, set, xalpha.Thing{}),
+		schemaOf(t, set, yalpha.Thing{}),
 	}
-	want := []string{
-		Ref("Thing"),
-		Ref("beta.Thing"),
-		Ref("alpha.Thing"),
-		Ref("alpha.Thing2"),
+
+	if refs[1].Ref != Ref("beta.Thing") {
+		t.Fatalf("beta ref = %q", refs[1].Ref)
 	}
-	if !reflect.DeepEqual(want, refs) {
-		t.Fatalf("refs = %v, want %v", refs, want)
+	// The two alpha packages share a package name, so all three types whose
+	// qualified name is "alpha.Thing" must get distinct hash-derived names.
+	seen := map[string]bool{refs[1].Ref: true}
+	for _, ref := range []*Schema{refs[0], refs[2], refs[3]} {
+		if !strings.HasPrefix(ref.Ref, Ref("alpha.Thing_")) {
+			t.Fatalf("ref = %q, want an alpha.Thing hash name", ref.Ref)
+		}
+		if seen[ref.Ref] {
+			t.Fatalf("duplicate ref %q", ref.Ref)
+		}
+		seen[ref.Ref] = true
 	}
+}
+
+func TestSchema_ComponentNamesStable(t *testing.T) {
+	types := []reflect.Type{
+		reflect.TypeFor[alpha.Thing](),
+		reflect.TypeFor[beta.Thing](),
+		reflect.TypeFor[xalpha.Thing](),
+		reflect.TypeFor[yalpha.Thing](),
+	}
+
+	forward := componentNames(t, types)
+
+	for _, order := range permutations(types) {
+		got := componentNames(t, order)
+		if !reflect.DeepEqual(forward, got) {
+			t.Fatalf("component names depend on registration order:\nforward: %v\norder:   %v", forward, got)
+		}
+	}
+
+	seen := make(map[string]bool, len(forward))
+	for typ, name := range forward {
+		if name == "" {
+			t.Fatalf("missing name for %v", typ)
+		}
+		if seen[name] {
+			t.Fatalf("duplicate component name %q", name)
+		}
+		seen[name] = true
+	}
+}
+
+func permutations(types []reflect.Type) [][]reflect.Type {
+	if len(types) <= 1 {
+		return [][]reflect.Type{slices.Clone(types)}
+	}
+
+	var out [][]reflect.Type
+	for i := range types {
+		rest := slices.Concat(types[:i], types[i+1:])
+		for _, tail := range permutations(rest) {
+			out = append(out, append([]reflect.Type{types[i]}, tail...))
+		}
+	}
+	return out
+}
+
+func componentNames(t *testing.T, types []reflect.Type) map[reflect.Type]string {
+	t.Helper()
+
+	set := NewSchemaSet()
+	for _, typ := range types {
+		if _, err := set.Schema(typ); err != nil {
+			t.Fatalf("Schema(%v) error = %v", typ, err)
+		}
+	}
+
+	names := make(map[reflect.Type]string, len(types))
+	for _, typ := range types {
+		names[typ] = set.byType[typ]
+	}
+	return names
 }

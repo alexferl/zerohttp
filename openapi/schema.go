@@ -1,6 +1,7 @@
 package openapi
 
 import (
+	"crypto/sha256"
 	"encoding"
 	"encoding/json"
 	"fmt"
@@ -8,7 +9,6 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -111,6 +111,7 @@ var (
 	ipType            = reflect.TypeFor[net.IP]()
 	urlType           = reflect.TypeFor[url.URL]()
 	textMarshalerType = reflect.TypeFor[encoding.TextMarshaler]()
+	jsonMarshalerType = reflect.TypeFor[json.Marshaler]()
 	stringType        = reflect.TypeFor[string]()
 )
 
@@ -120,14 +121,23 @@ type SchemaSet struct {
 	byType  map[reflect.Type]string
 	byName  map[string]reflect.Type
 	schemas map[string]*Schema
+
+	// refs tracks every generated $ref schema by component name so that the
+	// references can be rewritten if a component is renamed after a name
+	// collision. contested records names that a collision has claimed
+	// permanently; those names are never assigned again.
+	refs      map[string][]*Schema
+	contested map[string]bool
 }
 
 // NewSchemaSet returns an empty SchemaSet.
 func NewSchemaSet() *SchemaSet {
 	return &SchemaSet{
-		byType:  make(map[reflect.Type]string),
-		byName:  make(map[string]reflect.Type),
-		schemas: make(map[string]*Schema),
+		byType:    make(map[reflect.Type]string),
+		byName:    make(map[string]reflect.Type),
+		schemas:   make(map[string]*Schema),
+		refs:      make(map[string][]*Schema),
+		contested: make(map[string]bool),
 	}
 }
 
@@ -177,16 +187,28 @@ func (s *SchemaSet) schema(t reflect.Type) (*Schema, error) {
 		return &Schema{Type: Type{TypeString}, Format: "uri"}, nil
 	}
 
+	// Pointers are handled before the Marshaler checks so that pointers to
+	// special types such as time.Time keep their specific schema and gain
+	// nullability. The element schema decides how a non-nil value encodes.
+	if t.Kind() == reflect.Pointer {
+		return s.pointerSchema(t)
+	}
+
+	// Types that control their own JSON encoding can produce any JSON value,
+	// so their schema is unconstrained. This check must come before the
+	// TextMarshaler check because encoding/json prefers MarshalJSON.
+	if t.Implements(jsonMarshalerType) || reflect.PointerTo(t).Implements(jsonMarshalerType) {
+		return &Schema{}, nil
+	}
+
 	// Named non-struct types that implement encoding.TextMarshaler are
 	// encoded as strings (for example, a UUID type backed by [16]byte).
-	if t.Kind() != reflect.Struct && t.Kind() != reflect.Pointer &&
+	if t.Kind() != reflect.Struct &&
 		(t.Implements(textMarshalerType) || reflect.PointerTo(t).Implements(textMarshalerType)) {
 		return &Schema{Type: Type{TypeString}}, nil
 	}
 
 	switch t.Kind() {
-	case reflect.Pointer:
-		return s.pointerSchema(t)
 	case reflect.Bool:
 		return &Schema{Type: Type{TypeBoolean}}, nil
 	case reflect.String:
@@ -256,14 +278,15 @@ func (s *SchemaSet) pointerSchema(t reflect.Type) (*Schema, error) {
 }
 
 func (s *SchemaSet) sliceSchema(t reflect.Type) (*Schema, error) {
+	// A nil slice encodes as JSON null.
 	if t.Elem().Kind() == reflect.Uint8 {
-		return &Schema{Type: Type{TypeString}, Format: "byte"}, nil
+		return &Schema{Type: Type{TypeString, TypeNull}, Format: "byte"}, nil
 	}
 	items, err := s.schema(t.Elem())
 	if err != nil {
 		return nil, err
 	}
-	return &Schema{Type: Type{TypeArray}, Items: items}, nil
+	return &Schema{Type: Type{TypeArray, TypeNull}, Items: items}, nil
 }
 
 func (s *SchemaSet) arraySchema(t reflect.Type) (*Schema, error) {
@@ -295,7 +318,8 @@ func (s *SchemaSet) mapSchema(t reflect.Type) (*Schema, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Schema{Type: Type{TypeObject}, AdditionalProperties: value}, nil
+	// A nil map encodes as JSON null.
+	return &Schema{Type: Type{TypeObject, TypeNull}, AdditionalProperties: value}, nil
 }
 
 // isJSONKeyType reports whether encoding/json can use t as a map key.
@@ -312,10 +336,13 @@ func isJSONKeyType(t reflect.Type) bool {
 
 func (s *SchemaSet) ref(t reflect.Type) (*Schema, error) {
 	if name, ok := s.byType[t]; ok {
-		return &Schema{Ref: Ref(name)}, nil
+		return s.componentRef(name), nil
 	}
 
-	name := s.componentName(t)
+	name, err := s.componentName(t)
+	if err != nil {
+		return nil, err
+	}
 	s.byType[t] = name
 	// Register a placeholder before building the schema so recursive fields
 	// resolve to this component instead of recursing forever.
@@ -330,33 +357,145 @@ func (s *SchemaSet) ref(t reflect.Type) (*Schema, error) {
 	}
 
 	s.schemas[name] = schema
-	return &Schema{Ref: Ref(name)}, nil
+	return s.componentRef(name), nil
 }
 
-func (s *SchemaSet) componentName(t reflect.Type) string {
+// componentRef returns a tracked $ref to name. Tracking lets [SchemaSet]
+// rewrite references if a later registration renames the component.
+func (s *SchemaSet) componentRef(name string) *Schema {
+	ref := &Schema{Ref: Ref(name)}
+	s.refs[name] = append(s.refs[name], ref)
+	return ref
+}
+
+// componentName returns the component name for t. Types without a collision
+// use their bare type name. A collision on that name renames both participants
+// (using package-qualified names when they differ, hash-derived names when
+// they do not), so names depend only on the registered types, never on the
+// order they were registered.
+func (s *SchemaSet) componentName(t reflect.Type) (string, error) {
 	base := sanitizeComponentName(t.Name())
 	if base == "" {
 		base = "Schema"
 	}
 
-	name := base
-	prefix := ""
-	if existing, ok := s.byName[name]; ok && existing != t {
-		if pkg := sanitizeComponentName(packageName(t.PkgPath())); pkg != "" {
-			prefix = pkg + "."
-			name = prefix + base
+	if !s.contested[base] {
+		existing, taken := s.byName[base]
+		switch {
+		case !taken || existing == t:
+			s.byName[base] = t
+			return base, nil
+		case existing == nil:
+			// A manually added component owns the name; leave it in place and
+			// fall back to other names for generated types.
+			s.contested[base] = true
+		default:
+			return s.contestBase(existing, t, base)
 		}
-	}
-	for i := 2; ; i++ {
-		existing, ok := s.byName[name]
-		if !ok || existing == t {
-			break
-		}
-		name = prefix + base + strconv.Itoa(i)
 	}
 
+	qualified := qualifiedComponentName(t, base)
+	if qualified != base && !s.contested[qualified] {
+		existing, taken := s.byName[qualified]
+		switch {
+		case !taken || existing == t:
+			s.byName[qualified] = t
+			return qualified, nil
+		case existing == nil:
+			s.contested[qualified] = true
+		default:
+			return s.contestName(existing, t, qualified, base)
+		}
+	}
+
+	return s.hashedComponentName(t, base)
+}
+
+// contestBase resolves a collision on the bare type name. Both types move to
+// package-qualified names when those are distinct and available. Otherwise
+// both get hash-derived names.
+func (s *SchemaSet) contestBase(existing, t reflect.Type, base string) (string, error) {
+	s.contested[base] = true
+
+	existingName := qualifiedComponentName(existing, base)
+	newName := qualifiedComponentName(t, base)
+	if existingName == newName && existingName != base {
+		// Both types share a package name, so the qualified name is a
+		// contested identity in its own right. Never assign it later.
+		s.contested[existingName] = true
+	}
+	if existingName != newName &&
+		!s.contested[existingName] && !s.contested[newName] &&
+		s.available(existingName, existing) && s.available(newName, t) {
+		s.rename(existing, base, existingName)
+		s.byName[newName] = t
+		return newName, nil
+	}
+
+	return s.contestName(existing, t, base, base)
+}
+
+// contestName gives both the current owner of name and t hash-derived names.
+// The contested name is never assigned again.
+func (s *SchemaSet) contestName(existing, t reflect.Type, name, base string) (string, error) {
+	s.contested[name] = true
+
+	existingName, err := s.hashedComponentName(existing, base)
+	if err != nil {
+		return "", err
+	}
+	s.rename(existing, name, existingName)
+	return s.hashedComponentName(t, base)
+}
+
+// available reports whether name can be assigned to t.
+func (s *SchemaSet) available(name string, t reflect.Type) bool {
+	existing, taken := s.byName[name]
+	return !taken || existing == t
+}
+
+// qualifiedComponentName returns the package-qualified component name for t.
+func qualifiedComponentName(t reflect.Type, base string) string {
+	pkg := sanitizeComponentName(packageName(t.PkgPath()))
+	if pkg == "" {
+		return base
+	}
+	return pkg + "." + base
+}
+
+// hashedComponentName returns a name derived from the full type identity and
+// reserves it. The hash makes the name independent of registration order and
+// of other packages that share a package name.
+func (s *SchemaSet) hashedComponentName(t reflect.Type, base string) (string, error) {
+	// Type.String uses the package name, which is not unique across packages,
+	// so include the full import path in the hash input.
+	sum := sha256.Sum256([]byte(t.PkgPath() + "|" + t.String()))
+	name := fmt.Sprintf("%s_%x", qualifiedComponentName(t, base), sum[:8])
+	if existing, taken := s.byName[name]; (taken && existing != t) || s.contested[name] {
+		return "", fmt.Errorf("openapi: component name %q collides for %s", name, t)
+	}
 	s.byName[name] = t
-	return name
+	return name, nil
+}
+
+// rename moves the component registered under oldName to newName and updates
+// every generated reference to it.
+func (s *SchemaSet) rename(t reflect.Type, oldName, newName string) {
+	delete(s.byName, oldName)
+	s.byName[newName] = t
+	s.byType[t] = newName
+
+	if schema, ok := s.schemas[oldName]; ok {
+		delete(s.schemas, oldName)
+		s.schemas[newName] = schema
+	}
+	if refs, ok := s.refs[oldName]; ok {
+		for _, ref := range refs {
+			ref.Ref = Ref(newName)
+		}
+		delete(s.refs, oldName)
+		s.refs[newName] = append(s.refs[newName], refs...)
+	}
 }
 
 func (s *SchemaSet) structSchema(t reflect.Type) (*Schema, error) {

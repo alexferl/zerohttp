@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -279,6 +280,35 @@ func TestDocument_JSON_AllFields(t *testing.T) {
 		if _, ok := pathItem[method]; !ok {
 			t.Errorf("missing path item method %q", method)
 		}
+	}
+}
+
+func TestDocument_Handler_CachesEncoding(t *testing.T) {
+	doc := New(Info{Title: "Test API", Version: "1.0.0"})
+	handler := doc.Handler()
+
+	// Changes made after Handler is called do not reach the served document.
+	doc.Paths["/late"] = &PathItem{
+		Get: &Operation{Responses: Responses{"200": {Description: "OK"}}},
+	}
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openapi.json", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if got, want := rec.Header().Get("Content-Length"), strconv.Itoa(rec.Body.Len()); got != want {
+		t.Fatalf("Content-Length = %q, want %q", got, want)
+	}
+
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("unmarshal error = %v", err)
+	}
+	paths, _ := got["paths"].(map[string]any)
+	if _, ok := paths["/late"]; ok {
+		t.Fatal("document was re-encoded after Handler was called")
 	}
 }
 
