@@ -185,8 +185,8 @@ removed from the `Router` interface. The server owns both concerns:
 ### Router interface split
 
 `Router` is now a composite of smaller capability interfaces:
-`RouteRegisterer`, `ErrorHandlerRegisterer`, `StaticRegisterer`,
-`RouteInspector`, and `MuxProvider`. It still embeds `http.Handler`.
+`RouteRegisterer`, `ErrorHandlerRegisterer`, `StaticRegisterer`, and
+`RouteInspector`. It still embeds `http.Handler`.
 
 Functions that accept `zh.Router` continue to work, and new code can depend on
 the narrower interface it actually needs.
@@ -228,6 +228,22 @@ Route matching now follows ServeMux semantics. Trailing-slash patterns
 register a subtree, `{$}` matches only the end of the path, and `{name...}` is
 the only wildcard form. A trailing bare `...` segment is no longer treated as
 a wildcard; use `{rest...}` instead.
+
+### Router middleware scopes and error handlers
+
+`Use` must be called before routes are registered in its scope or its nested
+groups. It panics otherwise, so middleware, including the chain used for 404
+and 405 responses, is consistent for every route. A group reads its parent's
+middleware when it registers a route, so middleware added to the parent before
+that point applies to the group's routes.
+
+`NotFound` and `MethodNotAllowed` must be called on the root router. Calling
+either on a group panics instead of being silently ignored. The root router
+owns the catch-all for the whole mux, even if a group is served first.
+
+The `MuxProvider` interface and `Router.ServeMux()` are removed. Registering
+routes on the raw mux bypassed route tracking, introspection, and 404/405
+decisions. Use the router's route methods instead.
 
 ### Server lifecycle
 

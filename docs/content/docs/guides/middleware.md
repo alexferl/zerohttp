@@ -32,8 +32,8 @@ app.Group(func(api zh.Router) {
 })
 ```
 
-`Use` applies to routes registered after the call, so install middleware before
-registering routes.
+`Use` applies to routes registered after the call. Call it before registering
+any routes in that scope or its nested groups; it panics otherwise.
 
 ## Built-in middleware
 

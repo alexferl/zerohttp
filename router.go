@@ -234,12 +234,18 @@ type RouteRegisterer interface {
 	// CONNECT is typically used for WebSocket and WebTransport upgrades.
 	CONNECT(path string, h http.Handler, mw ...MiddlewareFunc)
 
-	// Use adds middleware to the router's global middleware chain.
-	// Middleware is applied to all routes registered after this call.
+	// Use adds middleware to the router's middleware chain.
+	//
+	// Middleware applies to routes registered after the call, in the order it
+	// was added. Use must be called before registering any route in the scope,
+	// including routes in nested groups; it panics otherwise.
 	Use(mw ...MiddlewareFunc)
 
-	// Group creates a new router scope that inherits the current middleware chain.
-	// This allows for organizing routes and applying middleware to specific groups.
+	// Group creates a new router scope that inherits its parent's middleware.
+	// This allows for organizing routes and applying middleware to specific
+	// groups. A group reads its parent's middleware live when it registers a
+	// route, but middleware added to the parent after the group has registered
+	// routes does not affect those routes.
 	//
 	// Group middleware also runs for CORS preflight requests (OPTIONS carrying
 	// Origin and Access-Control-Request-Method) to routes in the group. Install
@@ -253,10 +259,12 @@ type RouteRegisterer interface {
 type ErrorHandlerRegisterer interface {
 	// NotFound sets a custom handler for 404 Not Found responses.
 	// If not set, a default handler that returns a problem detail response is used.
+	// It must be called on the root router; calling it on a group panics.
 	NotFound(h http.Handler)
 
 	// MethodNotAllowed sets a custom handler for 405 Method Not Allowed responses.
 	// If not set, a default handler that returns a problem detail response is used.
+	// It must be called on the root router; calling it on a group panics.
 	MethodNotAllowed(h http.Handler)
 }
 
@@ -348,12 +356,6 @@ type RouteInspector interface {
 	RouteMiddleware(method, pattern string) []MiddlewareFunc
 }
 
-// MuxProvider exposes the underlying http.ServeMux for advanced integrations.
-type MuxProvider interface {
-	// ServeMux returns the underlying http.ServeMux for advanced usage or integration.
-	ServeMux() *http.ServeMux
-}
-
 // Router defines the full HTTP routing surface. It combines the smaller
 // interfaces so existing helpers can accept one type, and it embeds
 // [http.Handler].
@@ -362,7 +364,6 @@ type Router interface {
 	ErrorHandlerRegisterer
 	StaticRegisterer
 	RouteInspector
-	MuxProvider
 	http.Handler
 }
 
@@ -373,8 +374,28 @@ var (
 	_ ErrorHandlerRegisterer = (*defaultRouter)(nil)
 	_ StaticRegisterer       = (*defaultRouter)(nil)
 	_ RouteInspector         = (*defaultRouter)(nil)
-	_ MuxProvider            = (*defaultRouter)(nil)
 )
+
+// routerControl is shared by the root router and every group. It owns the
+// error handlers and catch-all finalization, so whichever router serves first
+// installs the same catch-all instead of letting a group override it.
+type routerControl struct {
+	handlerMu               sync.RWMutex
+	notFoundHandler         http.Handler
+	methodNotAllowedHandler http.Handler
+	finalizeOnce            sync.Once
+
+	// chainMu protects the per-scope middleware chains. It is shared so that
+	// fullChain can read a parent chain and its descendants consistently.
+	chainMu sync.RWMutex
+}
+
+func newRouterControl() *routerControl {
+	return &routerControl{
+		notFoundHandler:         defaultNotFoundHandler,
+		methodNotAllowedHandler: defaultMethodNotAllowedHandler,
+	}
+}
 
 // configHolder stores a router's configuration. The parent router and every
 // group share one holder, so they observe the same configuration and
@@ -397,8 +418,16 @@ type defaultRouter struct {
 	// mux is the underlying HTTP multiplexer that handles request routing
 	mux *http.ServeMux
 
-	// chain contains the middleware functions that will be applied to all routes
+	// parent is the scope this group was created from, or nil for the root.
+	parent *defaultRouter
+
+	// chain contains the middleware functions added directly to this scope.
+	// A group's effective chain is its ancestors' chains followed by this one.
 	chain []MiddlewareFunc
+
+	// subtreeRoutes counts routes registered in this scope and its groups.
+	// It is protected by routesMu and enforces Use before registration.
+	subtreeRoutes int
 
 	// defaultChain contains the server-level middleware applied around the
 	// router (built-ins, optional metrics and tracing, and middleware added
@@ -406,15 +435,9 @@ type defaultRouter struct {
 	// introspection.
 	defaultChain []MiddlewareFunc
 
-	// handlerMu protects notFoundHandler and methodNotAllowedHandler.
-	// These handlers can be changed at runtime via NotFound() and MethodNotAllowed().
-	handlerMu sync.RWMutex
-
-	// notFoundHandler is called when no route matches the request path
-	notFoundHandler http.Handler
-
-	// methodNotAllowedHandler is called when a path exists but the HTTP method is not allowed
-	methodNotAllowedHandler http.Handler
+	// control owns the error handlers and catch-all finalization. Groups
+	// share their parent's control.
+	control *routerControl
 
 	// routesMu protects registeredRoutes. Uses pointer so groups share the same mutex.
 	routesMu *sync.RWMutex
@@ -450,10 +473,6 @@ type defaultRouter struct {
 	// middleware settings and behavioral options. Groups share the parent's
 	// holder, so a config change applies to routes registered in either scope.
 	config *configHolder
-
-	// finalizeOnce ensures the router is finalized exactly once, even with concurrent access.
-	// The finalize operation registers the catch-all handler for 404/405 responses.
-	finalizeOnce sync.Once
 }
 
 // NewRouter creates a new router instance with optional global middleware.
@@ -479,31 +498,81 @@ func newRouterWithConfig(logger *slog.Logger, cfg Config, mw ...MiddlewareFunc) 
 	}
 
 	r := &defaultRouter{
-		mux:                     &http.ServeMux{},
-		chain:                   mw,
-		notFoundHandler:         defaultNotFoundHandler,
-		methodNotAllowedHandler: defaultMethodNotAllowedHandler,
-		routesMu:                &sync.RWMutex{},
-		registeredRoutes:        make(map[string]map[string]bool),
-		match:                   newRouteMatcher(),
-		routeHandlers:           make(map[string]map[string]http.Handler),
-		routeChain:              make(map[string]map[string][]MiddlewareFunc),
-		routeGroupChain:         make(map[string]map[string][]MiddlewareFunc),
-		logger:                  logger,
-		config:                  &configHolder{cfg: cfg},
+		mux:              &http.ServeMux{},
+		chain:            mw,
+		control:          newRouterControl(),
+		routesMu:         &sync.RWMutex{},
+		registeredRoutes: make(map[string]map[string]bool),
+		match:            newRouteMatcher(),
+		routeHandlers:    make(map[string]map[string]http.Handler),
+		routeChain:       make(map[string]map[string][]MiddlewareFunc),
+		routeGroupChain:  make(map[string]map[string][]MiddlewareFunc),
+		logger:           logger,
+		config:           &configHolder{cfg: cfg},
 	}
 	return r
 }
 
-// Use adds middleware functions to the router's global middleware chain.
-// These middleware functions will be applied to all routes registered after this call.
-// Middleware is executed in the order it was added (first added, first executed).
+// Use adds middleware functions to the router's middleware chain.
+//
+// Middleware applies to routes registered after the call, in the order it was
+// added (first added, first executed). Call Use before registering any route
+// in the scope, including routes in nested groups; it panics otherwise. This
+// keeps middleware, including the chain that handles 404 and 405 responses,
+// consistent for every route in the scope.
 //
 // Example:
 //
 //	router.Use(loggingMiddleware, corsMiddleware)
 func (r *defaultRouter) Use(mw ...MiddlewareFunc) {
+	if len(mw) == 0 {
+		return
+	}
+
+	r.routesMu.Lock()
+	if r.subtreeRoutes > 0 {
+		r.routesMu.Unlock()
+		panic("zerohttp: Use must be called before registering routes")
+	}
+	r.control.chainMu.Lock()
 	r.chain = append(r.chain, mw...)
+	r.control.chainMu.Unlock()
+	r.routesMu.Unlock()
+}
+
+// markRouteLocked records that a route was registered in this scope and all
+// its ancestors. The caller must hold routesMu.
+func (r *defaultRouter) markRouteLocked() {
+	for scope := r; scope != nil; scope = scope.parent {
+		scope.subtreeRoutes++
+	}
+}
+
+// fullChain returns the middleware chain for this scope: ancestor middleware
+// first, then middleware added directly to this router. Groups read their
+// parents live, so middleware added to a parent before a group registers its
+// routes applies to those routes.
+func (r *defaultRouter) fullChain() []MiddlewareFunc {
+	r.control.chainMu.RLock()
+	defer r.control.chainMu.RUnlock()
+	return r.fullChainLocked()
+}
+
+// fullChainLocked builds the effective chain. The caller must hold
+// control.chainMu.
+func (r *defaultRouter) fullChainLocked() []MiddlewareFunc {
+	scopes := make([]*defaultRouter, 0, 4)
+	total := 0
+	for scope := r; scope != nil; scope = scope.parent {
+		scopes = append(scopes, scope)
+		total += len(scope.chain)
+	}
+
+	chain := make([]MiddlewareFunc, 0, total)
+	for _, scope := range slices.Backward(scopes) {
+		chain = append(chain, scope.chain...)
+	}
+	return chain
 }
 
 // setDefaultMiddleware records the server-level default middleware for route
@@ -515,8 +584,10 @@ func (r *defaultRouter) setDefaultMiddleware(mw []MiddlewareFunc) {
 	r.routesMu.Unlock()
 }
 
-// Group creates a new router scope that inherits the current middleware chain.
-// This allows for organizing related routes and applying middleware to specific groups.
+// Group creates a new router scope that inherits its parent's middleware.
+// Use inside the group adds middleware only to routes registered in that
+// group. A group reads its parent's middleware live when it registers a
+// route, so middleware added to the parent before that registration applies.
 // Changes to middleware within the group do not affect the parent router.
 //
 // Example:
@@ -527,25 +598,19 @@ func (r *defaultRouter) setDefaultMiddleware(mw []MiddlewareFunc) {
 //	    api.POST("/users", createUserHandler)
 //	})
 func (r *defaultRouter) Group(fn func(Router)) {
-	r.handlerMu.RLock()
-	notFoundHandler := r.notFoundHandler
-	methodNotAllowedHandler := r.methodNotAllowedHandler
-	r.handlerMu.RUnlock()
-
 	groupRouter := &defaultRouter{
-		mux:                     r.mux,
-		chain:                   slices.Clone(r.chain), // Clone to avoid affecting parent
-		defaultChain:            r.defaultChain,
-		notFoundHandler:         notFoundHandler,
-		methodNotAllowedHandler: methodNotAllowedHandler,
-		routesMu:                r.routesMu,         // Share mutex with parent
-		registeredRoutes:        r.registeredRoutes, // Share map with parent
-		match:                   r.match,            // Share matcher with parent
-		routeHandlers:           r.routeHandlers,    // Share map with parent
-		routeChain:              r.routeChain,       // Share map with parent
-		routeGroupChain:         r.routeGroupChain,  // Share map with parent
-		logger:                  r.logger,
-		config:                  r.config, // Share the holder with the parent.
+		mux:              r.mux,
+		parent:           r,
+		defaultChain:     r.defaultChain,
+		control:          r.control,
+		routesMu:         r.routesMu,         // Share mutex with parent
+		registeredRoutes: r.registeredRoutes, // Share map with parent
+		match:            r.match,            // Share matcher with parent
+		routeHandlers:    r.routeHandlers,    // Share map with parent
+		routeChain:       r.routeChain,       // Share map with parent
+		routeGroupChain:  r.routeGroupChain,  // Share map with parent
+		logger:           r.logger,
+		config:           r.config, // Share the holder with the parent.
 	}
 	fn(groupRouter)
 }
@@ -602,20 +667,31 @@ func (r *defaultRouter) CONNECT(path string, h http.Handler, mw ...MiddlewareFun
 // NotFound sets a custom handler for 404 Not Found responses.
 // This handler will be called when no registered route matches the request path.
 //
+// NotFound must be called on the root router, not on a group, because a group
+// has no path scope and the catch-all is shared by all routes. Calling it on a
+// group panics.
+//
 // Example:
 //
 //	router.NotFound(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 //	    http.Error(w, "Custom 404 message", http.StatusNotFound)
 //	}))
 func (r *defaultRouter) NotFound(h http.Handler) {
-	r.handlerMu.Lock()
-	defer r.handlerMu.Unlock()
-	r.notFoundHandler = h
+	if r.parent != nil {
+		panic("zerohttp: NotFound must be called on the root router, not a group")
+	}
+	r.control.handlerMu.Lock()
+	defer r.control.handlerMu.Unlock()
+	r.control.notFoundHandler = h
 }
 
 // MethodNotAllowed sets a custom handler for 405 Method Not Allowed responses.
 // This handler will be called when a path exists but the HTTP method is not registered for it.
 // The handler should check the "Allow" header to see which methods are allowed.
+//
+// MethodNotAllowed must be called on the root router, not on a group, because
+// a group has no path scope and the catch-all is shared by all routes. Calling
+// it on a group panics.
 //
 // Example:
 //
@@ -624,9 +700,12 @@ func (r *defaultRouter) NotFound(h http.Handler) {
 //	    http.Error(w, fmt.Sprintf("Method not allowed. Allowed: %s", allow), http.StatusMethodNotAllowed)
 //	}))
 func (r *defaultRouter) MethodNotAllowed(h http.Handler) {
-	r.handlerMu.Lock()
-	defer r.handlerMu.Unlock()
-	r.methodNotAllowedHandler = h
+	if r.parent != nil {
+		panic("zerohttp: MethodNotAllowed must be called on the root router, not a group")
+	}
+	r.control.handlerMu.Lock()
+	defer r.control.handlerMu.Unlock()
+	r.control.methodNotAllowedHandler = h
 }
 
 // Files serves static files from embedded FS at the specified prefix.
@@ -644,9 +723,10 @@ func (r *defaultRouter) Files(prefix string, embedFS embed.FS, dir string) {
 	if !strings.HasSuffix(prefix, "/") {
 		prefix += "/"
 	}
-	r.trackRoute(http.MethodGet, prefix+"{path...}", slices.Clone(r.chain), handler)
+	chain := r.fullChain()
+	r.trackRoute(http.MethodGet, prefix+"{path...}", chain, handler)
 	r.match.add("GET "+prefix, prefix+"{path...}")
-	r.mux.Handle("GET "+prefix, r.wrap(handler, nil))
+	r.mux.Handle("GET "+prefix, applyMiddleware(handler, chain))
 }
 
 // FilesDir serves static files from a directory at the specified prefix.
@@ -659,9 +739,10 @@ func (r *defaultRouter) FilesDir(prefix, dir string) {
 	if !strings.HasSuffix(prefix, "/") {
 		prefix += "/"
 	}
-	r.trackRoute(http.MethodGet, prefix+"{path...}", slices.Clone(r.chain), handler)
+	chain := r.fullChain()
+	r.trackRoute(http.MethodGet, prefix+"{path...}", chain, handler)
 	r.match.add("GET "+prefix, prefix+"{path...}")
-	r.mux.Handle("GET "+prefix, r.wrap(handler, nil))
+	r.mux.Handle("GET "+prefix, applyMiddleware(handler, chain))
 }
 
 // checkAndMarkRoot atomically verifies that GET / is not yet claimed
@@ -677,18 +758,20 @@ func (r *defaultRouter) checkAndMarkRoot(caller string, h http.Handler) {
 		r.registeredRoutes["/"] = make(map[string]bool)
 	}
 	r.registeredRoutes["/"][http.MethodGet] = true
+	chain := r.fullChain()
 	if r.routeChain["/"] == nil {
 		r.routeChain["/"] = make(map[string][]MiddlewareFunc)
 	}
-	r.routeChain["/"][http.MethodGet] = slices.Clone(r.chain)
+	r.routeChain["/"][http.MethodGet] = chain
 	if r.routeGroupChain["/"] == nil {
 		r.routeGroupChain["/"] = make(map[string][]MiddlewareFunc)
 	}
-	r.routeGroupChain["/"][http.MethodGet] = slices.Clone(r.chain)
+	r.routeGroupChain["/"][http.MethodGet] = chain
 	if r.routeHandlers["/"] == nil {
 		r.routeHandlers["/"] = make(map[string]http.Handler)
 	}
 	r.routeHandlers["/"][http.MethodGet] = h
+	r.markRouteLocked()
 }
 
 // Static serves a static web application from embedded FS with fallback to index.html.
@@ -704,11 +787,12 @@ func (r *defaultRouter) Static(embedFS embed.FS, distDir string, fallback bool, 
 
 	r.checkAndMarkRoot("Static()", handler)
 
-	r.trackRoute(http.MethodGet, "/{path...}", slices.Clone(r.chain), handler)
+	chain := r.fullChain()
+	r.trackRoute(http.MethodGet, "/{path...}", chain, handler)
 	r.match.add("GET /{$}", "/")
-	r.mux.Handle("GET /{$}", r.wrap(handler, nil))
+	r.mux.Handle("GET /{$}", applyMiddleware(handler, chain))
 	r.match.add("GET /{path...}", "/{path...}")
-	r.mux.Handle("GET /{path...}", r.wrap(handler, nil))
+	r.mux.Handle("GET /{path...}", applyMiddleware(handler, chain))
 }
 
 // StaticDir serves a static web application from a directory with fallback to index.html.
@@ -721,11 +805,12 @@ func (r *defaultRouter) StaticDir(dir string, fallback bool, apiPrefix ...string
 
 	r.checkAndMarkRoot("StaticDir()", handler)
 
-	r.trackRoute(http.MethodGet, "/{path...}", slices.Clone(r.chain), handler)
+	chain := r.fullChain()
+	r.trackRoute(http.MethodGet, "/{path...}", chain, handler)
 	r.match.add("GET /{$}", "/")
-	r.mux.Handle("GET /{$}", r.wrap(handler, nil))
+	r.mux.Handle("GET /{$}", applyMiddleware(handler, chain))
 	r.match.add("GET /{path...}", "/{path...}")
-	r.mux.Handle("GET /{path...}", r.wrap(handler, nil))
+	r.mux.Handle("GET /{path...}", applyMiddleware(handler, chain))
 }
 
 // statusCapture wraps http.ResponseWriter to capture the status code.
@@ -1004,17 +1089,17 @@ func (r *defaultRouter) createStaticDirHandler(dir string, fallback bool, apiPre
 
 // serveNotFound serves the router's current NotFound handler.
 func (r *defaultRouter) serveNotFound(w http.ResponseWriter, req *http.Request) {
-	r.handlerMu.RLock()
-	notFoundHandler := r.notFoundHandler
-	r.handlerMu.RUnlock()
+	r.control.handlerMu.RLock()
+	notFoundHandler := r.control.notFoundHandler
+	r.control.handlerMu.RUnlock()
 	notFoundHandler.ServeHTTP(w, req)
 }
 
 // serveStaticApp serves a static web application request from filesystem.
 func (r *defaultRouter) serveStaticApp(w http.ResponseWriter, req *http.Request, filesystem fs.FS, fileServer http.Handler, etags *staticETagCache, fallback bool, apiPrefixes []string, cacheControl func(string, bool) string, logger *slog.Logger) {
-	r.handlerMu.RLock()
-	notFoundHandler := r.notFoundHandler
-	r.handlerMu.RUnlock()
+	r.control.handlerMu.RLock()
+	notFoundHandler := r.control.notFoundHandler
+	r.control.handlerMu.RUnlock()
 
 	// Security: reject any request whose raw path contains ".." before
 	// it can be resolved away by cleaning. fs.FS also enforces this at
@@ -1073,13 +1158,6 @@ func (r *defaultRouter) serveStaticApp(w http.ResponseWriter, req *http.Request,
 	notFoundHandler.ServeHTTP(w, req)
 }
 
-// ServeMux returns the underlying http.ServeMux instance.
-// This can be useful for advanced integration scenarios or when you need
-// to access ServeMux-specific functionality.
-func (r *defaultRouter) ServeMux() *http.ServeMux {
-	return r.mux
-}
-
 // ServeHTTP implements the http.Handler interface, making the router compatible
 // with Go's standard HTTP server. This is the entry point for all HTTP requests.
 func (r *defaultRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -1093,50 +1171,42 @@ func (r *defaultRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		defer func() { patternState.Set(req.Pattern) }()
 	}
 	// Auto-finalize on first use - safe for concurrent access.
-	// The catch-all applies the matching route's middleware itself, so
-	// auto-generated OPTIONS/405 responses get group middleware exactly once.
-	r.finalizeOnce.Do(func() {
-		r.mux.Handle("/", r.catchAllHandler())
+	// The catch-all belongs to the root router and applies the matching
+	// route's middleware itself, so auto-generated OPTIONS/405 responses get
+	// group middleware exactly once. Serving a group directly must not let its
+	// chain take over 404/405 responses for the whole mux.
+	r.control.finalizeOnce.Do(func() {
+		r.mux.Handle("/", r.rootRouter().catchAllHandler())
 	})
 	r.mux.ServeHTTP(w, req)
 }
 
-// wrap applies middleware to a handler function.
-// It combines the router's global middleware chain with route-specific middleware.
-// Middleware is applied in reverse order so that the first middleware added
-// is the outermost (executed first).
-func (r *defaultRouter) wrap(fn http.Handler, mw []MiddlewareFunc) (out http.Handler) {
-	out = fn
-
-	// Combine global and route-specific middleware
-	allMiddleware := append(slices.Clone(r.chain), mw...)
-
-	// Reverse the order so first added middleware executes first
-	slices.Reverse(allMiddleware)
-
-	// Apply middleware from outermost to innermost
-	for _, m := range allMiddleware {
-		out = m(out)
+// rootRouter returns the outermost router in the group hierarchy.
+func (r *defaultRouter) rootRouter() *defaultRouter {
+	for r.parent != nil {
+		r = r.parent
 	}
-	return
+	return r
 }
 
 // handle is the internal method that registers a handler for a specific HTTP method and path.
 // It tracks registered routes for proper 404/405 handling and registers the handler with ServeMux.
 func (r *defaultRouter) handle(method, path string, fn http.Handler, mw []MiddlewareFunc) {
-	// Capture the effective middleware chain now so introspection reflects
-	// the chain that was applied to this route at registration time.
-	chain := append(slices.Clone(r.chain), mw...)
-
-	// Track the route and method for 404/405 determination
+	// Track the route and method for 404/405 determination. The chain is
+	// captured under the same lock as the registration so Use cannot race
+	// ahead of it.
 	r.routesMu.Lock()
-	if r.registeredRoutes[path] == nil {
-		r.registeredRoutes[path] = make(map[string]bool)
-	}
 	// Detect duplicate route registration before overwriting
-	if r.registeredRoutes[path][method] {
+	if r.registeredRoutes[path] != nil && r.registeredRoutes[path][method] {
 		r.routesMu.Unlock()
 		panic(fmt.Sprintf("zerohttp: route %s %s already registered", method, path))
+	}
+
+	baseChain := r.fullChain()
+	chain := append(slices.Clone(baseChain), mw...)
+
+	if r.registeredRoutes[path] == nil {
+		r.registeredRoutes[path] = make(map[string]bool)
 	}
 	r.registeredRoutes[path][method] = true
 	if r.routeHandlers[path] == nil {
@@ -1150,7 +1220,8 @@ func (r *defaultRouter) handle(method, path string, fn http.Handler, mw []Middle
 	if r.routeGroupChain[path] == nil {
 		r.routeGroupChain[path] = make(map[string][]MiddlewareFunc)
 	}
-	r.routeGroupChain[path][method] = slices.Clone(r.chain)
+	r.routeGroupChain[path][method] = baseChain
+	r.markRouteLocked()
 	r.routesMu.Unlock()
 
 	// Special handling for root path to prevent catch-all behavior
@@ -1162,7 +1233,7 @@ func (r *defaultRouter) handle(method, path string, fn http.Handler, mw []Middle
 	// Register with the matcher first so a newly servable route is already
 	// visible to 404/405 decisions and labels.
 	r.match.add(servePattern, path)
-	r.mux.Handle(servePattern, r.wrap(fn, mw))
+	r.mux.Handle(servePattern, applyMiddleware(fn, chain))
 }
 
 // trackRoute records a route, its middleware chain, and its handler for
@@ -1184,7 +1255,7 @@ func (r *defaultRouter) trackRoute(method, pattern string, chain []MiddlewareFun
 	if r.routeGroupChain[pattern] == nil {
 		r.routeGroupChain[pattern] = make(map[string][]MiddlewareFunc)
 	}
-	r.routeGroupChain[pattern][method] = slices.Clone(r.chain)
+	r.routeGroupChain[pattern][method] = slices.Clone(chain)
 
 	if h != nil {
 		if r.routeHandlers[pattern] == nil {
@@ -1192,6 +1263,7 @@ func (r *defaultRouter) trackRoute(method, pattern string, chain []MiddlewareFun
 		}
 		r.routeHandlers[pattern][method] = h
 	}
+	r.markRouteLocked()
 }
 
 // shouldLogRequest returns true if request logging should be enabled.
@@ -1242,7 +1314,7 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 			}
 		}
 		if groupChain == nil {
-			groupChain = slices.Clone(r.chain)
+			groupChain = r.fullChain()
 		}
 		r.routesMu.RUnlock()
 
@@ -1250,10 +1322,10 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 			// The catch-all pattern is not a registered route. Clear it so
 			// outer middleware and metrics use the unmatched label.
 			req.Pattern = ""
-			r.handlerMu.RLock()
-			notFoundHandler := r.notFoundHandler
-			r.handlerMu.RUnlock()
-			applyMiddleware(notFoundHandler, slices.Clone(r.chain)).ServeHTTP(w, req)
+			r.control.handlerMu.RLock()
+			notFoundHandler := r.control.notFoundHandler
+			r.control.handlerMu.RUnlock()
+			applyMiddleware(notFoundHandler, r.fullChain()).ServeHTTP(w, req)
 			return
 		}
 
@@ -1282,9 +1354,9 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 		}
 
 		if !methodAllowed {
-			r.handlerMu.RLock()
-			methodNotAllowedHandler := r.methodNotAllowedHandler
-			r.handlerMu.RUnlock()
+			r.control.handlerMu.RLock()
+			methodNotAllowedHandler := r.control.methodNotAllowedHandler
+			r.control.handlerMu.RUnlock()
 
 			h := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				w.Header().Set(httpx.HeaderAllow, allowHeader)
@@ -1301,9 +1373,9 @@ func (r *defaultRouter) catchAllHandler() http.HandlerFunc {
 			"path", req.URL.Path,
 			"method", req.Method)
 
-		r.handlerMu.RLock()
-		notFoundHandler := r.notFoundHandler
-		r.handlerMu.RUnlock()
+		r.control.handlerMu.RLock()
+		notFoundHandler := r.control.notFoundHandler
+		r.control.handlerMu.RUnlock()
 		applyMiddleware(notFoundHandler, groupChain).ServeHTTP(w, req)
 	}
 }
