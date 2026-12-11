@@ -414,6 +414,24 @@ operation from `Collect`. `Collect` also follows handlers that implement
 `Document.Handler` encodes the document once when it is called. Mutating the
 document afterwards does not change what the handler serves.
 
+### API versioning
+
+Version names are validated when the middleware is created. Names are
+normalized to lower case, gain a leading `v` when missing, and may contain only
+letters, digits, dots, hyphens, and underscores after that `v`. Invalid names
+and names longer than 64 characters panic in `versioning.New`.
+
+`Static` and `StaticDir` on a version group no longer panic. They register the
+single-page application at the root, because static serving is not
+version-scoped; `Files` and `FilesDir` continue to honor the version prefix.
+
+Vendor media type rewriting preserves parameters from the original
+`Content-Type`, such as `charset`. Responses that cannot carry a body (1xx,
+204, 205, and 304) are no longer rewritten to the vendor media type. JSON error
+responses that carry a body are rewritten as well. The documentation now lists
+the negotiation statuses: 400 for an unsupported API version, 406 for an
+unsupported vendor media type, and 410 for a retired version.
+
 ### Server lifecycle
 
 `Start` now takes a context and is the only high-level entry point. It runs the
