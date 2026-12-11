@@ -159,6 +159,15 @@ type Config struct {
 	// Default: nil (no Cache-Control header)
 	StaticCacheControl func(name string, fallback bool) string
 
+	// StaticDirectoryListings enables directory listings for on-disk and
+	// embedded directories served by Files and FilesDir when the directory
+	// has no index.html. When false, such requests return 404.
+	//
+	// Static and StaticDir never list directories: they serve index.html or
+	// the NotFound handler.
+	// Default: false
+	StaticDirectoryListings bool
+
 	// Metrics holds the configuration for the metrics middleware.
 	Metrics metrics.Config
 
