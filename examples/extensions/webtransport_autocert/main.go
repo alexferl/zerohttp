@@ -85,7 +85,7 @@ func main() {
 	// Create zerohttp app with the x/crypto autocert manager directly.
 	app := zh.New(
 		zh.Config{
-			DisableDefaultMiddlewares: true,
+			DisableBuiltinMiddlewares: true,
 			HTTP:                      zh.HTTPConfig{Addr: ":80"}, // HTTP port for ACME challenges
 			TLS: zh.TLSConfig{
 				Addr: ":443", // HTTPS port

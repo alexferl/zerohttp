@@ -13,7 +13,7 @@ func TestDefaultMiddlewares(t *testing.T) {
 	cfg := DefaultConfig()
 	logger := slogtest.New().Logger()
 
-	middlewares := DefaultMiddlewares(cfg, logger)
+	middlewares := BuiltinMiddlewares(cfg, logger)
 
 	zhtest.AssertEqual(t, len(middlewares), 5)
 
@@ -46,7 +46,7 @@ func TestDefaultMiddlewares_NilInputs(t *testing.T) {
 
 		var middlewares []MiddlewareFunc
 		zhtest.AssertNoPanic(t, func() {
-			middlewares = DefaultMiddlewares(cfg, nil)
+			middlewares = BuiltinMiddlewares(cfg, nil)
 		})
 		zhtest.AssertNotEmpty(t, middlewares)
 	})

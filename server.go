@@ -131,16 +131,16 @@ type Server struct {
 	// route registration, middleware support, and request handling.
 	serverRouter
 
-	// serverMiddleware wraps the router before routing. It is captured at
-	// construction time from Config.ServerMiddleware.
-	serverMiddleware []MiddlewareFunc
+	// preMiddleware wraps the router before routing. It is added with Pre
+	// before the server starts.
+	preMiddleware []MiddlewareFunc
 
 	// defaultMiddleware is the default middleware chain. It wraps the router
 	// from the server level, so it also runs for pre-router errors and 404s.
 	defaultMiddleware []MiddlewareFunc
 
 	// handler is the router wrapped with the default middleware and
-	// serverMiddleware. It is set during setupServerHandlers so the same chain
+	// preMiddleware. It is set during setupServerHandlers so the same chain
 	// is used by the HTTP server, the TLS server, and direct ServeHTTP calls.
 	handler http.Handler
 
@@ -358,16 +358,15 @@ func New(cfg ...Config) *Server {
 	lifecycleCtx, cancelLifecycle := context.WithCancel(context.Background())
 
 	s := &Server{
-		serverRouter:     routerImpl,
-		serverMiddleware: c.ServerMiddleware,
-		server:           server,
-		listener:         c.HTTP.Listener,
-		tlsServer:        tlsServer,
-		tlsListener:      c.TLS.Listener,
-		certFile:         c.TLS.CertFile,
-		keyFile:          c.TLS.KeyFile,
-		redirectHTTP:     zconfig.OrDefault(c.TLS.RedirectHTTP, true),
-		autocertManager:  c.Extensions.AutocertManager,
+		serverRouter:    routerImpl,
+		server:          server,
+		listener:        c.HTTP.Listener,
+		tlsServer:       tlsServer,
+		tlsListener:     c.TLS.Listener,
+		certFile:        c.TLS.CertFile,
+		keyFile:         c.TLS.KeyFile,
+		redirectHTTP:    zconfig.OrDefault(c.TLS.RedirectHTTP, true),
+		autocertManager: c.Extensions.AutocertManager,
 		autocertRSALegacyFallback: zconfig.OrDefault(
 			c.Extensions.AutocertRSALegacyFallback, false),
 		tlsOptions:         c.TLS,
@@ -517,8 +516,8 @@ func (s *Server) Start(ctx context.Context) error {
 		return s.shutdownErr
 	}
 
-	// Use the handler built by setupServerHandlers so the default middleware
-	// and ServerMiddleware also apply when Start is the entry point.
+	// Use the handler built by setupServerHandlers so the server-level
+	// middleware and Pre middleware also apply when Start is the entry point.
 	handler := s.Handler()
 
 	autoTLS := s.autocertManager != nil
@@ -1530,29 +1529,30 @@ func setupMiddleware(s *Server, c Config, registry metrics.Registry) {
 		middlewares = append(middlewares, tracer.New(c.Tracer))
 	}
 
-	if c.DisableDefaultMiddlewares {
-		middlewares = append(middlewares, c.DefaultMiddlewares...)
-	} else if c.DefaultMiddlewares == nil {
-		middlewares = append(middlewares, DefaultMiddlewares(c, s.logger)...)
-	} else {
-		defaults := DefaultMiddlewares(c, s.logger)
-		middlewares = append(middlewares, defaults...)
-		middlewares = append(middlewares, c.DefaultMiddlewares...)
+	if !c.DisableBuiltinMiddlewares {
+		middlewares = append(middlewares, BuiltinMiddlewares(c, s.logger)...)
 	}
 
 	s.mu.Lock()
 	s.defaultMiddleware = middlewares
 	s.mu.Unlock()
 
+	s.syncDefaultChain()
+}
+
+// syncDefaultChain updates the router's introspection chain so it mirrors the
+// middleware applied around the router.
+func (s *Server) syncDefaultChain() {
+	s.mu.RLock()
+	chain := make([]MiddlewareFunc, 0, len(s.defaultMiddleware)+len(s.preMiddleware))
+	chain = append(chain, s.defaultMiddleware...)
+	chain = append(chain, s.preMiddleware...)
+	s.mu.RUnlock()
+
 	if r, ok := s.serverRouter.(interface {
 		setDefaultMiddleware([]MiddlewareFunc)
 	}); ok {
-		// Introspection mirrors execution order: built-in/default middleware,
-		// then Config.ServerMiddleware, then the router's route chains.
-		introspection := make([]MiddlewareFunc, 0, len(middlewares)+len(c.ServerMiddleware))
-		introspection = append(introspection, middlewares...)
-		introspection = append(introspection, c.ServerMiddleware...)
-		r.setDefaultMiddleware(introspection)
+		r.setDefaultMiddleware(chain)
 	}
 }
 
@@ -1584,13 +1584,13 @@ func setupServerHandlers(s *Server) {
 }
 
 // buildHandler composes the server-level middleware chain around the router.
-// Default middleware are outermost so they also run for pre-router errors and
-// 404 responses. User ServerMiddleware runs inside them but still before
-// routing.
+// Built-in and optional middleware are outermost so they also run for
+// pre-router errors and 404 responses. Pre middleware runs inside them but
+// still before routing.
 func (s *Server) buildHandler() http.Handler {
 	s.mu.RLock()
 	defaults := s.defaultMiddleware
-	serverMW := s.serverMiddleware
+	preRouting := s.preMiddleware
 	s.mu.RUnlock()
 
 	// Install the configured validator in each request context so
@@ -1606,9 +1606,9 @@ func (s *Server) buildHandler() http.Handler {
 		router.ServeHTTP(w, r)
 	}))
 
-	all := make([]MiddlewareFunc, 0, len(defaults)+len(serverMW))
+	all := make([]MiddlewareFunc, 0, len(defaults)+len(preRouting))
 	all = append(all, defaults...)
-	all = append(all, serverMW...)
+	all = append(all, preRouting...)
 	handler = applyServerMiddleware(handler, all)
 
 	// Make the server logger available to every middleware and handler,
@@ -1619,8 +1619,35 @@ func (s *Server) buildHandler() http.Handler {
 	})
 }
 
-// Handler returns the HTTP handler with the default middleware and
-// ServerMiddleware applied. It is safe to use with HTTP/3, WebTransport,
+// Pre appends middleware that runs before routing. Pre middleware wraps the
+// router, so it runs on every request, including unmatched paths and
+// pre-router errors, and can rewrite the request path before the router
+// selects a route. It must be called before the server starts.
+//
+// Pre middleware is included in RouteMiddleware introspection, so OpenAPI
+// security inference can see authentication middleware added here.
+//
+// Middleware runs in the order it is added, so the first call is the
+// outermost.
+func (s *Server) Pre(mw ...MiddlewareFunc) {
+	if len(mw) == 0 {
+		return
+	}
+
+	s.mu.Lock()
+	if s.state != stateIdle {
+		s.mu.Unlock()
+		panic("zerohttp: Pre must be called before the server starts")
+	}
+	s.preMiddleware = append(s.preMiddleware, mw...)
+	s.mu.Unlock()
+
+	setupServerHandlers(s)
+	s.syncDefaultChain()
+}
+
+// Handler returns the HTTP handler with the built-in middleware and Pre
+// middleware applied. It is safe to use with HTTP/3, WebTransport,
 // WebSocket, or any other integration that accepts an http.Handler.
 func (s *Server) Handler() http.Handler {
 	s.mu.RLock()
@@ -1632,7 +1659,7 @@ func (s *Server) Handler() http.Handler {
 	return s.buildHandler()
 }
 
-// ServeHTTP implements http.Handler. It applies ServerMiddleware before
+// ServeHTTP implements http.Handler. It applies Pre middleware before
 // routing, so direct use of a Server as an http.Handler behaves the same as
 // the server started by Start.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

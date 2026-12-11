@@ -109,7 +109,8 @@ func TestCollect_SecurityGlobalUse(t *testing.T) {
 func TestCollect_SecurityServerMiddleware(t *testing.T) {
 	auth := zh.MiddlewareFunc(testAuthA)
 
-	app := zh.New(zh.Config{ServerMiddleware: []zh.MiddlewareFunc{auth}})
+	app := zh.New()
+	app.Pre(auth)
 	app.GET("/private", testEndpointHandler(Endpoint{}))
 
 	doc, err := Collect(app, Config{

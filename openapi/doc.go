@@ -50,11 +50,11 @@
 //	})
 //
 // Matching compares middleware constructors (code pointers), so wrapping a
-// middleware hides it from inference. Config.DefaultMiddlewares and
-// Config.ServerMiddleware are part of every route's reported chain and are
-// inferred normally. Middleware applied by manually wrapping the server or
-// router in your own handler is not visible; set Endpoint.Security for
-// operations protected that way.
+// middleware hides it from inference. Middleware added with app.Pre and route
+// middleware are part of every route's reported chain and are inferred
+// normally. Middleware applied by manually wrapping the server or router in
+// your own handler is not visible; set Endpoint.Security for operations
+// protected that way.
 //
 // Because matching uses the constructor, separate middleware values from the
 // same constructor are indistinguishable. If they protect different routes

@@ -7,7 +7,7 @@ weight: 140
 
 ## Setup
 
-Install the middleware through `ServerMiddleware` so it runs before routing:
+Install the middleware with `app.Pre` so it runs before routing:
 
 ```go
 v := versioning.New(versioning.Config{
@@ -18,9 +18,8 @@ v := versioning.New(versioning.Config{
     },
 })
 
-app := zh.New(zh.Config{
-    ServerMiddleware: []zh.MiddlewareFunc{v.Middleware()},
-})
+app := zh.New()
+app.Pre(v.Middleware())
 
 v1 := v.Group(app, "v1")
 v1.GET("/users", listUsersV1)

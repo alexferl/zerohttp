@@ -5,17 +5,15 @@
 // configured, from a vendor media type in the Accept header. Path versions
 // always win, followed by the header, then Accept, then the current version.
 //
-// The middleware must run before routing, so install it through
-// zerohttp.Config.ServerMiddleware:
+// The middleware must run before routing, so install it with app.Pre:
 //
 //	v := versioning.New(versioning.Config{
 //	    Current: "v2",
 //	    Versions: []versioning.Version{{Name: "v1"}, {Name: "v2"}},
 //	})
 //
-//	app := zh.New(zh.Config{
-//	    ServerMiddleware: []zh.MiddlewareFunc{v.Middleware()},
-//	})
+//	app := zh.New()
+//	app.Pre(v.Middleware())
 //
 //	v1 := v.Group(app, "v1")
 //	v1.GET("/users", listUsersV1)
@@ -261,8 +259,8 @@ func New(cfg Config) *Versioning {
 	return v
 }
 
-// Middleware returns the negotiation middleware. Install it with
-// zerohttp.Config.ServerMiddleware so it runs before routing.
+// Middleware returns the negotiation middleware. Install it with app.Pre so
+// it runs before routing.
 func (v *Versioning) Middleware() zerohttp.MiddlewareFunc {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

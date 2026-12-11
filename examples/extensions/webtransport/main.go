@@ -33,7 +33,7 @@ func main() {
 
 	app := zh.New(
 		zh.Config{
-			DisableDefaultMiddlewares: true,
+			DisableBuiltinMiddlewares: true,
 			TLS: zh.TLSConfig{
 				Addr:     ":8443",
 				CertFile: certFile,

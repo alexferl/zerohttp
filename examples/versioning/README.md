@@ -2,9 +2,9 @@
 
 Demonstrates path, header, and media type API version negotiation.
 
-The versioning middleware runs before routing, so it is installed through
-`zerohttp.Config.ServerMiddleware`. Routes are registered in version groups,
-which prefix them with the version name.
+The versioning middleware runs before routing, so it is installed with
+`app.Pre`. Routes are registered in version groups, which prefix them with the
+version name.
 
 ## Features
 

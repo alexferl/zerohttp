@@ -18,7 +18,8 @@ app := zh.New(zh.Config{
 ```
 
 The HTTP server listens on `localhost:8080` by default. The HTTPS server listens
-on `localhost:8443` and starts when a certificate is configured.
+on `localhost:8443` and starts when a certificate is configured. The full field
+list is in the [configuration reference](configuration-reference/).
 
 ## TLS
 
@@ -36,8 +37,12 @@ app := zh.New(zh.Config{
 
 `RedirectHTTP` redirects plain HTTP to HTTPS and is enabled by default when both
 servers run. It is a pointer field so a partial config keeps the secure default:
-set `RedirectHTTP: new(false)` to disable it explicitly. `MinVersion` defaults
-to TLS 1.3.
+set `RedirectHTTP: new(false)` to disable it explicitly.
+
+Servers created by zerohttp use `MinVersion: tls.VersionTLS13`. A supplied
+`TLS.Server` keeps its own `tls.Config` values; setting a TLS option overrides
+only that option, and when the server has no `tls.Config` at all one is created
+with TLS 1.3 as the minimum.
 
 ## Address precedence and disabling servers
 
@@ -69,7 +74,7 @@ manager, or QUIC server panics.
 Disabling HTTP also disables the HTTP-01 ACME challenge listener used by
 AutoTLS. Certificate issuance can still use TLS-ALPN-01.
 
-## Default middleware
+## Built-in middleware
 
 The secure defaults can be tuned individually through the config:
 
@@ -86,28 +91,27 @@ app := zh.New(zh.Config{
 Disable them all, or replace the chain:
 
 ```go
-app := zh.New(zh.Config{
-    DisableDefaultMiddlewares: true,
-    DefaultMiddlewares: []zh.MiddlewareFunc{
-        requestid.New(),
-        recover.New(),
-    },
-})
+app := zh.New(zh.Config{DisableBuiltinMiddlewares: true})
+app.Pre(
+    requestid.New(),
+    recover.New(),
+)
 ```
 
-## Server middleware
+## Pre-routing middleware
 
-`ServerMiddleware` wraps the router before routing. Unlike `Use`, it also runs
-for unmatched routes and pre-router errors:
+`app.Pre` installs middleware that wraps the router before routing. Unlike
+`Use`, it also runs for unmatched routes and pre-router errors, and it can
+rewrite the request path before the router selects a route:
 
 ```go
-reg := metrics.NewRegistry()
+app := zh.New()
+app.Pre(
+    versioningMiddleware,
+    authMiddleware,
+)
 
-app := zh.New(zh.Config{
-    ServerMiddleware: []zh.MiddlewareFunc{
-        metrics.NewMiddleware(metrics.Config{Registry: reg}),
-    },
-})
+app.Use(routeOnlyMiddleware)
 ```
 
 ## Defaults and unset fields

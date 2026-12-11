@@ -31,9 +31,8 @@ func main() {
 		},
 	})
 
-	app := zh.New(zh.Config{
-		ServerMiddleware: []zh.MiddlewareFunc{v.Middleware()},
-	})
+	app := zh.New()
+	app.Pre(v.Middleware())
 
 	app.GET("/health", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		return zh.R.Text(w, http.StatusOK, "ok")

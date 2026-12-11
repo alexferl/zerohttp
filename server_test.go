@@ -99,24 +99,21 @@ func TestNew_DefaultConfig(t *testing.T) {
 }
 
 func TestNew_MiddlewareScenarios(t *testing.T) {
-	// Test with DisableDefaultMiddlewares set to true and custom middlewares
+	// Test with DisableBuiltinMiddlewares set to true and custom middlewares
 	customMiddleware := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			next.ServeHTTP(w, r)
 		})
 	}
 
-	server := New(Config{
-		DisableDefaultMiddlewares: true,
-		DefaultMiddlewares:        []MiddlewareFunc{customMiddleware},
-	})
+	server := New(Config{DisableBuiltinMiddlewares: true})
+	server.Pre(customMiddleware)
 
 	zhtest.AssertNotNil(t, server)
 
-	// Test with custom default middlewares combined with defaults
-	server2 := New(Config{
-		DefaultMiddlewares: []MiddlewareFunc{customMiddleware},
-	})
+	// Test with Pre middleware combined with the built-ins
+	server2 := New()
+	server2.Pre(customMiddleware)
 
 	zhtest.AssertNotNil(t, server2)
 }

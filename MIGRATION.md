@@ -36,6 +36,21 @@ Constructors snapshot the values they are given. After `New` returns, changing
 the config value or mutating a slice, map, or pointer target it refers to does
 not change the running server.
 
+## Built-in and pre-routing middleware
+
+The built-in middleware chain and application middleware now have distinct
+names and registration methods:
+
+- `DefaultMiddlewares()` is now `BuiltinMiddlewares()`.
+- `Config.DefaultMiddlewares` and `Config.ServerMiddleware` are removed.
+  Register application-wide, pre-routing middleware with `app.Pre(...)`.
+- `Config.DisableDefaultMiddlewares` is now `Config.DisableBuiltinMiddlewares`.
+
+`app.Pre(...)` runs before routing, on every request, including unmatched
+paths. Route and group middleware registered with `Use` still runs after a
+route is matched. When `DisableBuiltinMiddlewares` is true, `Pre` and route
+middleware form the replacement chain.
+
 ## HTTP and TLS configuration
 
 The plain HTTP settings moved from the top level into `Config.HTTP`:
