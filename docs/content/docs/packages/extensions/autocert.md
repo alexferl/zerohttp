@@ -11,11 +11,24 @@ weight: 10
 type Manager interface {
     GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error)
     HTTPHandler(fallback http.Handler) http.Handler
+}
+```
+
+`GetCertificate` is called during the TLS handshake. `HTTPHandler` handles ACME HTTP-01 challenges and passes other requests to the fallback.
+
+`golang.org/x/crypto/acme/autocert.Manager` satisfies the interface directly, without an adapter.
+
+## Hostname warm-up
+
+`HostnamesProvider` is an optional interface:
+
+```go
+type HostnamesProvider interface {
     Hostnames() []string
 }
 ```
 
-`GetCertificate` is called during the TLS handshake. `HTTPHandler` handles ACME HTTP-01 challenges and passes other requests to the fallback. `Hostnames` returns the configured hostnames so zerohttp can fetch certificates before starting HTTP/3. It must return at least one hostname.
+`StartAutoTLS` uses it to fetch a certificate before starting HTTP/3 and WebTransport. Managers without it, or that return no hostnames, are used directly; their QUIC servers fetch the certificate on the first handshake instead of delaying startup.
 
 ## Usage
 

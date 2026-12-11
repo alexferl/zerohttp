@@ -20,26 +20,8 @@ import (
 var (
 	_ zwebtransport.Server             = (*webtransportAutocertServer)(nil)
 	_ zwebtransport.ServerWithAutocert = (*webtransportAutocertServer)(nil)
-	_ zautocert.Manager                = (*autocertManagerWrapper)(nil)
+	_ zautocert.Manager                = (*autocert.Manager)(nil)
 )
-
-// autocertManagerWrapper wraps golangacme.Manager to implement zautocert.Manager
-type autocertManagerWrapper struct {
-	mgr       *autocert.Manager
-	hostnames []string
-}
-
-func (a *autocertManagerWrapper) Hostnames() []string {
-	return a.hostnames
-}
-
-func (a *autocertManagerWrapper) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	return a.mgr.GetCertificate(hello)
-}
-
-func (a *autocertManagerWrapper) HTTPHandler(fallback http.Handler) http.Handler {
-	return a.mgr.HTTPHandler(fallback)
-}
 
 // webtransportAutocertServer wraps quic-go's webtransport.Server to implement
 // zwebtransport.ServerWithAutocert interface
@@ -85,13 +67,7 @@ func main() {
 		HostPolicy: autocert.HostWhitelist(*domain),
 	}
 
-	// Wrap the manager to implement zautocert.Manager
-	wrappedMgr := &autocertManagerWrapper{
-		mgr:       mgr,
-		hostnames: []string{*domain},
-	}
-
-	// Create zerohttp app with autocert manager
+	// Create zerohttp app with the x/crypto autocert manager directly.
 	app := zh.New(
 		zh.Config{
 			DisableDefaultMiddlewares: true,
@@ -100,7 +76,7 @@ func main() {
 				Addr: ":443", // HTTPS port
 			},
 			Extensions: zh.ExtensionsConfig{
-				AutocertManager: wrappedMgr,
+				AutocertManager: mgr,
 			},
 		},
 	)

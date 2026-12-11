@@ -333,7 +333,33 @@ func (m *emptyHostnamesManager) Hostnames() []string {
 	return []string{}
 }
 
-// TestStartAutoTLS_EmptyHostnames verifies warm-up goroutine handles empty hostnames
+// noHostnamesManager implements Manager without the optional HostnamesProvider.
+type noHostnamesManager struct{}
+
+func (m *noHostnamesManager) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return &tls.Certificate{}, nil
+}
+
+func (m *noHostnamesManager) HTTPHandler(fallback http.Handler) http.Handler {
+	return fallback
+}
+
+// waitForHTTP3Start waits until the HTTP/3 autocert hook runs or the deadline
+// expires.
+func waitForHTTP3Start(t *testing.T, h3Server *mockHTTP3ServerWithAutocert) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if h3Server.wasListenAndServeTLSWithAutocertCalled() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	zhtest.AssertFail(t, "HTTP/3 did not start")
+}
+
+// TestStartAutoTLS_EmptyHostnames verifies empty hostnames start QUIC without a
+// warm-up instead of leaving the servers blocked forever.
 func TestStartAutoTLS_EmptyHostnames(t *testing.T) {
 	mgr := &emptyHostnamesManager{}
 	h3Server := &mockHTTP3ServerWithAutocert{}
@@ -352,12 +378,30 @@ func TestStartAutoTLS_EmptyHostnames(t *testing.T) {
 		_ = server.StartAutoTLS()
 	}()
 
-	// Give time for warm-up goroutine to run and return early
-	time.Sleep(200 * time.Millisecond)
+	waitForHTTP3Start(t, h3Server)
+}
 
-	// HTTP/3 should not have started since warm-up returned early due to empty hostnames
-	// The certReady channel was never signaled, so HTTP/3 is still blocked
-	zhtest.AssertFalse(t, h3Server.wasListenAndServeTLSWithAutocertCalled())
+// TestStartAutoTLS_NoHostnamesProvider verifies a Manager without the optional
+// HostnamesProvider starts QUIC and fetches the certificate on first handshake.
+func TestStartAutoTLS_NoHostnamesProvider(t *testing.T) {
+	mgr := &noHostnamesManager{}
+	h3Server := &mockHTTP3ServerWithAutocert{}
+
+	server := New(Config{
+		Addr: "localhost:0",
+		TLS: TLSConfig{
+			Addr: "localhost:0",
+		},
+		Extensions: ExtensionsConfig{AutocertManager: mgr},
+	})
+	server.SetHTTP3Server(h3Server)
+	cleanupServer(t, server)
+
+	go func() {
+		_ = server.StartAutoTLS()
+	}()
+
+	waitForHTTP3Start(t, h3Server)
 }
 
 // TestStartAutoTLS_NoHTTPServer verifies httpReady is closed when no HTTP server
@@ -658,8 +702,7 @@ func TestECDSAManager(t *testing.T) {
 	_, err := wrapped.GetCertificate(hello)
 	zhtest.AssertNoError(t, err)
 
-	// HTTPHandler and Hostnames are delegated to the wrapped manager.
-	zhtest.AssertEqual(t, []string{"example.com"}, wrapped.Hostnames())
+	// HTTPHandler is delegated to the wrapped manager.
 	zhtest.AssertNotNil(t, wrapped.HTTPHandler(http.NotFoundHandler()))
 	zhtest.AssertTrue(t, mgr.httpHandlerCalled)
 }

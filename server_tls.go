@@ -204,6 +204,12 @@ func (s *Server) StartAutoTLS() error {
 			close(certReady)
 		})
 	}
+	signalNoWarmUp := func() {
+		certOnce.Do(func() {
+			s.logger.Info("AutocertManager does not provide hostnames; QUIC servers will fetch certificates on first handshake")
+			close(certReady)
+		})
+	}
 
 	// GetCertificate asks the autocert manager for a certificate. The client
 	// hello is normalized first so TLS 1.3-only clients (e.g. HTTP/3) and the
@@ -261,9 +267,15 @@ func (s *Server) StartAutoTLS() error {
 	if s.http3Server != nil || s.webTransportServer != nil {
 		go func() {
 			<-httpReady
-			hostnames := s.autocertManager.Hostnames()
+			var hostnames []string
+			if provider, ok := s.autocertManager.(autocert.HostnamesProvider); ok {
+				hostnames = provider.Hostnames()
+			}
 			if len(hostnames) == 0 {
-				s.logger.Error("AutocertManager returned no hostnames, cannot warm up certificate")
+				// Without a hostname there is no synthetic hello to warm up.
+				// Start the QUIC servers anyway; their first handshake
+				// fetches the certificate through GetCertificate.
+				signalNoWarmUp()
 				return
 			}
 
@@ -416,8 +428,8 @@ func addACMEALPNProto(cfg *tls.Config) {
 }
 
 // ecdsaOnlyManager wraps an autocert.Manager, normalizing client hellos with
-// ecdsaFallbackHello before they reach the underlying manager. HTTPHandler and
-// Hostnames are passed through unchanged.
+// ecdsaFallbackHello before they reach the underlying manager. HTTPHandler is
+// passed through unchanged.
 type ecdsaOnlyManager struct {
 	autocert.Manager
 	// allowRSA mirrors ExtensionsConfig.AutocertRSALegacyFallback: when true,
