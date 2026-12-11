@@ -53,12 +53,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/httpx"
-	"github.com/alexferl/zerohttp/internal/mwutil"
-	"github.com/alexferl/zerohttp/internal/problem"
-	"github.com/alexferl/zerohttp/internal/rwutil"
-	"github.com/alexferl/zerohttp/middleware/deprecation"
+	"go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
+	"go.zerohttp.dev/zerohttp/v2/internal/problem"
+	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
+	"go.zerohttp.dev/zerohttp/v2/middleware/deprecation"
 )
 
 // DefaultHeader is the request header used to negotiate a version when the

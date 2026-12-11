@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // Assert creates a new Assertions instance for the given ResponseRecorder.

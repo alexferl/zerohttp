@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 func TestNewRequest(t *testing.T) {

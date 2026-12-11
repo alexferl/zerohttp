@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexferl/zerohttp/httpx"
-	"github.com/alexferl/zerohttp/middleware/etag"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/middleware/etag"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 // TestCompressETag_OrderIndependent verifies correct behavior regardless of

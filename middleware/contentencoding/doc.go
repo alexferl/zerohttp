@@ -4,7 +4,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/contentencoding"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/contentencoding"
 //
 //	// Accept specific encodings
 //	app.Use(contentencoding.New(contentencoding.Config{

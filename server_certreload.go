@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	zconfig "github.com/alexferl/zerohttp/internal/config"
-	zlog "github.com/alexferl/zerohttp/log"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+	zlog "go.zerohttp.dev/zerohttp/v2/log"
 )
 
 // certReloader serves a certificate from disk and reloads it when the

@@ -11,15 +11,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alexferl/zerohttp/extensions/autocert"
-	"github.com/alexferl/zerohttp/extensions/http3"
-	"github.com/alexferl/zerohttp/extensions/websocket"
-	"github.com/alexferl/zerohttp/extensions/webtransport"
-	zconfig "github.com/alexferl/zerohttp/internal/config"
-	"github.com/alexferl/zerohttp/log"
-	"github.com/alexferl/zerohttp/metrics"
-	"github.com/alexferl/zerohttp/middleware/tracer"
-	"github.com/alexferl/zerohttp/sse"
+	"go.zerohttp.dev/zerohttp/v2/extensions/autocert"
+	"go.zerohttp.dev/zerohttp/v2/extensions/http3"
+	"go.zerohttp.dev/zerohttp/v2/extensions/websocket"
+	"go.zerohttp.dev/zerohttp/v2/extensions/webtransport"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+	"go.zerohttp.dev/zerohttp/v2/log"
+	"go.zerohttp.dev/zerohttp/v2/metrics"
+	"go.zerohttp.dev/zerohttp/v2/middleware/tracer"
+	"go.zerohttp.dev/zerohttp/v2/sse"
 )
 
 const (

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"os"
 
-	zh "github.com/alexferl/zerohttp"
+	zh "go.zerohttp.dev/zerohttp/v2"
 	"github.com/rs/zerolog"
 )
 

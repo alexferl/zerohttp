@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/log"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/log"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func writeTestCertPair(t *testing.T, dir, name string, serial int64) (string, string) {

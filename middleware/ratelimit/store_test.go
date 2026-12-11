@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 // TestInMemoryStore_TokenBucket tests token bucket algorithm in MemoryStore

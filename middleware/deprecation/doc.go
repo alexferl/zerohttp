@@ -6,7 +6,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/deprecation"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/deprecation"
 //
 //	app.GET("/v1/users", listUsersV1,
 //	    deprecation.New(deprecation.Config{

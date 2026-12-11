@@ -1,14 +1,14 @@
-module github.com/alexferl/zerohttp/benchmarks
+module go.zerohttp.dev/zerohttp/v2/benchmarks
 
 go 1.27.4
 
 require (
-	github.com/alexferl/zerohttp v1.3.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/gofiber/fiber/v3 v3.7.0
 	github.com/labstack/echo/v4 v4.16.6
 	github.com/valyala/fasthttp v1.78.0
+	go.zerohttp.dev/zerohttp/v2 v2.0.0
 )
 
 require (
@@ -55,3 +55,5 @@ require (
 )
 
 replace github.com/alexferl/zerohttp => ../
+
+replace go.zerohttp.dev/zerohttp/v2 => ../

@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // Handler returns an http.Handler that exposes metrics in Prometheus format.

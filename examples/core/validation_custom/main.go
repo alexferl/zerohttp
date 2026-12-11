@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"strings"
 
-	zh "github.com/alexferl/zerohttp"
+	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 func init() {

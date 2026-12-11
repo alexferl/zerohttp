@@ -2,7 +2,7 @@
 
 package zerohttp
 
-import "github.com/alexferl/zerohttp/sse"
+import "go.zerohttp.dev/zerohttp/v2/sse"
 
 // SetSSEProvider sets the SSE provider instance. This can be used to inject
 // an SSE implementation after creating the server.

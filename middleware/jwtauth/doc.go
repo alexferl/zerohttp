@@ -11,7 +11,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/jwtauth"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 //
 //	app.Use(jwtauth.New(jwtauth.Config{
 //	    Validator: myValidator,

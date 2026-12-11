@@ -5,9 +5,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/middleware/apikeyauth"
-	"github.com/alexferl/zerohttp/zhtest"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/middleware/apikeyauth"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestEncodedSlashDoesNotBypassExcludedPath(t *testing.T) {

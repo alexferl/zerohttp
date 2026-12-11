@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"sync/atomic"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/middleware/circuitbreaker"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/middleware/circuitbreaker"
 )
 
 var requestCount atomic.Int32

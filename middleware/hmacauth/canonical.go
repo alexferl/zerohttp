@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alexferl/zerohttp/internal/mwutil"
+	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 )
 
 // canonicalHeader is one signed header in canonical form.

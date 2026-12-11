@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	zh "github.com/alexferl/zerohttp"
+	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 // requestTimer is a custom middleware that adds timing information to responses.

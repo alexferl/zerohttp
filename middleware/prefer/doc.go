@@ -7,7 +7,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/prefer"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/prefer"
 //
 //	app.Use(prefer.New())
 //

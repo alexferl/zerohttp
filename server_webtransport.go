@@ -2,7 +2,7 @@
 
 package zerohttp
 
-import "github.com/alexferl/zerohttp/extensions/webtransport"
+import "go.zerohttp.dev/zerohttp/v2/extensions/webtransport"
 
 // SetWebTransportServer sets the WebTransport server instance. This can be used to inject
 // a WebTransport implementation (e.g., quic-go/webtransport-go) after creating the server.

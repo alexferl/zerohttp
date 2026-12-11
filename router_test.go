@@ -13,12 +13,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/alexferl/zerohttp/httpx"
-	"github.com/alexferl/zerohttp/log"
-	"github.com/alexferl/zerohttp/middleware/requestid"
-	"github.com/alexferl/zerohttp/middleware/requestlogger"
-	"github.com/alexferl/zerohttp/validator"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/log"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestid"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestlogger"
+	"go.zerohttp.dev/zerohttp/v2/validator"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func testMiddleware(name string, calls *[]string) func(http.Handler) http.Handler {

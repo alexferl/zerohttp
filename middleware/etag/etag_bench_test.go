@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexferl/zerohttp/httpx"
-	"github.com/alexferl/zerohttp/internal/rwutil"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 )
 
 // BenchmarkETag_HashAlgorithms compares FNV vs MD5 hashing performance

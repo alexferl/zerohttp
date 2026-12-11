@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexferl/zerohttp/httpx"
-	"github.com/alexferl/zerohttp/validator"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/validator"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestBindAndValidate(t *testing.T) {

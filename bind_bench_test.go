@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // BenchmarkBinder_JSON_Baseline compares JSON binding vs stdlib json.Decoder

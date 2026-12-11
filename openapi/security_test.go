@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	zh "github.com/alexferl/zerohttp"
+	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 func testAuthA(next http.Handler) http.Handler { return next }

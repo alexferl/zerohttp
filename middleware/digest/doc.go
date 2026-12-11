@@ -7,7 +7,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/digest"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/digest"
 //
 //	app.Use(digest.New())
 //

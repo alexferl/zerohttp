@@ -3,7 +3,7 @@ package recover
 import (
 	"testing"
 
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestRecoverConfig_DefaultValues(t *testing.T) {

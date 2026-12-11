@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"time"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/middleware/tracer"
-	"github.com/alexferl/zerohttp/trace"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/middleware/tracer"
+	"go.zerohttp.dev/zerohttp/v2/trace"
 )
 
 // SimpleTracer logs spans to stdout

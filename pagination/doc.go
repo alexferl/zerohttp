@@ -6,7 +6,7 @@
 //
 // Basic usage:
 //
-//	import "github.com/alexferl/zerohttp/pagination"
+//	import "go.zerohttp.dev/zerohttp/v2/pagination"
 //
 //	// In your handler
 //	func ListItems(w http.ResponseWriter, r *http.Request) error {

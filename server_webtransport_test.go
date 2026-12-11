@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/extensions/autocert"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/extensions/autocert"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestServer_Shutdown_WithWebTransportError(t *testing.T) {

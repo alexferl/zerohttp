@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"time"
 
-	zh "github.com/alexferl/zerohttp"
-	zhlog "github.com/alexferl/zerohttp/log"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	zhlog "go.zerohttp.dev/zerohttp/v2/log"
 )
 
 func main() {

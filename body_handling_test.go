@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/httpx"
-	"github.com/alexferl/zerohttp/log"
-	"github.com/alexferl/zerohttp/middleware/idempotency"
-	"github.com/alexferl/zerohttp/middleware/requestbodysize"
-	"github.com/alexferl/zerohttp/middleware/requestlogger"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/log"
+	"go.zerohttp.dev/zerohttp/v2/middleware/idempotency"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestbodysize"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestlogger"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestDefaultStack_OversizedBodyIsRejected(t *testing.T) {

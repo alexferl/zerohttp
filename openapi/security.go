@@ -3,7 +3,7 @@ package openapi
 import (
 	"reflect"
 
-	zh "github.com/alexferl/zerohttp"
+	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 // Security declares a security scheme and the middleware that implements it.

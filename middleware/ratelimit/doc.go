@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/ratelimit"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/ratelimit"
 //
 //	// Per-IP rate limiting (default)
 //	app.Use(ratelimit.New(ratelimit.Config{

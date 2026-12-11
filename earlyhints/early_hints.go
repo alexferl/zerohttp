@@ -6,7 +6,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/earlyhints"
+//	import "go.zerohttp.dev/zerohttp/v2/earlyhints"
 //
 //	func handler(w http.ResponseWriter, r *http.Request) error {
 //	    earlyhints.Send(w,
@@ -43,7 +43,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // Link is a Link header value used for an early hint.

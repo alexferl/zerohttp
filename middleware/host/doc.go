@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/host"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/host"
 //
 //	// Allow specific hosts
 //	app.Use(host.New(host.Config{

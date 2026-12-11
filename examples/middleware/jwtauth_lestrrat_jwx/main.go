@@ -8,12 +8,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alexferl/zerohttp/middleware/jwtauth"
+	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/lestrrat-go/jwx/v3/jwt"
 
-	zh "github.com/alexferl/zerohttp"
+	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 // LestrratTokenStore implements jwtauth.Store using github.com/lestrrat-go/jwx

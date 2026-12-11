@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/alexferl/zerohttp/middleware/hmacauth"
+	"go.zerohttp.dev/zerohttp/v2/middleware/hmacauth"
 )
 
 func main() {

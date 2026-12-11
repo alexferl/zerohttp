@@ -9,11 +9,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/alexferl/zerohttp/middleware/cache"
+	"go.zerohttp.dev/zerohttp/v2/middleware/cache"
 	"github.com/redis/go-redis/v9"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/httpx"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // RedisCacheStore implements config.CacheStore using Redis as the backend.

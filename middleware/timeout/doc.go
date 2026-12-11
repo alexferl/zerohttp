@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/timeout"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/timeout"
 //
 //	// 30 second timeout (default)
 //	app.Use(timeout.New())

@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/pagination"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/pagination"
 )
 
 // Product represents a product in our store

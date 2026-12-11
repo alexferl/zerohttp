@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/openapi/testdata/alpha"
-	"github.com/alexferl/zerohttp/openapi/testdata/beta"
-	xalpha "github.com/alexferl/zerohttp/openapi/testdata/x/alpha"
-	yalpha "github.com/alexferl/zerohttp/openapi/testdata/y/alpha"
+	"go.zerohttp.dev/zerohttp/v2/openapi/testdata/alpha"
+	"go.zerohttp.dev/zerohttp/v2/openapi/testdata/beta"
+	xalpha "go.zerohttp.dev/zerohttp/v2/openapi/testdata/x/alpha"
+	yalpha "go.zerohttp.dev/zerohttp/v2/openapi/testdata/y/alpha"
 )
 
 type testAddress struct {

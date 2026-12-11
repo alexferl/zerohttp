@@ -6,7 +6,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/realip"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/realip"
 //
 //	// No proxies trusted: use r.RemoteAddr as-is.
 //	app.Use(realip.New())

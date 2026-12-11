@@ -3,7 +3,7 @@ package digest
 import (
 	"net/http"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // Algorithm is a digest algorithm name from the HTTP Digest Algorithm registry.

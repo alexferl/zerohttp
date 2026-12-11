@@ -3,8 +3,8 @@ package zerohttp
 import (
 	"testing"
 
-	"github.com/alexferl/zerohttp/sse"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/sse"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestServer_SSEProvider(t *testing.T) {

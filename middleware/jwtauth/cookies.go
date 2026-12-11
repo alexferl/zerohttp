@@ -3,7 +3,7 @@ package jwtauth
 import (
 	"net/http"
 
-	zconfig "github.com/alexferl/zerohttp/internal/config"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // SetCookie sets the JWT token as a cookie with the configured cookie settings.

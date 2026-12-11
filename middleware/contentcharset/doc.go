@@ -4,7 +4,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/contentcharset"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/contentcharset"
 //
 //	// Accept only UTF-8
 //	app.Use(contentcharset.New(contentcharset.Config{

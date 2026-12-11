@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // BenchmarkIdempotency_CacheHit measures the overhead of a cache hit (store.Get + header replay).

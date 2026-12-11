@@ -3,7 +3,7 @@ package compress
 import (
 	"io"
 
-	"github.com/alexferl/zerohttp/httpx"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // Algorithm defines supported compression algorithms

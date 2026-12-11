@@ -1,6 +1,6 @@
 package contenttype
 
-import "github.com/alexferl/zerohttp/httpx"
+import "go.zerohttp.dev/zerohttp/v2/httpx"
 
 // Config allows customization of allowed content types
 type Config struct {

@@ -3,8 +3,8 @@ package main
 import (
 	"log"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/pprof"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/pprof"
 )
 
 func main() {

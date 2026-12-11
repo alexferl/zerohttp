@@ -4,7 +4,7 @@ import (
 	"net"
 	"net/http"
 
-	zconfig "github.com/alexferl/zerohttp/internal/config"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // New creates a real IP middleware with the provided configuration that sets

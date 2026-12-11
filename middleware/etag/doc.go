@@ -5,7 +5,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/etag"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/etag"
 //
 //	// Use defaults (MD5-based ETags)
 //	app.Use(etag.New())

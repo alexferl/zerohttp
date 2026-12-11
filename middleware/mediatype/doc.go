@@ -6,7 +6,7 @@
 //
 // # Usage
 //
-//	import "github.com/alexferl/zerohttp/middleware/mediatype"
+//	import "go.zerohttp.dev/zerohttp/v2/middleware/mediatype"
 //
 //	// Accept only specific vendor types
 //	app.Use(mediatype.New(mediatype.Config{

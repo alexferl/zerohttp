@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/storage"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/storage"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 // mockStorage is a simple in-memory storage implementation for testing

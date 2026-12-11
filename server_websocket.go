@@ -2,7 +2,7 @@
 
 package zerohttp
 
-import "github.com/alexferl/zerohttp/extensions/websocket"
+import "go.zerohttp.dev/zerohttp/v2/extensions/websocket"
 
 // SetWebSocketUpgrader sets the WebSocket upgrader instance. This can be used to inject
 // a WebSocket implementation (e.g., gorilla/websocket, nhooyr/websocket) after creating the server.

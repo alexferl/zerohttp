@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	zh "github.com/alexferl/zerohttp"
+	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 type testFileReq struct {

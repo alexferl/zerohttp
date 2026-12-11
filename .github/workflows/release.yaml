@@ -14,6 +14,38 @@ jobs:
     steps:
       - name: Fetch Repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag matches module path
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          module=$(awk '$1 == "module" { print $2; exit }' go.mod)
+          case "$TAG" in
+            v2.*)
+              if [[ "$module" != "go.zerohttp.dev/zerohttp/v2" ]]; then
+                echo "::error::tag $TAG requires module go.zerohttp.dev/zerohttp/v2, found $module"
+                exit 1
+              fi
+              ;;
+            v1.*|v0.*)
+              if [[ "$module" != "github.com/alexferl/zerohttp" ]]; then
+                echo "::error::tag $TAG requires module github.com/alexferl/zerohttp, found $module"
+                exit 1
+              fi
+              git fetch --no-tags origin master v2
+              if git merge-base --is-ancestor "$GITHUB_SHA" origin/v2 || git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+                echo "::error::v1 tag $TAG must not point at the v2 or master branch"
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::unsupported tag format: $TAG"
+              exit 1
+              ;;
+          esac
 
       - name: Install Go
         uses: actions/setup-go@v7

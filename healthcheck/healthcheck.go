@@ -3,8 +3,8 @@ package healthcheck
 import (
 	"net/http"
 
-	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp/internal/config"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // Config holds the healthcheck configuration

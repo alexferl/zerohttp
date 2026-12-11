@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/alexferl/zerohttp/internal/mwutil"
+	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 )
 
 // validateTokenTTLs rejects configurations where a refresh token can expire
