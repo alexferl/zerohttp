@@ -352,3 +352,20 @@ func TestInMemoryStore_Close(t *testing.T) {
 	err := store.Close()
 	zhtest.AssertNoError(t, err)
 }
+
+func TestNewMemoryStore_AllocatesOnlySelectedAlgorithm(t *testing.T) {
+	token := NewMemoryStore(TokenBucket, time.Minute, 10, 10)
+	zhtest.AssertNotNil(t, token.buckets)
+	zhtest.AssertNil(t, token.counters)
+	zhtest.AssertNil(t, token.windows)
+
+	fixed := NewMemoryStore(FixedWindow, time.Minute, 10, 10)
+	zhtest.AssertNil(t, fixed.buckets)
+	zhtest.AssertNotNil(t, fixed.counters)
+	zhtest.AssertNil(t, fixed.windows)
+
+	sliding := NewMemoryStore(SlidingWindow, time.Minute, 10, 10)
+	zhtest.AssertNil(t, sliding.buckets)
+	zhtest.AssertNil(t, sliding.counters)
+	zhtest.AssertNotNil(t, sliding.windows)
+}

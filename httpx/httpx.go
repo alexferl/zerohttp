@@ -104,20 +104,31 @@ const (
 	HeaderLocation           = "Location"
 	HeaderPreferenceApplied  = "Preference-Applied"
 	HeaderProxyAuthenticate  = "Proxy-Authenticate"
-	HeaderRateLimitLimit     = "RateLimit-Limit"
-	HeaderRateLimitPolicy    = "RateLimit-Policy"
+	// HeaderRateLimit is the RateLimit field from the current IETF rate limit
+	// draft. It reports the available quota for the policy in RateLimit-Policy.
+	HeaderRateLimit       = "RateLimit"
+	HeaderRateLimitPolicy = "RateLimit-Policy"
+	// HeaderRateLimitLimit is the RateLimit-Limit field defined by drafts
+	// before -07. Deprecated: the ratelimit middleware emits RateLimit and
+	// RateLimit-Policy instead.
+	HeaderRateLimitLimit = "RateLimit-Limit"
+	// HeaderRateLimitRemaining is the RateLimit-Remaining field defined by
+	// drafts before -07. Deprecated: use HeaderRateLimit.
 	HeaderRateLimitRemaining = "RateLimit-Remaining"
-	HeaderRateLimitReset     = "RateLimit-Reset"
-	HeaderReprDigest         = "Repr-Digest"
-	HeaderRetryAfter         = "Retry-After"
-	HeaderServer             = "Server"
-	HeaderServerTiming       = "Server-Timing"
-	HeaderSetCookie          = "Set-Cookie"
-	HeaderSunset             = "Sunset"
-	HeaderTrailer            = "Trailer"
-	HeaderTransferEncoding   = "Transfer-Encoding"
-	HeaderVary               = "Vary"
-	HeaderWWWAuthenticate    = "WWW-Authenticate"
+	// HeaderRateLimitReset is the RateLimit-Reset field defined by drafts
+	// before -07. Deprecated: the reset window is reported by the w parameter
+	// of HeaderRateLimit.
+	HeaderRateLimitReset   = "RateLimit-Reset"
+	HeaderReprDigest       = "Repr-Digest"
+	HeaderRetryAfter       = "Retry-After"
+	HeaderServer           = "Server"
+	HeaderServerTiming     = "Server-Timing"
+	HeaderSetCookie        = "Set-Cookie"
+	HeaderSunset           = "Sunset"
+	HeaderTrailer          = "Trailer"
+	HeaderTransferEncoding = "Transfer-Encoding"
+	HeaderVary             = "Vary"
+	HeaderWWWAuthenticate  = "WWW-Authenticate"
 )
 
 // CORS Headers

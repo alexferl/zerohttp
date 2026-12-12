@@ -6,7 +6,7 @@ This example demonstrates zerohttp's rate limiting middleware with various confi
 
 - Token bucket and sliding window algorithms
 - Per-client rate limiting with custom key extractors
-- Standard RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, and RateLimit-Policy headers
+- Standard RateLimit and RateLimit-Policy headers from the current IETF draft
 - Optional legacy X-RateLimit-* headers
 - Path exclusions for health checks
 - Configurable in-memory store
@@ -61,14 +61,13 @@ curl -i http://localhost:8080/api/default
 
 Response includes:
 ```
-RateLimit-Limit: 100
-RateLimit-Remaining: 95
-RateLimit-Reset: 45
 RateLimit-Policy: "default";q=100;w=60
+RateLimit: "default";a=95;w=60
 ```
 
-`RateLimit-Reset` is the number of seconds until the quota resets. The strict
-endpoint uses `HeaderStyleBoth` and includes both header sets.
+`q` is the policy quota, `a` is the quota available when the response was
+generated, and `w` is the window in seconds. The strict endpoint uses
+`HeaderStyleBoth` and includes both header sets.
 
 ### Legacy headers
 ```bash
@@ -83,8 +82,8 @@ X-RateLimit-Reset: 1704067200
 X-RateLimit-Window: 1m0s
 ```
 
-Legacy `X-RateLimit-Reset` is a Unix timestamp, while standard
-`RateLimit-Reset` is a delta in seconds.
+Legacy `X-RateLimit-Reset` is a Unix timestamp. Standard responses report the
+window with the `w` parameter of `RateLimit` and `RateLimit-Policy`.
 
 ### Health check (excluded from rate limiting)
 ```bash

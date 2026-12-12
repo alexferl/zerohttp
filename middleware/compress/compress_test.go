@@ -13,6 +13,7 @@ import (
 	"net/http/httptrace"
 	"net/textproto"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
@@ -107,6 +108,62 @@ func TestCompressor_SetEncoderPanics(t *testing.T) {
 	zhtest.AssertPanic(t, func() {
 		c.SetEncoder("gzip", nil)
 	})
+}
+
+func TestCompressor_SetEncoderAfterHandler(t *testing.T) {
+	c := NewCompressor(5, "text/plain")
+	handler := c.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
+		_, _ = w.Write([]byte("hello"))
+	}))
+
+	// Register the encoding and add it to the precedence order after the
+	// handler has already been created.
+	c.mu.Lock()
+	c.algorithms[Algorithm("nop")] = true
+	c.algorithmOrder = append([]Algorithm{Algorithm("nop")}, c.algorithmOrder...)
+	c.mu.Unlock()
+	c.SetEncoder("nop", func(w io.Writer, _ int) io.Writer { return w })
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(httpx.HeaderAcceptEncoding, "nop")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertWith(t, rr).
+		Header(httpx.HeaderContentEncoding, "nop").
+		Body("hello")
+}
+
+func TestCompressor_SetEncoderConcurrentWithHandler(t *testing.T) {
+	c := NewCompressor(5, "text/plain")
+	handler := c.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
+		_, _ = w.Write([]byte("hello hello hello"))
+	}))
+
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for range 4 {
+		wg.Go(func() {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set(httpx.HeaderAcceptEncoding, httpx.ContentEncodingGzip)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					handler.ServeHTTP(httptest.NewRecorder(), req)
+				}
+			}
+		})
+	}
+
+	for range 100 {
+		c.SetEncoder(httpx.ContentEncodingGzip, encoderGzip)
+	}
+	close(stop)
+	wg.Wait()
 }
 
 func TestEncoders_InvalidLevel(t *testing.T) {

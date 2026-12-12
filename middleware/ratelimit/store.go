@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"container/list"
 	"context"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ type bucketEntry struct {
 	rate       float64
 	lastRefill time.Time
 	lastAccess time.Time
+	elem       *list.Element
 	mutex      sync.Mutex
 }
 
@@ -21,6 +23,7 @@ type counterEntry struct {
 	count       int
 	windowStart time.Time
 	lastAccess  time.Time
+	elem        *list.Element
 	mutex       sync.Mutex
 }
 
@@ -28,7 +31,79 @@ type counterEntry struct {
 type windowEntry struct {
 	timestamps []time.Time
 	lastAccess time.Time
+	elem       *list.Element
 	mutex      sync.Mutex
+}
+
+// lruEntry is implemented by every entry type so entryTable can maintain
+// least-recently-used order without scanning the map.
+type lruEntry interface {
+	element() *list.Element
+	setElement(*list.Element)
+}
+
+func (e *bucketEntry) element() *list.Element      { return e.elem }
+func (e *bucketEntry) setElement(el *list.Element) { e.elem = el }
+
+func (e *counterEntry) element() *list.Element      { return e.elem }
+func (e *counterEntry) setElement(el *list.Element) { e.elem = el }
+
+func (e *windowEntry) element() *list.Element      { return e.elem }
+func (e *windowEntry) setElement(el *list.Element) { e.elem = el }
+
+// entryTable pairs a map of entries with an LRU list. The front of the list is
+// the most recently used entry, so eviction removes the back element in O(1)
+// instead of scanning every map entry while the store lock is held.
+type entryTable[E lruEntry] struct {
+	entries map[string]E
+	order   *list.List
+}
+
+func newEntryTable[E lruEntry]() *entryTable[E] {
+	return &entryTable[E]{
+		entries: make(map[string]E),
+		order:   list.New(),
+	}
+}
+
+func (t *entryTable[E]) len() int {
+	return len(t.entries)
+}
+
+// touch marks e as the most recently used entry.
+func (t *entryTable[E]) touch(e E) {
+	if elem := e.element(); elem != nil {
+		t.order.MoveToFront(elem)
+	}
+}
+
+// add inserts e and marks it as the most recently used entry.
+func (t *entryTable[E]) add(key string, e E) {
+	e.setElement(t.order.PushFront(key))
+	t.entries[key] = e
+}
+
+// remove deletes e from both the map and the LRU list.
+func (t *entryTable[E]) remove(key string, e E) {
+	if elem := e.element(); elem != nil {
+		t.order.Remove(elem)
+		e.setElement(nil)
+	}
+	delete(t.entries, key)
+}
+
+// evictOldest removes the least recently used entry in O(1).
+func (t *entryTable[E]) evictOldest() {
+	back := t.order.Back()
+	if back == nil {
+		return
+	}
+	key, _ := back.Value.(string)
+	if e, ok := t.entries[key]; ok {
+		e.setElement(nil)
+	}
+	t.order.Remove(back)
+	delete(t.entries, key)
 }
 
 // MemoryStore is a secure in-memory implementation of Store
@@ -39,11 +114,12 @@ type MemoryStore struct {
 	rate      int
 	maxKeys   int
 
-	buckets  map[string]*bucketEntry
-	counters map[string]*counterEntry
-	windows  map[string]*windowEntry
+	// Only the table for the configured algorithm is allocated.
+	buckets  *entryTable[*bucketEntry]
+	counters *entryTable[*counterEntry]
+	windows  *entryTable[*windowEntry]
 
-	mu sync.RWMutex
+	mu sync.Mutex
 }
 
 // NewMemoryStore creates a new in-memory rate limit store.
@@ -62,15 +138,21 @@ func NewMemoryStore(algorithm Algorithm, window time.Duration, rate, maxKeys int
 		panic("ratelimit: maxKeys must not be negative")
 	}
 
-	return &MemoryStore{
+	store := &MemoryStore{
 		algorithm: algorithm,
 		window:    window,
 		rate:      rate,
 		maxKeys:   maxKeys,
-		buckets:   make(map[string]*bucketEntry),
-		counters:  make(map[string]*counterEntry),
-		windows:   make(map[string]*windowEntry),
 	}
+	switch algorithm {
+	case TokenBucket:
+		store.buckets = newEntryTable[*bucketEntry]()
+	case FixedWindow:
+		store.counters = newEntryTable[*counterEntry]()
+	case SlidingWindow:
+		store.windows = newEntryTable[*windowEntry]()
+	}
+	return store
 }
 
 // CheckAndRecord implements Store.
@@ -90,14 +172,14 @@ func (s *MemoryStore) CheckAndRecord(_ context.Context, req CheckRequest) (Check
 func (s *MemoryStore) checkTokenBucket(key string, now time.Time) (bool, int, time.Time) {
 	s.mu.Lock()
 
-	entry, exists := s.buckets[key]
+	entry, exists := s.buckets.entries[key]
 	if !exists || now.Sub(entry.lastAccess) > s.window {
 		// Entry doesn't exist or expired - create new
 		if exists {
-			delete(s.buckets, key)
+			s.buckets.remove(key, entry)
 		}
-		if s.maxKeys > 0 && len(s.buckets) >= s.maxKeys {
-			s.evictOldestBucket()
+		if s.maxKeys > 0 && s.buckets.len() >= s.maxKeys {
+			s.buckets.evictOldest()
 		}
 		entry = &bucketEntry{
 			tokens:     float64(s.rate),
@@ -106,9 +188,10 @@ func (s *MemoryStore) checkTokenBucket(key string, now time.Time) (bool, int, ti
 			lastRefill: now,
 			lastAccess: now,
 		}
-		s.buckets[key] = entry
+		s.buckets.add(key, entry)
 	} else {
 		entry.lastAccess = now
+		s.buckets.touch(entry)
 	}
 
 	// Release store lock before acquiring entry lock to maintain consistent
@@ -135,26 +218,27 @@ func (s *MemoryStore) checkTokenBucket(key string, now time.Time) (bool, int, ti
 func (s *MemoryStore) checkFixedWindow(key string, now time.Time) (bool, int, time.Time) {
 	s.mu.Lock()
 
-	entry, exists := s.counters[key]
+	entry, exists := s.counters.entries[key]
 	if !exists || now.Sub(entry.windowStart) >= s.window {
 		// Window expired or new entry
 		if exists {
-			delete(s.counters, key)
+			s.counters.remove(key, entry)
 		}
-		if s.maxKeys > 0 && len(s.counters) >= s.maxKeys {
-			s.evictOldestCounter()
+		if s.maxKeys > 0 && s.counters.len() >= s.maxKeys {
+			s.counters.evictOldest()
 		}
 		entry = &counterEntry{
 			count:       1,
 			windowStart: now,
 			lastAccess:  now,
 		}
-		s.counters[key] = entry
+		s.counters.add(key, entry)
 		s.mu.Unlock()
 		return true, s.rate - 1, now.Add(s.window)
 	}
 
 	entry.lastAccess = now
+	s.counters.touch(entry)
 
 	// Release store lock before acquiring entry lock to maintain consistent
 	// lock ordering and prevent potential deadlocks
@@ -174,25 +258,26 @@ func (s *MemoryStore) checkFixedWindow(key string, now time.Time) (bool, int, ti
 func (s *MemoryStore) checkSlidingWindow(key string, now time.Time) (bool, int, time.Time) {
 	s.mu.Lock()
 
-	entry, exists := s.windows[key]
+	entry, exists := s.windows.entries[key]
 	if !exists || now.Sub(entry.lastAccess) > s.window {
 		// Entry expired or new
 		if exists {
-			delete(s.windows, key)
+			s.windows.remove(key, entry)
 		}
-		if s.maxKeys > 0 && len(s.windows) >= s.maxKeys {
-			s.evictOldestWindow()
+		if s.maxKeys > 0 && s.windows.len() >= s.maxKeys {
+			s.windows.evictOldest()
 		}
 		entry = &windowEntry{
 			timestamps: []time.Time{now},
 			lastAccess: now,
 		}
-		s.windows[key] = entry
+		s.windows.add(key, entry)
 		s.mu.Unlock()
 		return true, s.rate - 1, now.Add(s.window)
 	}
 
 	entry.lastAccess = now
+	s.windows.touch(entry)
 
 	// Release store lock before acquiring entry lock to maintain consistent
 	// lock ordering and prevent potential deadlocks
@@ -225,40 +310,6 @@ func (s *MemoryStore) checkSlidingWindow(key string, now time.Time) (bool, int, 
 	resetTime := newTimestamps[0].Add(s.window)
 	return false, 0, resetTime
 }
-
-// entryWithLastAccess is an interface for entries that have a lastAccess field.
-type entryWithLastAccess interface {
-	getLastAccess() time.Time
-}
-
-func (e *bucketEntry) getLastAccess() time.Time  { return e.lastAccess }
-func (e *counterEntry) getLastAccess() time.Time { return e.lastAccess }
-func (e *windowEntry) getLastAccess() time.Time  { return e.lastAccess }
-
-// evictOldest removes the entry with the oldest lastAccess time from the map.
-// If multiple entries have the same lastAccess, the lexicographically smaller key is chosen.
-func evictOldest[M ~map[string]E, E entryWithLastAccess](m M) {
-	var oldestKey string
-	var oldestTime time.Time
-	first := true
-
-	for key, entry := range m {
-		accessTime := entry.getLastAccess()
-		if first || accessTime.Before(oldestTime) || (accessTime.Equal(oldestTime) && key < oldestKey) {
-			oldestKey = key
-			oldestTime = accessTime
-			first = false
-		}
-	}
-
-	if oldestKey != "" {
-		delete(m, oldestKey)
-	}
-}
-
-func (s *MemoryStore) evictOldestBucket()  { evictOldest(s.buckets) }
-func (s *MemoryStore) evictOldestCounter() { evictOldest(s.counters) }
-func (s *MemoryStore) evictOldestWindow()  { evictOldest(s.windows) }
 
 // Close releases resources associated with the store.
 // For MemoryStore, this is a no-op.

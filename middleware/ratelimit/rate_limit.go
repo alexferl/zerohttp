@@ -109,10 +109,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			if zconfig.OrDefault(c.IncludeHeaders, true) && !isSSE {
 				switch c.HeaderStyle {
 				case HeaderStyleStandard:
-					setStandardHeaders(w, c, result.Remaining, result.Reset)
+					setStandardHeaders(w, c, result.Remaining)
 				case HeaderStyleBoth:
 					setLegacyHeaders(w, c, result.Remaining, result.Reset)
-					setStandardHeaders(w, c, result.Remaining, result.Reset)
+					setStandardHeaders(w, c, result.Remaining)
 				default:
 					setLegacyHeaders(w, c, result.Remaining, result.Reset)
 				}
@@ -295,29 +295,35 @@ func setLegacyHeaders(w http.ResponseWriter, c Config, remaining int, resetTime 
 	w.Header().Set(httpx.HeaderXRateLimitWindow, c.Window.String())
 }
 
-func setStandardHeaders(w http.ResponseWriter, c Config, remaining int, resetTime time.Time) {
-	w.Header().Set(httpx.HeaderRateLimitLimit, strconv.Itoa(c.Rate))
-	w.Header().Set(httpx.HeaderRateLimitRemaining, strconv.Itoa(remaining))
-	w.Header().Set(httpx.HeaderRateLimitReset, strconv.FormatInt(resetSeconds(resetTime), 10))
+// setStandardHeaders emits the fields defined by the current IETF rate limit
+// draft: RateLimit-Policy describes the quota policy and RateLimit reports the
+// quota available when the response was generated. Fields from drafts before
+// -07 (RateLimit-Limit, RateLimit-Remaining, and RateLimit-Reset) are not
+// emitted, so clients never see two draft revisions mixed in one response.
+func setStandardHeaders(w http.ResponseWriter, c Config, remaining int) {
 	w.Header().Set(httpx.HeaderRateLimitPolicy, policyValue(c.PolicyName, c.Rate, c.Window))
+	w.Header().Set(httpx.HeaderRateLimit, quotaValue(c.PolicyName, remaining, c.Window))
 }
 
-func resetSeconds(resetTime time.Time) int64 {
-	seconds := int64(math.Ceil(time.Until(resetTime).Seconds()))
-	if seconds < 0 {
-		return 0
+func policyName(name string) string {
+	if name == "" {
+		return "default"
 	}
-	return seconds
+	return name
+}
+
+func windowSeconds(window time.Duration) int64 {
+	return max(int64(math.Ceil(window.Seconds())), 1)
 }
 
 func policyValue(name string, rate int, window time.Duration) string {
-	if name == "" {
-		name = "default"
-	}
+	return `"` + escapePolicyName(policyName(name)) + `";q=` + strconv.Itoa(rate) +
+		`;w=` + strconv.FormatInt(windowSeconds(window), 10)
+}
 
-	seconds := max(int64(math.Ceil(window.Seconds())), 1)
-
-	return `"` + escapePolicyName(name) + `";q=` + strconv.Itoa(rate) + `;w=` + strconv.FormatInt(seconds, 10)
+func quotaValue(name string, remaining int, window time.Duration) string {
+	return `"` + escapePolicyName(policyName(name)) + `";a=` + strconv.Itoa(max(remaining, 0)) +
+		`;w=` + strconv.FormatInt(windowSeconds(window), 10)
 }
 
 func escapePolicyName(name string) string {

@@ -81,11 +81,9 @@ func main() {
 
 func responseJSON(w http.ResponseWriter, _ *http.Request) error {
 	return zh.R.JSON(w, http.StatusOK, zh.M{
-		"status":    "ok",
-		"limit":     w.Header().Get(httpx.HeaderRateLimitLimit),
-		"remaining": w.Header().Get(httpx.HeaderRateLimitRemaining),
-		"reset":     w.Header().Get(httpx.HeaderRateLimitReset),
-		"policy":    w.Header().Get(httpx.HeaderRateLimitPolicy),
+		"status": "ok",
+		"quota":  w.Header().Get(httpx.HeaderRateLimit),
+		"policy": w.Header().Get(httpx.HeaderRateLimitPolicy),
 	})
 }
 
