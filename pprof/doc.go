@@ -47,6 +47,8 @@
 // "/debug/pprof".
 //
 // If Auth is nil, a secure password is auto-generated and available via pp.Auth.
+// Log the generated password only for local development; in production, supply
+// credentials through configuration or a secret manager.
 // If password generation fails, New panics instead of using a known fallback.
 // Set Auth to &AuthConfig{} with empty Username/Password to disable auth;
 // pp.Auth is nil in that case.

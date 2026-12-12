@@ -15,7 +15,7 @@ if pp.Auth != nil {
 }
 ```
 
-Profiles are available under `http://localhost:8080/debug/pprof/`. When `Auth` is nil, a random password is generated and stored in `pp.Auth`. When authentication is disabled with `Auth: &pprof.AuthConfig{}`, `pp.Auth` is nil.
+Profiles are available under `http://localhost:8080/debug/pprof/`. When `Auth` is nil, a random password is generated and stored in `pp.Auth`. Log the generated password only for local development; in production, supply credentials through configuration or a secret manager. When authentication is disabled with `Auth: &pprof.AuthConfig{}`, `pp.Auth` is nil.
 
 ## Separate admin server
 

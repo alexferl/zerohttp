@@ -4,8 +4,7 @@ This example demonstrates Go's pprof profiling integration with zerohttp for run
 
 ## Features
 
-- Automatic secure password generation
-- Basic authentication protection
+- Basic authentication with credentials from environment variables
 - IP allowlist (localhost-only by default)
 - CPU, heap, goroutine, and other profile types
 - Trace and execution analysis
@@ -13,7 +12,7 @@ This example demonstrates Go's pprof profiling integration with zerohttp for run
 ## Running the Example
 
 ```bash
-go run .
+PPROF_USERNAME=pprof PPROF_PASSWORD=secret go run .
 ```
 
 The server starts on `http://localhost:8080`.
@@ -40,22 +39,22 @@ All pprof endpoints are available at `/debug/pprof/`:
 
 ### View the pprof index page
 ```bash
-curl -u pprof:<password-from-logs> http://localhost:8080/debug/pprof/
+curl -u pprof:secret http://localhost:8080/debug/pprof/
 ```
 
 ### Capture a 5-second CPU profile
 ```bash
-curl -u pprof:<password> http://localhost:8080/debug/pprof/profile?seconds=5 -o cpu.prof
+curl -u pprof:secret http://localhost:8080/debug/pprof/profile?seconds=5 -o cpu.prof
 ```
 
 ### Get heap memory profile
 ```bash
-curl -u pprof:<password> http://localhost:8080/debug/pprof/heap -o heap.prof
+curl -u pprof:secret http://localhost:8080/debug/pprof/heap -o heap.prof
 ```
 
 ### View goroutine stack dump
 ```bash
-curl -u pprof:<password> http://localhost:8080/debug/pprof/goroutine?debug=1
+curl -u pprof:secret http://localhost:8080/debug/pprof/goroutine?debug=1
 ```
 
 ### Analyze profiles with Go's pprof tool
@@ -105,9 +104,10 @@ pp := pprof.New(app, pprof.Config{
 ## Security Notes
 
 - pprof endpoints are **localhost-only** by default
+- The example reads credentials from `PPROF_USERNAME` and `PPROF_PASSWORD` so it never logs a password
 - The allowlist sees the TCP peer address; behind a same-host reverse proxy every request appears to come from `127.0.0.1`, so the allowlist does not restrict external clients
 - Set `TrustProxy: true` only when the proxy sets or overwrites `X-Forwarded-For` or `X-Real-IP`; otherwise clients can spoof those headers
-- A random secure password is auto-generated when no auth config is provided; generation failure stops startup
+- When no auth config is provided, the package auto-generates a secure password; generation failure stops startup
 - Partial auth configs in which only a username or only a password is set panic
 - Always use authentication in production environments
 - Consider disabling pprof entirely in production if not needed
