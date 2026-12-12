@@ -67,6 +67,12 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				}
 			}
 
+			// Cache background refreshes have no client request to log.
+			if mwutil.IsBackgroundRefresh(r.Context()) {
+				next.ServeHTTP(w, r)
+				return
+			}
+
 			start := time.Now()
 
 			bodyLoggingAllowed := isBodyLoggingAllowed(r, c.IncludedPaths)

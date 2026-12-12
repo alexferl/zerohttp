@@ -83,6 +83,8 @@ When a handler panics, the middleware logs the request once with the request
 context before the panic continues to the `recover` middleware. If the handler
 had not written a response, the logged status is `500`.
 
+Cache background refreshes have no client request and are not logged.
+
 ## Configuration
 
 | Field | Default | Description |

@@ -24,11 +24,13 @@ type storedResponse struct {
 	lastModified time.Time
 }
 
-// storeBuffered builds a cache record from a buffered response and persists it
-// when the response's directives allow it. The recorder's live header map is
-// updated with the Vary fields and fallback Cache-Control that must also be
-// sent to the client.
-func (m *cacheMiddleware) storeBuffered(r *http.Request, base string, recorder *cacheResponseRecorder, now time.Time) storedResponse {
+// storeBuffered builds a cache record from a buffered response and, when
+// persist is true, stores it if the response's directives allow it. HEAD
+// responses use persist=false so their validators can be computed without
+// storing a record whose body may have been suppressed. The recorder's live
+// header map is updated with the Vary fields and fallback Cache-Control that
+// must also be sent to the client.
+func (m *cacheMiddleware) storeBuffered(r *http.Request, base string, recorder *cacheResponseRecorder, now time.Time, persist bool) storedResponse {
 	headers := http.Header(recorder.headers)
 	responseVary, varyStar := ParseVary(headers.Values(httpx.HeaderVary))
 	if varyStar {
@@ -98,7 +100,7 @@ func (m *cacheMiddleware) storeBuffered(r *http.Request, base string, recorder *
 	variantKey := m.variantKey(base, vary, r)
 	gen := requestGeneration(r)
 	stored := false
-	if ttl > 0 && m.generation(base) == gen {
+	if persist && ttl > 0 && m.generation(base) == gen {
 		ctx := context.WithoutCancel(r.Context())
 		metaErr := m.storeMeta(ctx, base, vary, variantKey, max(ttl, time.Hour))
 		varErr := m.store.Set(ctx, variantKey, record, ttl)

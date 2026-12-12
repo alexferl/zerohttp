@@ -600,6 +600,17 @@ type singleflightResult struct {
 	revalidate revalidateResult
 }
 
+// fetchOutcome is the result of running the downstream handler for a cache
+// miss. The response is buffered; the caller writes it to the client after any
+// singleflight slot is released.
+type fetchOutcome struct {
+	result       fetchResult
+	recorder     *cacheResponseRecorder
+	cacheControl string
+	etag         string
+	lastModified time.Time
+}
+
 // serveMiss fetches the response from the origin, coalescing concurrent
 // misses for the same key when singleflight is enabled. fallback is set when a
 // stale response may replace a failed origin response.
@@ -615,30 +626,34 @@ func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, base
 	}
 
 	if !m.singleflight {
-		m.fetchAndWrite(w, r, base, fallback)
+		m.writeFetchOutcome(w, r, m.fetch(w, r, base, fallback))
 		return
 	}
 
+	var outcome fetchOutcome
 	v, err, leader := m.group.Do(sfKey, func() (any, error) {
+		outcome = m.fetch(w, r, base, fallback)
 		return singleflightResult{
 			kind:  singleflightFetch,
-			fetch: m.fetchAndWrite(w, r, base, fallback),
+			fetch: outcome.result,
 		}, nil
 	})
 	if err != nil {
 		// The leader panicked. Serve this request independently.
-		m.fetchAndWrite(w, r, base, fallback)
+		m.writeFetchOutcome(w, r, m.fetch(w, r, base, fallback))
 		return
 	}
 	if leader {
-		// fetchAndWrite already wrote the response.
+		// The fetch is complete and the singleflight slot is released. Write
+		// the buffered response now, outside the slot.
+		m.writeFetchOutcome(w, r, outcome)
 		return
 	}
 
 	tagged, ok := v.(singleflightResult)
 	if !ok || tagged.kind != singleflightFetch {
 		// The awaited call was a different operation. Serve independently.
-		m.fetchAndWrite(w, r, base, fallback)
+		m.writeFetchOutcome(w, r, m.fetch(w, r, base, fallback))
 		return
 	}
 	result := tagged.fetch
@@ -660,7 +675,27 @@ func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, base
 	}
 	// Non-cacheable responses cannot be replayed safely, so execute the
 	// handler independently.
-	m.fetchAndWrite(w, r, base, fallback)
+	m.writeFetchOutcome(w, r, m.fetch(w, r, base, fallback))
+}
+
+// writeFetchOutcome writes a buffered fetch result to the client. It runs after
+// the singleflight slot is released so waiters are not blocked behind the
+// leader's client write.
+func (m *cacheMiddleware) writeFetchOutcome(w http.ResponseWriter, r *http.Request, outcome fetchOutcome) {
+	if outcome.result.stale != nil {
+		m.serveStaleOnError(w, r, *outcome.result.stale, outcome.result.fwdStatus, "stale")
+		return
+	}
+	if outcome.recorder == nil {
+		return
+	}
+	outcome.recorder.Finalize(
+		outcome.etag,
+		outcome.cacheControl,
+		zconfig.OrDefault(m.cfg.ETag, true),
+		zconfig.OrDefault(m.cfg.LastModified, true),
+		outcome.lastModified,
+	)
 }
 
 // responseStorable reports whether a fetched response may enter the cache.
@@ -701,10 +736,14 @@ func (m *cacheMiddleware) directivesStorable(d Directives, headers http.Header) 
 	return true
 }
 
-// fetchAndWrite runs the handler, stores the response when cacheable, and
-// writes it to w. When fallback is set, the response is buffered so a 5xx can
-// be replaced by the stale record.
-func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, base string, fallback *Record) fetchResult {
+// fetch runs the handler and stores the response when cacheable. It does not
+// write a buffered response to the client; the caller does that after any
+// singleflight slot is released. Non-cacheable responses stream through to w
+// during the handler call because they cannot be replayed.
+//
+// When fallback is set, the response is buffered so a 5xx can be replaced by
+// the stale record.
+func (m *cacheMiddleware) fetch(w http.ResponseWriter, r *http.Request, base string, fallback *Record) fetchOutcome {
 	recorder := &cacheResponseRecorder{
 		ResponseBuffer:     rwutil.NewResponseBuffer(w, m.cfg.MaxBodySize),
 		statusCodeMap:      m.statusCodeMap,
@@ -722,19 +761,18 @@ func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, 
 	if r.Context().Err() != nil {
 		// The request was canceled or the background refresh timed out; never
 		// store a response that may be incomplete.
-		return fetchResult{}
+		return fetchOutcome{}
 	}
 
 	if recorder.hijacked {
-		return fetchResult{}
+		return fetchOutcome{}
 	}
 
 	// A failed origin response may be replaced by stale content. The response
 	// was buffered only when the request allowed that fallback.
 	if fallback != nil && recorder.Buffering && recorder.Status >= http.StatusInternalServerError {
 		recorder.restoreHeaders()
-		m.serveStaleOnError(w, r, *fallback, recorder.Status, "stale")
-		return fetchResult{stale: fallback, fwdStatus: recorder.Status}
+		return fetchOutcome{result: fetchResult{stale: fallback, fwdStatus: recorder.Status}}
 	}
 
 	var result fetchResult
@@ -743,10 +781,15 @@ func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, 
 
 	// A response that overflowed MaxBodySize or was flushed before storing has
 	// already been committed to the client; never store its (reset) buffer.
-	if recorder.shouldCache && recorder.Buffering && r.Method != http.MethodHead {
-		outcome = m.storeBuffered(r, base, recorder, time.Now())
+	if recorder.shouldCache && recorder.Buffering {
+		// HEAD responses compute validators but are not stored: the handler may
+		// have suppressed the body, so storing the record could replay an empty
+		// body to a later GET.
+		persist := r.Method != http.MethodHead
+		hadETag := recorder.Header().Get(httpx.HeaderETag) != ""
+		outcome = m.storeBuffered(r, base, recorder, time.Now(), persist)
 		stored = outcome.stored
-		if outcome.record.StatusCode != 0 {
+		if persist && outcome.record.StatusCode != 0 {
 			result = fetchResult{
 				record:    outcome.record,
 				cacheable: true,
@@ -755,6 +798,11 @@ func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, 
 				key:       outcome.key,
 				vary:      outcome.vary,
 			}
+		}
+		if !persist && !hadETag && len(recorder.Buf.Bytes()) == 0 {
+			// The handler produced no body for HEAD, so a generated ETag would
+			// describe an empty representation rather than the GET response.
+			outcome.etag = ""
 		}
 	}
 
@@ -769,10 +817,23 @@ func (m *cacheMiddleware) fetchAndWrite(w http.ResponseWriter, r *http.Request, 
 		(recorder.Header().Get(httpx.HeaderCacheControl) != "" || recorder.Header().Get(httpx.HeaderExpires) != "") {
 		finalCacheControl = ""
 	}
-	// Finalize writes the response with proper headers
-	recorder.Finalize(outcome.etag, finalCacheControl, zconfig.OrDefault(m.cfg.ETag, true), zconfig.OrDefault(m.cfg.LastModified, true), outcome.lastModified)
 
-	return result
+	return fetchOutcome{
+		result:       result,
+		recorder:     recorder,
+		cacheControl: finalCacheControl,
+		etag:         outcome.etag,
+		lastModified: outcome.lastModified,
+	}
+}
+
+// IsBackgroundRefresh reports whether ctx belongs to a background cache
+// refresh. Middleware with side effects can use it to skip work that should
+// only happen for client requests. Background refreshes still run the
+// downstream chain, so place the cache middleware after middleware that must
+// not run without a client.
+func IsBackgroundRefresh(ctx context.Context) bool {
+	return mwutil.IsBackgroundRefresh(ctx)
 }
 
 // refresh revalidates a stale entry in the background.
@@ -793,6 +854,7 @@ func (m *cacheMiddleware) refresh(r *http.Request, base, key string, record Reco
 		timeout = DefaultRefreshTimeout
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
+	ctx = mwutil.WithBackgroundRefresh(ctx)
 	req := r.Clone(ctx)
 
 	go func() {
@@ -809,16 +871,16 @@ func (m *cacheMiddleware) refresh(r *http.Request, base, key string, record Reco
 
 		// Background refreshes use a separate singleflight namespace so a
 		// foreground request can never join a refresh and observe its nil
-		// result.
+		// result. The outcome is discarded: a refresh updates storage only.
 		if m.respectOrigin && hasValidators(record) {
 			_, _, _ = m.backgroundGroup.Do(sfKey, func() (any, error) {
-				m.doRevalidate(&discardWriter{}, req, base, key, record, "stale", false, true)
+				m.doRevalidate(&discardWriter{}, req, base, key, record, "stale", false)
 				return nil, nil
 			})
 			return
 		}
 		_, _, _ = m.backgroundGroup.Do(sfKey, func() (any, error) {
-			m.fetchAndWrite(&discardWriter{}, req, base, nil)
+			m.fetch(&discardWriter{}, req, base, nil)
 			return nil, nil
 		})
 	}()

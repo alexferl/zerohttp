@@ -84,6 +84,13 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
+			// A cache background refresh has no client and must not consume a
+			// client's quota or emit request metrics.
+			if mwutil.IsBackgroundRefresh(r.Context()) {
+				next.ServeHTTP(w, r)
+				return
+			}
+
 			key := normalizeKey(c.KeyExtractor(r))
 			now := time.Now()
 			result, err := store.CheckAndRecord(r.Context(), CheckRequest{

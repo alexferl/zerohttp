@@ -416,3 +416,135 @@ func TestCacheControlValue(t *testing.T) {
 		})
 	}
 }
+
+// blockingResponseWriter blocks the first client write so a test can observe
+// whether waiters are released before the leader's write completes.
+type blockingResponseWriter struct {
+	*httptest.ResponseRecorder
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (w *blockingResponseWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.entered) })
+	<-w.release
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestCache_SingleflightLeaderWriteDoesNotBlockWaiters(t *testing.T) {
+	var calls atomic.Int32
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("shared"))
+	})
+	h := New(Config{DefaultTTL: time.Minute})(handler)
+
+	leader := &blockingResponseWriter{
+		ResponseRecorder: httptest.NewRecorder(),
+		entered:          make(chan struct{}),
+		release:          make(chan struct{}),
+	}
+	leaderDone := make(chan struct{})
+	go func() {
+		defer close(leaderDone)
+		h.ServeHTTP(leader, httptest.NewRequest(http.MethodGet, "/sf-write", nil))
+	}()
+
+	select {
+	case <-leader.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("leader did not reach the client write")
+	}
+
+	// The singleflight slot must already be released, so a second request
+	// completes even though the leader's client write is still blocked.
+	waiterDone := make(chan struct{})
+	go func() {
+		defer close(waiterDone)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sf-write", nil))
+		zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+		zhtest.AssertEqual(t, "shared", rec.Body.String())
+	}()
+
+	select {
+	case <-waiterDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("waiter blocked behind the leader's client write")
+	}
+
+	close(leader.release)
+	<-leaderDone
+	zhtest.AssertEqual(t, int32(1), calls.Load())
+}
+
+func TestCache_HEADMissIncludesValidators(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
+		_, _ = w.Write([]byte("hello"))
+	})
+	h := New(Config{DefaultTTL: time.Minute})(handler)
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/head-validators", nil))
+
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+	zhtest.AssertEqual(t, "", rec.Body.String())
+	zhtest.AssertTrue(t, rec.Header().Get(httpx.HeaderETag) != "")
+	zhtest.AssertTrue(t, rec.Header().Get(httpx.HeaderLastModified) != "")
+}
+
+func TestCache_HEADMissWithoutBodyOmitsGeneratedETag(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
+		w.WriteHeader(http.StatusOK)
+	})
+	h := New(Config{DefaultTTL: time.Minute})(handler)
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/head-empty", nil))
+
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+	zhtest.AssertEqual(t, "", rec.Header().Get(httpx.HeaderETag))
+	zhtest.AssertTrue(t, rec.Header().Get(httpx.HeaderLastModified) != "")
+}
+
+func TestCache_HEADMissIsNotStored(t *testing.T) {
+	var calls atomic.Int32
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
+		_, _ = w.Write([]byte("hello"))
+	})
+	h := New(Config{DefaultTTL: time.Minute})(handler)
+
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodHead, "/head-not-stored", nil))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/head-not-stored", nil))
+
+	zhtest.AssertEqual(t, int32(2), calls.Load())
+}
+
+func TestCache_BackgroundRefreshIsMarked(t *testing.T) {
+	var background, foreground atomic.Bool
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if IsBackgroundRefresh(r.Context()) {
+			background.Store(true)
+		} else {
+			foreground.Store(true)
+		}
+		w.Header().Set(httpx.HeaderETag, `"v1"`)
+		w.Header().Set(httpx.HeaderCacheControl, "max-age=0, stale-while-revalidate=60")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("body"))
+	})
+	h := New(Config{DefaultTTL: time.Minute})(handler)
+
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/bg-marked", nil))
+	// The stored response is immediately stale but inside the SWR window.
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/bg-marked", nil))
+
+	waitFor(t, 2*time.Second, background.Load)
+	zhtest.AssertTrue(t, foreground.Load())
+}

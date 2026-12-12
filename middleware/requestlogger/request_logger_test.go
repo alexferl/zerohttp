@@ -1374,3 +1374,16 @@ func TestLog_UsesOriginalPathAfterDownstreamRewrite(t *testing.T) {
 	zhtest.AssertTrue(t, ok)
 	zhtest.AssertEqual(t, "/users?limit=10", uri)
 }
+
+func TestRequestLogger_SkipsBackgroundRefresh(t *testing.T) {
+	capture, logger := newCaptureLogger()
+	handler := New(Config{Logger: logger})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	ctx := mwutil.WithBackgroundRefresh(context.Background())
+	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	zhtest.AssertEqual(t, 0, len(capture.Messages(slog.LevelInfo)))
+}

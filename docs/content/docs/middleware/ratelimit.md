@@ -78,6 +78,9 @@ fields.
 Headers are skipped when the client explicitly accepts `text/event-stream`, so
 they do not interfere with SSE responses.
 
+Background cache refreshes are not rate limited and do not consume a client's
+quota.
+
 ## Configuration
 
 | Field | Default | Description |

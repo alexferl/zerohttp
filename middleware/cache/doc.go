@@ -110,11 +110,19 @@
 // refresh runs per key, bounded by RefreshTimeout. When the entry has
 // validators, the background refresh uses a conditional request.
 //
+// A background refresh re-runs the middleware chain inside the cache. Add
+// cache.New after middleware with side effects so it is closest to the routes
+// and the refresh reaches only the handler. Middleware can also check
+// [IsBackgroundRefresh] and skip work that requires a client; the ratelimit
+// and requestlogger middleware already do.
+//
 // # Singleflight
 //
 // Concurrent misses for the same key are coalesced so only one request reaches
 // the origin; the rest replay the fetched response. It is enabled by default
-// and can be disabled with Singleflight: new(false).
+// and can be disabled with Singleflight: new(false). The leader stores the
+// response and releases the slot before writing to its client, so waiters are
+// not blocked behind a slow client.
 //
 // Non-cacheable responses are never shared: requests waiting on the origin
 // execute the handler themselves. Coalescing uses the same key as the cache,
