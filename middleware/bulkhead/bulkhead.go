@@ -22,7 +22,11 @@ import (
 // When KeyExtractor is set, each key gets an independent limit. The number of
 // retained limiters is bounded by MaxKeys: least recently used limiters
 // without in-flight or waiting requests are evicted, so the registry can
-// temporarily grow while limiters are busy.
+// temporarily grow while limiters are busy. A MaxKeys of 0 disables eviction.
+//
+// New panics when the configuration is invalid, for example a negative
+// QueueSize, MaxKeys, WaitTimeout, or RetryAfter, or a StatusCode outside the
+// 400-599 range.
 //
 // Example:
 //
@@ -36,7 +40,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	if user, ok := zconfig.SingleConfig("bulkhead.New", cfg); ok {
 		c = user.withDefaults()
 	}
-	c = normalizeConfig(c)
+	validateConfig(c)
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Bulkhead")
 
 	reg := newRegistry(c)
@@ -73,9 +77,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			if waited {
 				mreg.Counter("bulkhead_queued_total").Inc()
 			}
-			mreg.Gauge("bulkhead_limit").Set(float64(l.Limit()))
-			mreg.Gauge("bulkhead_in_flight").Set(float64(l.InFlight()))
-			mreg.Gauge("bulkhead_waiting").Set(float64(l.Waiting()))
+			snap := l.snapshot()
+			mreg.Gauge("bulkhead_limit").Set(float64(snap.limit))
+			mreg.Gauge("bulkhead_in_flight").Set(float64(snap.inFlight))
+			mreg.Gauge("bulkhead_waiting").Set(float64(snap.waiting))
 
 			defer l.release()
 			next.ServeHTTP(w, r)

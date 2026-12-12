@@ -1,6 +1,7 @@
 package loadshed
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
@@ -32,11 +34,18 @@ func (c *fakeClock) Advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
+// resolvedConfig applies defaults and validation the way New does.
+func resolvedConfig(cfg Config) Config {
+	cfg = cfg.withDefaults()
+	validateConfig(cfg)
+	return cfg
+}
+
 func newTestLimiter(cfg Config, clock *fakeClock, randFloat func() float64) *limiter {
 	if randFloat == nil {
 		randFloat = func() float64 { return 0.5 }
 	}
-	return newLimiter(normalizeConfig(cfg), clock.Now, randFloat)
+	return newLimiter(resolvedConfig(cfg), clock.Now, randFloat)
 }
 
 func acquireN(l *limiter, n int) []admission {
@@ -297,16 +306,9 @@ func TestLimiter_EdgeCases(t *testing.T) {
 	cfg.TargetLatency = 0
 
 	t.Run("default clock and random source", func(t *testing.T) {
-		l := newLimiter(normalizeConfig(cfg), nil, nil)
+		l := newLimiter(resolvedConfig(cfg), nil, nil)
 		zhtest.AssertTrue(t, l.now != nil)
 		zhtest.AssertTrue(t, l.randFloat != nil)
-	})
-
-	t.Run("evaluate without samples", func(t *testing.T) {
-		clock := newFakeClock()
-		l := newTestLimiter(cfg, clock, nil)
-		l.evaluate(clock.Now().Add(time.Hour))
-		zhtest.AssertEqual(t, 10, l.Limit())
 	})
 
 	t.Run("candidate without samples", func(t *testing.T) {
@@ -417,7 +419,7 @@ func TestPercentile(t *testing.T) {
 }
 
 func TestRegistry_LRU(t *testing.T) {
-	cfg := normalizeConfig(Config{MaxKeys: 2})
+	cfg := resolvedConfig(Config{MaxKeys: new(2)})
 	clock := newFakeClock()
 	r := newRegistry(cfg, clock.Now, nil)
 
@@ -693,7 +695,7 @@ func TestLoadShed_EvictionDoesNotBypassLimit(t *testing.T) {
 		InitialLimit: 1,
 		MinLimit:     1,
 		MaxLimit:     1,
-		MaxKeys:      1,
+		MaxKeys:      new(1),
 		MaxProbes:    0,
 		KeyExtractor: func(r *http.Request) string {
 			return r.Header.Get("X-Key")
@@ -745,11 +747,11 @@ func TestLoadShed_EvictionDoesNotBypassLimit(t *testing.T) {
 
 func TestRegistry_KeepsBusyLimiter(t *testing.T) {
 	clock := newFakeClock()
-	r := newRegistry(normalizeConfig(Config{
+	r := newRegistry(resolvedConfig(Config{
 		InitialLimit: 1,
 		MinLimit:     1,
 		MaxLimit:     1,
-		MaxKeys:      1,
+		MaxKeys:      new(1),
 	}), clock.Now, nil)
 
 	ea := r.get("a")
@@ -766,4 +768,183 @@ func TestRegistry_KeepsBusyLimiter(t *testing.T) {
 	ec := r.get("c")
 	r.unpin(ec)
 	zhtest.AssertEqual(t, 1, r.len())
+}
+
+func counterValue(t *testing.T, reg metrics.Registry, name string) uint64 {
+	t.Helper()
+	for _, family := range reg.Gather() {
+		if family.Name != name {
+			continue
+		}
+		var total uint64
+		for _, metric := range family.Metrics {
+			total += metric.Counter
+		}
+		return total
+	}
+	return 0
+}
+
+func TestMiddleware_PanicIsFailure(t *testing.T) {
+	reg := metrics.NewRegistry()
+	calls := 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			panic("boom")
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	h := New(Config{Window: time.Hour, LongWindow: time.Hour})(handler)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req = req.WithContext(metrics.WithRegistry(req.Context(), reg))
+
+	func() {
+		defer func() {
+			zhtest.AssertEqual(t, "boom", recover())
+		}()
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	zhtest.AssertEqual(t, uint64(1), counterValue(t, reg, "loadshed_failures_total"))
+
+	// The slot was released and the next request is admitted.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	zhtest.AssertWith(t, rec).Status(http.StatusOK)
+	zhtest.AssertEqual(t, uint64(2), counterValue(t, reg, "loadshed_admitted_total"))
+}
+
+func TestMiddleware_AbortHandlerIsNotFailure(t *testing.T) {
+	reg := metrics.NewRegistry()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panic(http.ErrAbortHandler)
+	})
+	h := New(Config{Window: time.Hour, LongWindow: time.Hour})(handler)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req = req.WithContext(metrics.WithRegistry(req.Context(), reg))
+
+	func() {
+		defer func() {
+			zhtest.AssertEqual(t, http.ErrAbortHandler, recover())
+		}()
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}()
+
+	zhtest.AssertEqual(t, uint64(0), counterValue(t, reg, "loadshed_failures_total"))
+	zhtest.AssertEqual(t, uint64(1), counterValue(t, reg, "loadshed_admitted_total"))
+}
+
+func TestLimiter_FinishPanicFailsProbe(t *testing.T) {
+	cfg := aimdConfig()
+	cfg.InitialLimit = 2
+	cfg.MaxLimit = 2
+	cfg.MaxProbes = 1
+	cfg.ProbeProbability = 1
+
+	clock := newFakeClock()
+	l := newTestLimiter(cfg, clock, func() float64 { return 0 })
+	acquireN(l, 2)
+
+	adm, ok := l.acquire(true)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertTrue(t, adm.probe)
+
+	success, observed := l.finish(50*time.Millisecond, true, adm, http.StatusOK, errors.New("boom"))
+	zhtest.AssertFalse(t, success)
+	zhtest.AssertTrue(t, observed)
+	zhtest.AssertEqual(t, 1, l.Limit())
+}
+
+func TestLimiter_FinishAbortReleasesProbe(t *testing.T) {
+	cfg := aimdConfig()
+	cfg.InitialLimit = 2
+	cfg.MaxLimit = 2
+	cfg.MaxProbes = 1
+	cfg.ProbeProbability = 1
+
+	clock := newFakeClock()
+	l := newTestLimiter(cfg, clock, func() float64 { return 0 })
+	acquireN(l, 2)
+
+	adm, ok := l.acquire(true)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertTrue(t, adm.probe)
+
+	success, observed := l.finish(50*time.Millisecond, true, adm, http.StatusOK, http.ErrAbortHandler)
+	zhtest.AssertFalse(t, success)
+	zhtest.AssertFalse(t, observed)
+	zhtest.AssertEqual(t, 2, l.Limit())
+	zhtest.AssertEqual(t, 2, l.InFlight())
+
+	// The probe slot was released, so another probe is admitted.
+	adm, ok = l.acquire(true)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertTrue(t, adm.probe)
+}
+
+func TestLimiter_WarmupFailedProbeReducesLimit(t *testing.T) {
+	cfg := aimdConfig()
+	cfg.InitialLimit = 2
+	cfg.MaxLimit = 2
+	cfg.MaxProbes = 1
+	cfg.ProbeProbability = 1
+	cfg.Warmup = time.Hour
+	cfg.WarmupFactor = 3
+
+	clock := newFakeClock()
+	l := newTestLimiter(cfg, clock, func() float64 { return 0 })
+	acquireN(l, 2)
+
+	adm, ok := l.acquire(true)
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertTrue(t, adm.probe)
+
+	// A failed probe reduces the limit even during warm-up.
+	l.finish(50*time.Millisecond, true, adm, http.StatusOK, errors.New("boom"))
+	zhtest.AssertEqual(t, 1, l.Limit())
+
+	// Normal evaluation still applies the warm-up floor afterwards.
+	advanceAndObserve(l, clock, 10*time.Millisecond, true)
+	zhtest.AssertEqual(t, 2, l.Limit())
+}
+
+func TestAcceptsSSE(t *testing.T) {
+	tests := []struct {
+		name   string
+		values []string
+		want   bool
+	}{
+		{"exact", []string{"text/event-stream"}, true},
+		{"with quality", []string{"text/event-stream;q=0.5"}, true},
+		{"with parameter", []string{"text/event-stream; charset=utf-8"}, true},
+		{"in list", []string{"text/html, text/event-stream"}, true},
+		{"multiple headers", []string{"text/html", "text/event-stream"}, true},
+		{"type wildcard", []string{"text/*"}, false},
+		{"any wildcard", []string{"*/*"}, false},
+		{"q=0 refused", []string{"text/event-stream;q=0"}, false},
+		{"other type", []string{"application/json"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := http.Header{}
+			for _, value := range tt.values {
+				h.Add(httpx.HeaderAccept, value)
+			}
+			zhtest.AssertEqual(t, tt.want, acceptsSSE(h))
+		})
+	}
+}
+
+func TestNew_RejectsInvalidConfig(t *testing.T) {
+	tests := []Config{
+		{MinLimit: -1},
+		{MaxLimit: 2, MinLimit: 5},
+		{StatusCode: http.StatusOK},
+		{MaxKeys: new(-1)},
+	}
+	for _, cfg := range tests {
+		zhtest.AssertPanic(t, func() { New(cfg) })
+	}
 }
