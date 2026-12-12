@@ -561,6 +561,33 @@ timeout response are no longer swallowed: they are logged with `Config.Logger`,
 which defaults to `slog.Default`. The handler goroutine still runs until the
 handler returns or honors the canceled context; Go cannot terminate it.
 
+### Reverse proxy
+
+`reverseproxy.New` now accepts zero or one config like the other middleware and
+returns only `func(http.Handler) http.Handler`. Use `NewProxy` when health
+checks are enabled: it returns a `*Proxy` with `Handler` and `Close`, so the
+checks can be stopped on shutdown. The previous `(middleware, cleanup)` return
+shape is gone.
+
+`Backend.Weight` is used by every load balancer. `RoundRobin` uses smooth
+weighted round-robin, `Random` is weighted, and `LeastConnections` compares
+connections relative to weight. A zero weight means 1; a negative weight panics.
+
+Targets are validated at construction. The constructor panics when neither
+`Target` nor `Targets` is set, when both are set, when a target is not an
+absolute HTTP(S) URL, when the load balancer is unknown, or when the health
+check interval is negative. Target userinfo is still supported but no longer
+appears in metric labels.
+
+When no backend is healthy, the default error handler now returns a Problem
+Details 503 response instead of a plain text 502. Upstream transport failures
+return a Problem Details 502 response. `ErrNoHealthyBackend` is passed to
+custom error handlers.
+
+Health checks share one HTTP client instead of allocating a client per check,
+and use the configured `Transport`. `Proxy.Close` waits for the health check
+loop and in-flight checks to finish instead of only canceling the context.
+
 ### OpenAPI generation
 
 `SchemaSet` now follows the actual `encoding/json` encoding. Types that
