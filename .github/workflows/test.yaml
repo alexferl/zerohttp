@@ -61,7 +61,7 @@ jobs:
           - pkg: ./middleware/jwtauth
             target: FuzzCookieExtractor
           - pkg: ./middleware/mediatype
-            target: FuzzFindMatchingType
+            target: FuzzSelectRepresentation
           - pkg: ./middleware/prefer
             target: FuzzParse
           - pkg: ./middleware/realip
