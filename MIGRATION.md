@@ -509,6 +509,37 @@ longer appear in metric labels.
 middleware is created. `ExcludedPaths` and `IncludedPaths` are supported, and
 setting both panics.
 
+### Bulkhead and load shedding
+
+`bulkhead.New` and `loadshed.New` panic when the configuration is invalid
+instead of silently clamping it. Negative limits, queue sizes, wait timeouts,
+`MaxKeys`, `RetryAfter`, thresholds outside their documented ranges, and a
+`StatusCode` outside the 400-599 range all fail at construction. Load shedding
+also rejects contradictory limits, such as `InitialLimit` outside the
+`MinLimit`/`MaxLimit` range or `LongWindow` shorter than `Window`.
+
+`MaxKeys` is now a `*int` in both packages, matching ratelimit, idempotency,
+and circuit breaking. An explicit `MaxKeys: 0` disables eviction instead of
+falling back to the default. Only limiters with no in-flight requests are
+evicted, so eviction cannot bypass a concurrency limit.
+
+`KeyExtractor` and the load-shed `PriorityFunc` are named function types.
+
+Load shedding treats handler panics as failures, not successes, so a panicking
+handler cannot increase capacity. `http.ErrAbortHandler` releases the slot
+without recording a sample or changing the limit. SSE detection parses the
+`Accept` header, so quality values, parameters, and multiple header values
+work; wildcards such as `*/*` do not suppress latency sampling.
+
+Window statistics are computed from a sample snapshot outside the limiter
+lock, so evaluation no longer allocates and sorts while admission is blocked.
+The gauge snapshots for both packages are captured under one lock per
+request instead of one lock per gauge.
+
+Warm-up documentation is corrected: a failed probe can still reduce the limit
+during warm-up, although normal evaluation does not drop below the warm-up
+floor.
+
 ### OpenAPI generation
 
 `SchemaSet` now follows the actual `encoding/json` encoding. Types that

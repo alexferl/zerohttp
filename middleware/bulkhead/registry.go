@@ -3,6 +3,8 @@ package bulkhead
 import (
 	"container/list"
 	"sync"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // registryEntry holds a per-key limiter and its LRU position.
@@ -27,7 +29,7 @@ func newRegistry(c Config) *registry {
 	return &registry{
 		limit:   c.Limit,
 		queue:   c.QueueSize,
-		maxKeys: c.MaxKeys,
+		maxKeys: zconfig.OrDefault(c.MaxKeys, DefaultMaxKeys),
 		entries: make(map[string]*registryEntry),
 		lru:     list.New(),
 	}
@@ -67,9 +69,10 @@ func (r *registry) unpin(e *registryEntry) {
 // or waiting requests until the registry fits within MaxKeys. A busy limiter
 // is never evicted: evicting it would let a new limiter for the same key admit
 // requests that bypass the concurrency limit. The registry may temporarily
-// exceed MaxKeys when every limiter is busy. The caller must hold r.mu.
+// exceed MaxKeys when every limiter is busy. A MaxKeys of 0 disables eviction.
+// The caller must hold r.mu.
 func (r *registry) evictIdleLocked() {
-	for len(r.entries) > r.maxKeys {
+	for r.maxKeys > 0 && len(r.entries) > r.maxKeys {
 		var victim *registryEntry
 		for elem := r.lru.Back(); elem != nil; elem = elem.Prev() {
 			e := elem.Value.(*registryEntry)

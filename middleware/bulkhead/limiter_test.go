@@ -2,6 +2,8 @@ package bulkhead
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -193,7 +195,7 @@ func TestLimiter_Accessors(t *testing.T) {
 }
 
 func TestRegistry_LRU(t *testing.T) {
-	reg := newRegistry(normalizeConfig(Config{MaxKeys: 2}))
+	reg := newRegistry(testConfig(Config{MaxKeys: new(2)}))
 
 	ea := reg.get("a")
 	eb := reg.get("b")
@@ -221,7 +223,7 @@ func TestRegistry_LRU(t *testing.T) {
 }
 
 func TestRegistry_Isolation(t *testing.T) {
-	reg := newRegistry(normalizeConfig(Config{Limit: 1}))
+	reg := newRegistry(testConfig(Config{Limit: 1}))
 
 	ea := reg.get("a")
 	eb := reg.get("b")
@@ -241,7 +243,7 @@ func TestRegistry_Isolation(t *testing.T) {
 }
 
 func TestRegistry_KeepsBusyLimiter(t *testing.T) {
-	reg := newRegistry(normalizeConfig(Config{Limit: 1, MaxKeys: 1}))
+	reg := newRegistry(testConfig(Config{Limit: 1, MaxKeys: new(1)}))
 
 	ea := reg.get("a")
 	admitted, _ := ea.limiter.acquire(context.Background(), 0)
@@ -257,4 +259,27 @@ func TestRegistry_KeepsBusyLimiter(t *testing.T) {
 	ec := reg.get("c")
 	reg.unpin(ec)
 	zhtest.AssertEqual(t, 1, reg.len())
+}
+
+func TestRegistry_MaxKeysZeroUnlimited(t *testing.T) {
+	reg := newRegistry(testConfig(Config{MaxKeys: new(0)}))
+	for i := range 100 {
+		e := reg.get(fmt.Sprintf("key-%d", i))
+		reg.unpin(e)
+	}
+	zhtest.AssertEqual(t, 100, reg.len())
+}
+
+func TestNew_RejectsInvalidConfig(t *testing.T) {
+	tests := []Config{
+		{Limit: -1},
+		{QueueSize: -1},
+		{WaitTimeout: -1},
+		{MaxKeys: new(-1)},
+		{StatusCode: http.StatusOK},
+		{RetryAfter: new(-time.Second)},
+	}
+	for _, cfg := range tests {
+		zhtest.AssertPanic(t, func() { New(cfg) })
+	}
 }

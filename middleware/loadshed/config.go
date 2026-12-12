@@ -8,37 +8,50 @@ import (
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
+// KeyExtractor extracts the load shedding key from a request.
+type KeyExtractor func(*http.Request) string
+
+// PriorityFunc reports whether a request is high priority.
+type PriorityFunc func(*http.Request) bool
+
 // Config allows customization of adaptive load shedding behavior.
 type Config struct {
 	// MinLimit is the lowest concurrency limit the algorithm may choose.
+	// Must be positive and no greater than MaxLimit.
 	// Default: 1
 	MinLimit int
 
 	// MaxLimit is the highest concurrency limit the algorithm may choose.
+	// Must be at least MinLimit.
 	// Default: 1000
 	MaxLimit int
 
-	// InitialLimit is the concurrency limit at startup.
-	// Default: 10
+	// InitialLimit is the concurrency limit at startup. It must be within
+	// MinLimit and MaxLimit.
+	// Default: 10, clamped into the configured range when unset
 	InitialLimit int
 
 	// TargetLatency is the baseline round-trip time used to estimate queue
 	// depth. When zero, the minimum observed latency is used.
+	// Must not be negative.
 	// Default: 0
 	TargetLatency time.Duration
 
 	// Window is the short measurement window. It controls how quickly the
 	// limit reacts to latency changes.
+	// Must be positive.
 	// Default: 1s
 	Window time.Duration
 
 	// LongWindow is the long measurement window. It smooths the short
 	// window so a brief latency spike does not collapse the limit.
+	// Must be at least Window.
 	// Default: 10s
 	LongWindow time.Duration
 
 	// IncreaseThreshold is the estimated queue depth at or below which the
 	// limit grows. It is the alpha value in the Vegas algorithm.
+	// Must be positive.
 	// Default: 1
 	IncreaseThreshold float64
 
@@ -48,17 +61,19 @@ type Config struct {
 	DecreaseThreshold float64
 
 	// MinSamples is the minimum number of samples in the long window before
-	// it is used to smooth the short window.
+	// it is used to smooth the short window. It must be at least 1 and no
+	// greater than MaxSamples.
 	// Default: 10
 	MinSamples int
 
 	// MaxSamples is the maximum number of latency samples retained per
-	// limiter. It bounds memory use.
+	// limiter. It bounds memory use and must be at least MinSamples.
 	// Default: 1024
 	MaxSamples int
 
 	// IncreaseStep is added to the limit when the estimated queue is at or
 	// below IncreaseThreshold.
+	// Must be positive.
 	// Default: 1
 	IncreaseStep int
 
@@ -68,27 +83,33 @@ type Config struct {
 	// Default: 0.9
 	DecreaseFactor float64
 
-	// MaxProbes is the number of requests allowed beyond the limit to probe
-	// whether the service has recovered. Set to 0 to disable probes.
+	// MaxProbes is the number of high-priority requests allowed beyond the
+	// limit to probe whether the service has recovered. Low-priority requests
+	// are never admitted as probes. Set to 0 to disable probes.
+	// Must not be negative.
 	// Default: 0
 	MaxProbes int
 
-	// ProbeProbability is the probability that a request that would otherwise
-	// be shed is admitted as a probe when MaxProbes is greater than zero.
+	// ProbeProbability is the probability that a high-priority request that
+	// would otherwise be shed is admitted as a probe when MaxProbes is greater
+	// than zero. It must be greater than 0 and at most 1.
 	// Default: 0.1
 	ProbeProbability float64
 
-	// FailureThreshold is the fraction of failed requests (5xx) in a window
-	// that triggers a decrease when the limiter was recently saturated.
+	// FailureThreshold is the fraction of failed requests (5xx, panics, or
+	// other handler errors) in a window that triggers a decrease when the
+	// limiter was recently saturated. It must be greater than 0 and at most 1.
 	// Default: 0.5
 	FailureThreshold float64
 
-	// Warmup is how long after startup the limit grows aggressively and is
-	// never reduced. Set to 0 to disable warm-up.
+	// Warmup is how long after startup the limit grows aggressively. During
+	// warm-up normal evaluation does not reduce the limit below the warm-up
+	// floor, but a failed probe can still reduce it immediately. Set to 0 to
+	// disable warm-up. Must not be negative.
 	// Default: 0
 	Warmup time.Duration
 
-	// WarmupFactor multiplies the limit during warm-up.
+	// WarmupFactor multiplies the limit during warm-up. It must be at least 1.
 	// Default: 2
 	WarmupFactor float64
 
@@ -100,27 +121,32 @@ type Config struct {
 	// KeyExtractor returns the limiter key for a request. Each key gets an
 	// independent limit. When nil, a single global limiter is used.
 	// Default: nil
-	KeyExtractor func(*http.Request) string
+	KeyExtractor KeyExtractor
 
 	// MaxKeys bounds the number of per-key limiters retained in memory.
 	// The least recently used limiter without in-flight requests is evicted
 	// when the limit is exceeded. Busy limiters are never evicted, so the
-	// registry may temporarily grow beyond this bound.
+	// registry may temporarily grow beyond this bound. Set to 0 for unlimited
+	// (not recommended with client-controlled keys). Use a pointer to
+	// distinguish between "not set" and an explicit 0.
 	// Default: 1000
-	MaxKeys int
+	MaxKeys *int
 
 	// PriorityFunc reports whether a request is high priority. High-priority
 	// requests may use the full limit while low-priority requests are capped
-	// at limit - ReservedSlots.
+	// at limit - ReservedSlots. Only high-priority requests are eligible to be
+	// probes.
 	// Default: nil (all requests are high priority)
-	PriorityFunc func(*http.Request) bool
+	PriorityFunc PriorityFunc
 
 	// ReservedSlots is the number of concurrency slots reserved for
-	// high-priority requests.
+	// high-priority requests. It must not be negative and must be below
+	// MaxLimit.
 	// Default: 0
 	ReservedSlots int
 
-	// StatusCode is returned when a request is shed.
+	// StatusCode is returned when a request is shed. It must be in the
+	// 400-599 range.
 	// Default: 503 (Service Unavailable)
 	StatusCode int
 
@@ -129,7 +155,7 @@ type Config struct {
 	Message string
 
 	// RetryAfter is sent in the Retry-After header when a request is shed.
-	// Set to 0 to omit the header.
+	// Set to 0 to omit the header. Must not be negative.
 	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 1s
 	RetryAfter *time.Duration
@@ -149,6 +175,9 @@ type Config struct {
 	IncludedPaths []string
 }
 
+// DefaultMaxKeys is the default maximum number of per-key limiters.
+const DefaultMaxKeys = 1000
+
 // DefaultConfig returns the default values for load shedding configuration.
 func DefaultConfig() Config {
 	return Config{
@@ -166,7 +195,7 @@ func DefaultConfig() Config {
 		ProbeProbability:  0.1,
 		FailureThreshold:  0.5,
 		WarmupFactor:      2,
-		MaxKeys:           1000,
+		MaxKeys:           new(DefaultMaxKeys),
 		StatusCode:        http.StatusServiceUnavailable,
 		Message:           "Service overloaded",
 		RetryAfter:        new(time.Second),
@@ -235,8 +264,8 @@ func (c Config) withDefaults() Config {
 	if c.KeyExtractor != nil {
 		d.KeyExtractor = c.KeyExtractor
 	}
-	if c.MaxKeys != 0 {
-		d.MaxKeys = c.MaxKeys
+	if c.MaxKeys != nil {
+		d.MaxKeys = zconfig.ClonePtr(c.MaxKeys)
 	}
 	if c.PriorityFunc != nil {
 		d.PriorityFunc = c.PriorityFunc
@@ -259,100 +288,97 @@ func (c Config) withDefaults() Config {
 	if c.IncludedPaths != nil {
 		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
+
+	// Fill interdependent defaults when the field was not set. Explicitly set
+	// values are validated later, so contradictory configuration fails early.
+	if c.InitialLimit == 0 {
+		d.InitialLimit = min(max(d.InitialLimit, d.MinLimit), d.MaxLimit)
+	}
+	if c.LongWindow == 0 {
+		d.LongWindow = max(d.LongWindow, d.Window)
+	}
+	if c.MinSamples == 0 {
+		d.MinSamples = min(d.MinSamples, d.MaxSamples)
+	}
+	if c.MaxSamples == 0 {
+		d.MaxSamples = max(d.MaxSamples, d.MinSamples)
+	}
+	if c.DecreaseThreshold == 0 {
+		d.DecreaseThreshold = max(d.DecreaseThreshold, d.IncreaseThreshold+1)
+	}
 	return d
 }
 
-// normalizeConfig clamps values to safe ranges and fills in defaults.
-func normalizeConfig(c Config) Config {
+// validateConfig rejects values that would make limits meaningless or
+// contradictory.
+func validateConfig(c Config) {
 	if c.MinLimit <= 0 {
-		c.MinLimit = DefaultConfig().MinLimit
-	}
-	if c.MaxLimit <= 0 {
-		c.MaxLimit = DefaultConfig().MaxLimit
+		panic("loadshed: min limit must be positive")
 	}
 	if c.MaxLimit < c.MinLimit {
-		c.MaxLimit = c.MinLimit
+		panic("loadshed: max limit must be at least the min limit")
 	}
-	if c.InitialLimit <= 0 {
-		c.InitialLimit = DefaultConfig().InitialLimit
-	}
-	if c.InitialLimit < c.MinLimit {
-		c.InitialLimit = c.MinLimit
-	}
-	if c.InitialLimit > c.MaxLimit {
-		c.InitialLimit = c.MaxLimit
+	if c.InitialLimit < c.MinLimit || c.InitialLimit > c.MaxLimit {
+		panic("loadshed: initial limit must be within min and max limits")
 	}
 	if c.TargetLatency < 0 {
-		c.TargetLatency = 0
+		panic("loadshed: target latency must not be negative")
 	}
 	if c.Window <= 0 {
-		c.Window = DefaultConfig().Window
-	}
-	if c.LongWindow <= 0 {
-		c.LongWindow = DefaultConfig().LongWindow
+		panic("loadshed: window must be positive")
 	}
 	if c.LongWindow < c.Window {
-		c.LongWindow = c.Window
+		panic("loadshed: long window must be at least the window")
 	}
 	if c.IncreaseThreshold <= 0 {
-		c.IncreaseThreshold = DefaultConfig().IncreaseThreshold
+		panic("loadshed: increase threshold must be positive")
 	}
 	if c.DecreaseThreshold <= c.IncreaseThreshold {
-		c.DecreaseThreshold = c.IncreaseThreshold + 1
+		panic("loadshed: decrease threshold must be greater than increase threshold")
 	}
-	if c.MinSamples < 1 {
-		c.MinSamples = DefaultConfig().MinSamples
-	}
-	if c.MaxSamples <= 0 {
-		c.MaxSamples = DefaultConfig().MaxSamples
+	if c.MinSamples <= 0 {
+		panic("loadshed: min samples must be positive")
 	}
 	if c.MaxSamples < c.MinSamples {
-		c.MaxSamples = c.MinSamples
+		panic("loadshed: max samples must be at least min samples")
 	}
 	if c.IncreaseStep <= 0 {
-		c.IncreaseStep = DefaultConfig().IncreaseStep
+		panic("loadshed: increase step must be positive")
 	}
 	if c.DecreaseFactor <= 0 || c.DecreaseFactor >= 1 {
-		c.DecreaseFactor = DefaultConfig().DecreaseFactor
+		panic("loadshed: decrease factor must be between 0 and 1 exclusive")
 	}
 	if c.MaxProbes < 0 {
-		c.MaxProbes = 0
+		panic("loadshed: max probes must not be negative")
 	}
 	if c.ProbeProbability <= 0 || c.ProbeProbability > 1 {
-		c.ProbeProbability = DefaultConfig().ProbeProbability
+		panic("loadshed: probe probability must be greater than 0 and at most 1")
 	}
 	if c.FailureThreshold <= 0 || c.FailureThreshold > 1 {
-		c.FailureThreshold = DefaultConfig().FailureThreshold
+		panic("loadshed: failure threshold must be greater than 0 and at most 1")
 	}
 	if c.Warmup < 0 {
-		c.Warmup = 0
+		panic("loadshed: warmup must not be negative")
 	}
-	if c.WarmupFactor <= 1 {
-		c.WarmupFactor = DefaultConfig().WarmupFactor
+	if c.WarmupFactor < 1 {
+		panic("loadshed: warmup factor must be at least 1")
 	}
 	if c.Jitter < 0 || c.Jitter >= 1 {
-		c.Jitter = 0
+		panic("loadshed: jitter must be between 0 and 1 exclusive of 1")
 	}
-	if c.MaxKeys <= 0 {
-		c.MaxKeys = DefaultConfig().MaxKeys
+	if c.MaxKeys != nil && *c.MaxKeys < 0 {
+		panic("loadshed: max keys must not be negative")
 	}
 	if c.ReservedSlots < 0 {
-		c.ReservedSlots = 0
+		panic("loadshed: reserved slots must not be negative")
 	}
 	if c.ReservedSlots >= c.MaxLimit {
-		c.ReservedSlots = c.MaxLimit - 1
+		panic("loadshed: reserved slots must be below the max limit")
 	}
-	if c.StatusCode < 400 || c.StatusCode > 599 {
-		c.StatusCode = DefaultConfig().StatusCode
+	if c.StatusCode < http.StatusBadRequest || c.StatusCode > 599 {
+		panic("loadshed: status code must be in the 400-599 range")
 	}
-	if c.Message == "" {
-		c.Message = DefaultConfig().Message
+	if c.RetryAfter != nil && *c.RetryAfter < 0 {
+		panic("loadshed: retry after must not be negative")
 	}
-	if c.RetryAfter == nil {
-		c.RetryAfter = new(*DefaultConfig().RetryAfter)
-	}
-	if *c.RetryAfter < 0 {
-		c.RetryAfter = new(time.Duration(0))
-	}
-	return c
 }

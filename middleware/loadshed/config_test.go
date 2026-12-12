@@ -27,14 +27,14 @@ func TestDefaultConfig(t *testing.T) {
 	zhtest.AssertEqual(t, time.Duration(0), DefaultConfig().Warmup)
 	zhtest.AssertEqual(t, 2.0, DefaultConfig().WarmupFactor)
 	zhtest.AssertEqual(t, 0.0, DefaultConfig().Jitter)
-	zhtest.AssertEqual(t, 1000, DefaultConfig().MaxKeys)
+	zhtest.AssertEqual(t, 1000, *DefaultConfig().MaxKeys)
 	zhtest.AssertEqual(t, 0, DefaultConfig().ReservedSlots)
 	zhtest.AssertEqual(t, http.StatusServiceUnavailable, DefaultConfig().StatusCode)
 	zhtest.AssertEqual(t, "Service overloaded", DefaultConfig().Message)
 	zhtest.AssertEqual(t, time.Second, *DefaultConfig().RetryAfter)
 }
 
-func TestNormalizeConfig(t *testing.T) {
+func TestWithDefaults(t *testing.T) {
 	tests := []struct {
 		name  string
 		in    Config
@@ -59,88 +59,77 @@ func TestNormalizeConfig(t *testing.T) {
 			zhtest.AssertEqual(t, time.Duration(0), got.Warmup)
 			zhtest.AssertEqual(t, DefaultConfig().WarmupFactor, got.WarmupFactor)
 			zhtest.AssertEqual(t, 0.0, got.Jitter)
-			zhtest.AssertEqual(t, DefaultConfig().MaxKeys, got.MaxKeys)
+			zhtest.AssertEqual(t, *DefaultConfig().MaxKeys, *got.MaxKeys)
 			zhtest.AssertEqual(t, 0, got.ReservedSlots)
 			zhtest.AssertEqual(t, DefaultConfig().StatusCode, got.StatusCode)
 			zhtest.AssertEqual(t, DefaultConfig().Message, got.Message)
 			zhtest.AssertEqual(t, time.Second, *got.RetryAfter)
 		}},
-		{"max below min is raised", Config{MinLimit: 5, MaxLimit: 2}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, 5, got.MaxLimit)
-			zhtest.AssertEqual(t, 5, got.InitialLimit)
+		{"unset initial limit follows min", Config{MinLimit: 50}, func(t *testing.T, got Config) {
+			zhtest.AssertEqual(t, 50, got.InitialLimit)
 		}},
-		{"initial clamps to range", Config{MinLimit: 5, MaxLimit: 20, InitialLimit: 100}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, 20, got.InitialLimit)
+		{"unset initial limit follows max", Config{MaxLimit: 2}, func(t *testing.T, got Config) {
+			zhtest.AssertEqual(t, 2, got.InitialLimit)
 		}},
-		{"negative target latency is zero", Config{TargetLatency: -1}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, time.Duration(0), got.TargetLatency)
+		{"unset long window follows window", Config{Window: 20 * time.Second}, func(t *testing.T, got Config) {
+			zhtest.AssertEqual(t, 20*time.Second, got.LongWindow)
 		}},
-		{"invalid windows use defaults", Config{Window: -1, LongWindow: -1}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, DefaultConfig().Window, got.Window)
-			zhtest.AssertEqual(t, DefaultConfig().LongWindow, got.LongWindow)
+		{"unset min samples follows max samples", Config{MaxSamples: 5}, func(t *testing.T, got Config) {
+			zhtest.AssertEqual(t, 5, got.MinSamples)
 		}},
-		{"long window is at least the short window", Config{Window: 5 * time.Second, LongWindow: time.Second}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, 5*time.Second, got.LongWindow)
+		{"unset max samples follows min samples", Config{MinSamples: 2000}, func(t *testing.T, got Config) {
+			zhtest.AssertEqual(t, 2000, got.MaxSamples)
 		}},
-		{"invalid thresholds use defaults", Config{IncreaseThreshold: -1}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, DefaultConfig().IncreaseThreshold, got.IncreaseThreshold)
-		}},
-		{"decrease threshold follows increase threshold", Config{IncreaseThreshold: 3, DecreaseThreshold: 3}, func(t *testing.T, got Config) {
+		{"unset decrease threshold follows increase threshold", Config{IncreaseThreshold: 3}, func(t *testing.T, got Config) {
 			zhtest.AssertEqual(t, 4.0, got.DecreaseThreshold)
 		}},
-		{"invalid min samples uses default", Config{MinSamples: 0}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, DefaultConfig().MinSamples, got.MinSamples)
-		}},
-		{"max samples below min samples is raised", Config{MinSamples: 20, MaxSamples: 5}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, 20, got.MaxSamples)
-		}},
-		{"invalid increase step uses default", Config{IncreaseStep: -1}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, DefaultConfig().IncreaseStep, got.IncreaseStep)
-		}},
-		{"decrease factor outside range uses default", Config{DecreaseFactor: 1.5}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, DefaultConfig().DecreaseFactor, got.DecreaseFactor)
-		}},
-		{"negative max probes is zero", Config{MaxProbes: -1}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, 0, got.MaxProbes)
-		}},
-		{"invalid probe probability uses default", Config{ProbeProbability: 2}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, DefaultConfig().ProbeProbability, got.ProbeProbability)
-		}},
-		{"invalid failure threshold uses default", Config{FailureThreshold: -1}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, DefaultConfig().FailureThreshold, got.FailureThreshold)
-		}},
-		{"negative warmup is zero", Config{Warmup: -1}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, time.Duration(0), got.Warmup)
-		}},
-		{"warmup factor at most one uses default", Config{WarmupFactor: 1}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, DefaultConfig().WarmupFactor, got.WarmupFactor)
-		}},
-		{"invalid jitter is zero", Config{Jitter: 1}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, 0.0, got.Jitter)
-		}},
-		{"invalid max keys uses default", Config{MaxKeys: -1}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, DefaultConfig().MaxKeys, got.MaxKeys)
-		}},
-		{"negative reserved slots is zero", Config{ReservedSlots: -1}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, 0, got.ReservedSlots)
-		}},
-		{"reserved slots below max limit", Config{MaxLimit: 10, ReservedSlots: 10}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, 9, got.ReservedSlots)
-		}},
-		{"invalid status uses default", Config{StatusCode: http.StatusOK}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, DefaultConfig().StatusCode, got.StatusCode)
-		}},
-		{"empty message uses default", Config{Message: ""}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, DefaultConfig().Message, got.Message)
-		}},
-		{"negative retry after is zero", Config{RetryAfter: new(-time.Second)}, func(t *testing.T, got Config) {
-			zhtest.AssertEqual(t, time.Duration(0), *got.RetryAfter)
-		}},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tt.check(t, normalizeConfig(tt.in))
+			tt.check(t, tt.in.withDefaults())
 		})
 	}
+}
+
+func TestConfigValidation(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  Config
+	}{
+		{"negative min limit", Config{MinLimit: -1}},
+		{"max limit below min limit", Config{MinLimit: 5, MaxLimit: 2}},
+		{"initial limit below min", Config{MinLimit: 5, InitialLimit: 1}},
+		{"initial limit above max", Config{MaxLimit: 5, InitialLimit: 10}},
+		{"negative target latency", Config{TargetLatency: -time.Millisecond}},
+		{"negative window", Config{Window: -time.Second}},
+		{"long window below window", Config{Window: 5 * time.Second, LongWindow: time.Second}},
+		{"negative increase threshold", Config{IncreaseThreshold: -1}},
+		{"decrease threshold equals increase threshold", Config{IncreaseThreshold: 3, DecreaseThreshold: 3}},
+		{"negative min samples", Config{MinSamples: -1}},
+		{"max samples below min samples", Config{MinSamples: 20, MaxSamples: 5}},
+		{"negative increase step", Config{IncreaseStep: -1}},
+		{"decrease factor outside range", Config{DecreaseFactor: 1.5}},
+		{"negative max probes", Config{MaxProbes: -1}},
+		{"probe probability above one", Config{ProbeProbability: 2}},
+		{"negative failure threshold", Config{FailureThreshold: -1}},
+		{"negative warmup", Config{Warmup: -time.Second}},
+		{"warmup factor below one", Config{WarmupFactor: 0.5}},
+		{"jitter at one", Config{Jitter: 1}},
+		{"negative max keys", Config{MaxKeys: new(-1)}},
+		{"negative reserved slots", Config{ReservedSlots: -1}},
+		{"reserved slots at max limit", Config{MaxLimit: 10, ReservedSlots: 10}},
+		{"status below 400", Config{StatusCode: http.StatusOK}},
+		{"status above 599", Config{StatusCode: 600}},
+		{"negative retry after", Config{RetryAfter: new(-time.Second)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			zhtest.AssertPanic(t, func() { _ = resolvedConfig(tt.cfg) })
+		})
+	}
+}
+
+func TestConfigMaxKeysUnlimited(t *testing.T) {
+	c := resolvedConfig(Config{MaxKeys: new(0)})
+	zhtest.AssertEqual(t, 0, *c.MaxKeys)
 }

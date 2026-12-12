@@ -24,8 +24,9 @@
 //
 // Config.KeyExtractor assigns each request to an independent limiter, for
 // example per tenant, route, or client IP. Config.MaxKeys bounds the number of
-// limiters retained; the least recently used limiter is evicted. When
-// KeyExtractor is nil, a single global limiter is used.
+// limiters retained; the least recently used limiter without in-flight
+// requests is evicted. A MaxKeys of 0 disables eviction. When KeyExtractor is
+// nil, a single global limiter is used.
 //
 // # Priority
 //
@@ -36,16 +37,25 @@
 //
 // # Probes
 //
-// When the limit is saturated, Config.MaxProbes requests may be admitted
-// beyond the limit with probability Config.ProbeProbability to test whether
-// the service has recovered. A failed probe immediately reduces the limit.
+// When the limit is saturated, up to Config.MaxProbes high-priority requests
+// may be admitted beyond the limit with probability Config.ProbeProbability to
+// test whether the service has recovered. Low-priority requests are never
+// admitted as probes. A failed probe immediately reduces the limit.
 //
 // # Warm-up and jitter
 //
-// During Config.Warmup the limit is never reduced and grows by
-// Config.WarmupFactor, which helps a cold service fill its capacity quickly.
-// Config.Jitter randomizes increases to avoid synchronized adjustments across
-// instances.
+// During Config.Warmup normal evaluation does not reduce the limit below the
+// warm-up floor, and the limit grows by Config.WarmupFactor to help a cold
+// service fill its capacity quickly. A failed probe can still reduce the limit
+// during warm-up. Config.Jitter randomizes increases to avoid synchronized
+// adjustments across instances.
+//
+// # Validation
+//
+// New panics when limits are non-positive or contradictory, when thresholds
+// are outside their documented ranges, when a duration is negative, or when
+// StatusCode is outside the 400-599 range. Invalid configuration fails at
+// construction instead of being silently clamped.
 //
 // # Usage
 //

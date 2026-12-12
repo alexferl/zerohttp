@@ -20,8 +20,15 @@
 //
 // Config.KeyExtractor assigns each request to an independent limiter, for
 // example per tenant or per route. Config.MaxKeys bounds the number of
-// limiters retained; the least recently used limiter is evicted. When
-// KeyExtractor is nil, a single global limiter is used.
+// limiters retained; the least recently used limiter without in-flight or
+// waiting requests is evicted. Busy limiters are never evicted. A MaxKeys of 0
+// disables eviction. When KeyExtractor is nil, a single global limiter is used.
+//
+// # Validation
+//
+// New panics when Limit, QueueSize, WaitTimeout, MaxKeys, StatusCode, or
+// RetryAfter is outside its documented range. Invalid configuration fails at
+// construction instead of being silently clamped.
 //
 // # Usage
 //

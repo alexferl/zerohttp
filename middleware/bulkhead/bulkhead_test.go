@@ -322,7 +322,7 @@ func TestBulkhead_EvictionDoesNotBypassLimit(t *testing.T) {
 
 	middleware := New(Config{
 		Limit:   1,
-		MaxKeys: 1,
+		MaxKeys: new(1),
 		KeyExtractor: func(r *http.Request) string {
 			return r.Header.Get("X-Key")
 		},

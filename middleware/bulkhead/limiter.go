@@ -109,6 +109,24 @@ func (l *limiter) release() {
 	}
 }
 
+// limiterSnapshot holds the limiter gauges captured under one lock.
+type limiterSnapshot struct {
+	limit    int
+	inFlight int
+	waiting  int
+}
+
+// snapshot returns the limiter gauges under a single lock.
+func (l *limiter) snapshot() limiterSnapshot {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return limiterSnapshot{
+		limit:    l.limit,
+		inFlight: l.inFlight,
+		waiting:  len(l.waiters),
+	}
+}
+
 // Limit returns the configured concurrency limit.
 func (l *limiter) Limit() int {
 	l.mu.Lock()

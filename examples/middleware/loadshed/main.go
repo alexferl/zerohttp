@@ -32,7 +32,7 @@ func main() {
 		WarmupFactor:     2,
 		Jitter:           0.1,
 		ReservedSlots:    1,
-		MaxKeys:          100,
+		MaxKeys:          new(100),
 		KeyExtractor: func(r *http.Request) string {
 			return r.Header.Get("X-Tenant")
 		},
