@@ -45,6 +45,19 @@ type Config struct {
 	// Default: true
 	BindHost *bool
 
+	// BindScheme includes the URL scheme in the signed payload, so an https
+	// URL cannot be replayed over http. Disable it only when the public scheme
+	// cannot be determined reliably.
+	// Use a pointer to distinguish between "not set" and explicitly false.
+	// Default: true
+	BindScheme *bool
+
+	// TrustForwardedProto trusts X-Forwarded-Proto when determining the
+	// request scheme for signature verification. Enable it only when a
+	// trusted proxy sets the header.
+	// Default: false
+	TrustForwardedProto *bool
+
 	// Leeway allows URLs to be accepted this long after they expire, to
 	// tolerate clock skew between systems.
 	// Default: 0
@@ -63,10 +76,12 @@ type Config struct {
 // DefaultConfig returns the default values for signed URL configuration.
 func DefaultConfig() Config {
 	return Config{
-		KeyIDParam:     "kid",
-		SignatureParam: "sig",
-		ExpiresParam:   "exp",
-		BindHost:       new(true),
+		KeyIDParam:          "kid",
+		SignatureParam:      "sig",
+		ExpiresParam:        "exp",
+		BindHost:            new(true),
+		BindScheme:          new(true),
+		TrustForwardedProto: new(false),
 	}
 }
 
@@ -99,6 +114,12 @@ func (c Config) withDefaults() Config {
 	if c.BindHost != nil {
 		d.BindHost = zconfig.ClonePtr(c.BindHost)
 	}
+	if c.BindScheme != nil {
+		d.BindScheme = zconfig.ClonePtr(c.BindScheme)
+	}
+	if c.TrustForwardedProto != nil {
+		d.TrustForwardedProto = zconfig.ClonePtr(c.TrustForwardedProto)
+	}
 	if c.Leeway != 0 {
 		d.Leeway = c.Leeway
 	}
@@ -123,6 +144,12 @@ func normalizeConfig(c Config) Config {
 	}
 	if c.BindHost == nil {
 		c.BindHost = new(true)
+	}
+	if c.BindScheme == nil {
+		c.BindScheme = new(true)
+	}
+	if c.TrustForwardedProto == nil {
+		c.TrustForwardedProto = new(false)
 	}
 	if c.Now == nil {
 		c.Now = time.Now

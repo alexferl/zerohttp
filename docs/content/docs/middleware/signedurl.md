@@ -36,6 +36,8 @@ when you do not need to generate links.
 The signature covers:
 
 - the HTTP method
+- the URL scheme, unless `BindScheme` is disabled. `X-Forwarded-Proto` is
+  honored only when `TrustForwardedProto` is enabled
 - the host, unless `BindHost` is disabled. Default ports 80 and 443 and a
   trailing dot are normalized, so `example.com`, `example.com:443`, and
   `example.com.` all match
@@ -43,13 +45,15 @@ The signature covers:
 - the remaining query parameters
 - the expiry
 
-A URL signed for `GET` cannot be replayed as `DELETE`, and a URL signed for one
-host cannot be used against another. Query parameters are canonicalized, so
-their order does not matter.
+A URL signed for `GET` cannot be replayed as `DELETE`, a URL signed for
+`https://` cannot be replayed over `http://`, and a URL signed for one host
+cannot be used against another. Query parameters are canonicalized, so their
+order does not matter.
 
 On success, the expiry and signature parameters are removed before the handler
-runs, so they do not reach caches or upstream services. Invalid, expired, or
-malformed URLs receive `403 Forbidden` with a Problem Details response.
+runs, without re-encoding or reordering the remaining query, so they do not
+reach caches or upstream services. Invalid, expired, or malformed URLs receive
+`403 Forbidden` with a Problem Details response.
 
 ## Configuration
 
@@ -62,6 +66,8 @@ malformed URLs receive `403 Forbidden` with a Problem Details response.
 | `SignatureParam` | `sig` | Query parameter holding the signature |
 | `ExpiresParam` | `exp` | Query parameter holding the expiry as Unix seconds |
 | `BindHost` | `true` | Include the host in the signed payload |
+| `BindScheme` | `true` | Include the URL scheme in the signed payload |
+| `TrustForwardedProto` | `false` | Trust `X-Forwarded-Proto` when determining the request scheme |
 | `Leeway` | `0` | Accept URLs this long after expiry, for clock skew |
 | `ErrorHandler` | 403 Problem Details | Called with the validation error |
 | `Now` | `time.Now` | Clock override for tests |
@@ -95,6 +101,9 @@ Rejected requests increment `signedurl_rejected_total` with a `reason` label of
   manager.
 - Serve signed URLs over HTTPS. URLs leak through logs, browser history, and
   Referer headers.
+- Keep `BindScheme` enabled so an HTTPS link cannot be replayed over HTTP.
+  Behind a TLS-terminating proxy, enable `TrustForwardedProto` only when the
+  proxy overwrites `X-Forwarded-Proto`.
 - Rotate the secret to revoke links before their expiry.
 - Signed URLs do not replace authentication on sensitive or state-changing
   endpoints.

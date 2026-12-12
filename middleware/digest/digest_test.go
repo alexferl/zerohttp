@@ -1,13 +1,17 @@
 package digest
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
@@ -281,5 +285,73 @@ func TestFormatDigests(t *testing.T) {
 func TestMediaType(t *testing.T) {
 	zhtest.AssertEqual(t, "text/event-stream", mediaType("text/event-stream; charset=utf-8"))
 	zhtest.AssertEqual(t, "application/json", mediaType("application/json"))
+	zhtest.AssertEqual(t, "text/event-stream", mediaType("Text/Event-Stream; charset=utf-8"))
 	zhtest.AssertEqual(t, "", mediaType(""))
+}
+
+func TestDigest_SkipContentTypesCaseInsensitive(t *testing.T) {
+	t.Run("response content type", func(t *testing.T) {
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set(httpx.HeaderContentType, "Text/Event-Stream; charset=utf-8")
+			_, _ = w.Write([]byte("data"))
+		})
+		req := zhtest.NewRequest(http.MethodGet, "/").Build()
+		w := zhtest.TestMiddlewareWithHandler(New(), handler, req)
+
+		zhtest.AssertWith(t, w).HeaderNotExists(httpx.HeaderContentDigest)
+	})
+
+	t.Run("configured content type", func(t *testing.T) {
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set(httpx.HeaderContentType, "application/json; charset=utf-8")
+			_, _ = w.Write([]byte(`{}`))
+		})
+		req := zhtest.NewRequest(http.MethodGet, "/").Build()
+		w := zhtest.TestMiddlewareWithHandler(New(Config{
+			SkipContentTypes: map[string]struct{}{"Application/JSON": {}},
+		}), handler, req)
+
+		zhtest.AssertWith(t, w).HeaderNotExists(httpx.HeaderContentDigest)
+	})
+}
+
+type digestHijackRecorder struct {
+	*httptest.ResponseRecorder
+	hijacked bool
+}
+
+func (h *digestHijackRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h.hijacked = true
+	return nil, nil, nil
+}
+
+func TestDigestWriter_HijackSetsAborted(t *testing.T) {
+	rec := &digestHijackRecorder{ResponseRecorder: httptest.NewRecorder()}
+	dw := &digestWriter{
+		ResponseBuffer: rwutil.NewResponseBuffer(rec, 1024),
+		cfg:            DefaultConfig(),
+	}
+
+	_, _, err := dw.Hijack()
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, rec.hijacked)
+	zhtest.AssertTrue(t, dw.Hijacked)
+	zhtest.AssertTrue(t, dw.aborted)
+}
+
+func TestDigest_HijackSkipsFinalize(t *testing.T) {
+	rec := &digestHijackRecorder{ResponseRecorder: httptest.NewRecorder()}
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		zhtest.AssertTrue(t, ok)
+		_, _, err := hj.Hijack()
+		zhtest.AssertNoError(t, err)
+	}))
+
+	req := zhtest.NewRequest(http.MethodGet, "/").Build()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertTrue(t, rec.hijacked)
+	zhtest.AssertEqual(t, "", rec.Header().Get(httpx.HeaderContentDigest))
+	zhtest.AssertEqual(t, "", rec.Header().Get(httpx.HeaderReprDigest))
 }

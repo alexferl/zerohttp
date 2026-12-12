@@ -58,7 +58,8 @@ type Config struct {
 	SkipStatusCodes map[int]struct{}
 
 	// SkipContentTypes contains content types that should not have digest
-	// headers generated. Content type parameters are ignored.
+	// headers generated. Content type parameters are ignored and matching is
+	// case-insensitive.
 	// Default: [text/event-stream]
 	SkipContentTypes map[string]struct{}
 

@@ -1,9 +1,11 @@
 package digest
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -38,6 +40,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 	c.Algorithms = normalizeAlgorithms(c.Algorithms)
 	c.Fields = normalizeFields(c.Fields)
+	c.SkipContentTypes = normalizeMediaTypes(c.SkipContentTypes)
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -145,6 +148,19 @@ func (dw *digestWriter) Unwrap() http.ResponseWriter {
 	return dw.ResponseWriter
 }
 
+// Hijack records that the connection was taken over, so the middleware does
+// not finalize or commit the buffered response after the handler returns.
+func (dw *digestWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	dw.mu.Lock()
+	defer dw.mu.Unlock()
+
+	conn, rw, err := dw.ResponseBuffer.Hijack()
+	if err == nil {
+		dw.aborted = true
+	}
+	return conn, rw, err
+}
+
 func normalizeAlgorithms(in []Algorithm) []Algorithm {
 	out := make([]Algorithm, 0, len(in))
 	seen := make(map[Algorithm]struct{}, len(in))
@@ -222,5 +238,15 @@ func formatDigests(digests [][]byte, algorithms []Algorithm) string {
 
 func mediaType(contentType string) string {
 	value, _, _ := strings.Cut(contentType, ";")
-	return strings.TrimSpace(value)
+	return strings.ToLower(strings.TrimSpace(value))
+}
+
+// normalizeMediaTypes lowercases configured media types and trims whitespace,
+// because media type names are case-insensitive.
+func normalizeMediaTypes(in map[string]struct{}) map[string]struct{} {
+	out := make(map[string]struct{}, len(in))
+	for mt := range in {
+		out[strings.ToLower(strings.TrimSpace(mt))] = struct{}{}
+	}
+	return out
 }

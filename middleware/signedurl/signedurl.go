@@ -12,13 +12,14 @@ import (
 	"strings"
 	"time"
 
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/problem"
 )
 
 const (
-	payloadVersion = "v1"
+	payloadVersion = "v2"
 	minSecretLen   = 32
 )
 
@@ -34,24 +35,27 @@ var (
 // Signer generates and verifies HMAC-signed URLs. One Signer can both sign
 // URLs and validate requests through [Signer.Middleware].
 type Signer struct {
-	secrets      map[string][]byte
-	rotation     bool
-	activeKeyID  string
-	kidParam     string
-	sigParam     string
-	expParam     string
-	bindHost     bool
-	leeway       time.Duration
-	now          func() time.Time
-	errorHandler func(http.ResponseWriter, *http.Request, error)
+	secrets             map[string][]byte
+	rotation            bool
+	activeKeyID         string
+	kidParam            string
+	sigParam            string
+	expParam            string
+	bindHost            bool
+	bindScheme          bool
+	trustForwardedProto bool
+	leeway              time.Duration
+	now                 func() time.Time
+	errorHandler        func(http.ResponseWriter, *http.Request, error)
 }
 
 // New creates signed URL validation middleware.
 //
 // Every request must carry a valid expiry and signature. Requests that fail
 // validation receive 403 Forbidden with a Problem Details response. On success
-// the expiry and signature parameters are removed before the handler runs, so
-// they do not reach caches or upstream services.
+// the expiry and signature parameters are removed before the handler runs,
+// without re-encoding the rest of the query, so they do not reach caches or
+// upstream services.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	return NewSigner(cfg...).Middleware()
 }
@@ -99,16 +103,18 @@ func NewSigner(cfg ...Config) *Signer {
 	}
 
 	return &Signer{
-		secrets:      secrets,
-		rotation:     rotation,
-		activeKeyID:  c.ActiveKeyID,
-		kidParam:     c.KeyIDParam,
-		sigParam:     c.SignatureParam,
-		expParam:     c.ExpiresParam,
-		bindHost:     c.BindHost != nil && *c.BindHost,
-		leeway:       c.Leeway,
-		now:          c.Now,
-		errorHandler: c.ErrorHandler,
+		secrets:             secrets,
+		rotation:            rotation,
+		activeKeyID:         c.ActiveKeyID,
+		kidParam:            c.KeyIDParam,
+		sigParam:            c.SignatureParam,
+		expParam:            c.ExpiresParam,
+		bindHost:            c.BindHost != nil && *c.BindHost,
+		bindScheme:          c.BindScheme != nil && *c.BindScheme,
+		trustForwardedProto: c.TrustForwardedProto != nil && *c.TrustForwardedProto,
+		leeway:              c.Leeway,
+		now:                 c.Now,
+		errorHandler:        c.ErrorHandler,
 	}
 }
 
@@ -118,7 +124,7 @@ func (s *Signer) Middleware() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			params, err := url.ParseQuery(r.URL.RawQuery)
 			if err == nil {
-				err = s.verifyParams(params, r.URL.EscapedPath(), r.Method, r.Host, s.now())
+				err = s.verifyParams(params, s.requestScheme(r), r.URL.EscapedPath(), r.Method, r.Host, s.now())
 			}
 			if err != nil {
 				metrics.SafeRegistry(metrics.GetRegistry(r.Context())).
@@ -129,12 +135,9 @@ func (s *Signer) Middleware() func(http.Handler) http.Handler {
 				return
 			}
 
-			params.Del(s.sigParam)
-			params.Del(s.expParam)
-			if s.rotation {
-				params.Del(s.kidParam)
-			}
-			r.URL.RawQuery = params.Encode()
+			// Remove only the signature parameters. Re-encoding the parsed
+			// query would reorder and rewrite the remaining parameters.
+			r.URL.RawQuery = s.stripSignatureParams(r.URL.RawQuery)
 
 			next.ServeHTTP(w, r)
 		})
@@ -142,11 +145,12 @@ func (s *Signer) Middleware() func(http.Handler) http.Handler {
 }
 
 // Sign returns rawURL with the expiry and signature query parameters added.
-// The signature covers the method, the host (unless BindHost is disabled),
-// the path, the remaining query parameters, the expiry, and the key ID when
-// key rotation is enabled.
+// The signature covers the method, the scheme, the host (unless BindHost is
+// disabled), the path, the remaining query parameters, the expiry, and the key
+// ID when key rotation is enabled.
 //
-// rawURL must be absolute so the host can be bound to the signature.
+// rawURL must be absolute so the host and scheme can be bound to the
+// signature.
 func (s *Signer) Sign(rawURL, method string, expires time.Time) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -168,7 +172,7 @@ func (s *Signer) Sign(rawURL, method string, expires time.Time) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	signature := s.compute(secret, s.payload(params, method, u.Host, u.EscapedPath(), exp, kid))
+	signature := s.compute(secret, s.payload(params, method, u.Scheme, u.Host, u.EscapedPath(), exp, kid))
 
 	params.Set(s.expParam, exp)
 	params.Set(s.sigParam, signature)
@@ -181,7 +185,8 @@ func (s *Signer) Sign(rawURL, method string, expires time.Time) (string, error) 
 }
 
 // Verify checks that rawURL carries a valid signature for method at now.
-// The host of rawURL is used when BindHost is enabled.
+// The host and scheme of rawURL are used when BindHost and BindScheme are
+// enabled.
 func (s *Signer) Verify(rawURL, method string, now time.Time) error {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -191,10 +196,10 @@ func (s *Signer) Verify(rawURL, method string, now time.Time) error {
 	if err != nil {
 		return ErrInvalid
 	}
-	return s.verifyParams(params, u.EscapedPath(), method, u.Host, now)
+	return s.verifyParams(params, u.Scheme, u.EscapedPath(), method, u.Host, now)
 }
 
-func (s *Signer) verifyParams(params url.Values, path, method, host string, now time.Time) error {
+func (s *Signer) verifyParams(params url.Values, scheme, path, method, host string, now time.Time) error {
 	expValue := params.Get(s.expParam)
 	signature := params.Get(s.sigParam)
 	if expValue == "" || signature == "" {
@@ -214,6 +219,10 @@ func (s *Signer) verifyParams(params url.Values, path, method, host string, now 
 		return ErrInvalid
 	}
 
+	if s.bindScheme && strings.TrimSpace(scheme) == "" {
+		return ErrInvalid
+	}
+
 	kid := ""
 	if s.rotation {
 		kid = params.Get(s.kidParam)
@@ -226,7 +235,7 @@ func (s *Signer) verifyParams(params url.Values, path, method, host string, now 
 		return ErrInvalid
 	}
 
-	expected := s.compute(secret, s.payload(params, method, host, path, expValue, kid))
+	expected := s.compute(secret, s.payload(params, method, scheme, host, path, expValue, kid))
 	if !hmac.Equal([]byte(expected), []byte(signature)) {
 		return ErrInvalid
 	}
@@ -235,7 +244,7 @@ func (s *Signer) verifyParams(params url.Values, path, method, host string, now 
 
 // payload is the canonical string that is signed. Query parameters are sorted
 // by url.Values.Encode, so parameter order does not matter.
-func (s *Signer) payload(params url.Values, method, host, path, exp, kid string) string {
+func (s *Signer) payload(params url.Values, method, scheme, host, path, exp, kid string) string {
 	params.Del(s.sigParam)
 	params.Del(s.expParam)
 	if s.rotation {
@@ -246,12 +255,16 @@ func (s *Signer) payload(params url.Values, method, host, path, exp, kid string)
 	if s.bindHost {
 		boundHost = normalizeHost(host)
 	}
+	boundScheme := ""
+	if s.bindScheme {
+		boundScheme = strings.ToLower(strings.TrimSpace(scheme))
+	}
 
 	if path == "" {
 		path = "/"
 	}
 
-	return payloadVersion + "\n" + method + "\n" + boundHost + "\n" + path + "\n" + params.Encode() + "\n" + exp + "\n" + kid
+	return payloadVersion + "\n" + method + "\n" + boundScheme + "\n" + boundHost + "\n" + path + "\n" + params.Encode() + "\n" + exp + "\n" + kid
 }
 
 // normalizeHost lowercases the host, drops a trailing dot, and removes the
@@ -266,6 +279,51 @@ func normalizeHost(host string) string {
 		host = strings.TrimSuffix(host, ":443")
 	}
 	return strings.TrimSuffix(host, ".")
+}
+
+// requestScheme returns the scheme of the request. A forwarded protocol header
+// is honored only when trustForwardedProto is set, because any client can send
+// it.
+func (s *Signer) requestScheme(r *http.Request) string {
+	if r.URL.Scheme != "" {
+		return r.URL.Scheme
+	}
+	if s.trustForwardedProto {
+		if proto := r.Header.Get(httpx.HeaderXForwardedProto); proto != "" {
+			return proto
+		}
+	}
+	if r.TLS != nil {
+		return "https"
+	}
+	return "http"
+}
+
+// stripSignatureParams removes the signature parameters from rawQuery without
+// parsing or re-encoding the remaining parameters, so their order and encoding
+// reach the handler unchanged.
+func (s *Signer) stripSignatureParams(rawQuery string) string {
+	if rawQuery == "" {
+		return ""
+	}
+
+	drop := map[string]struct{}{s.sigParam: {}, s.expParam: {}}
+	if s.rotation {
+		drop[s.kidParam] = struct{}{}
+	}
+
+	parts := strings.Split(rawQuery, "&")
+	kept := make([]string, 0, len(parts))
+	for _, part := range parts {
+		key, _, _ := strings.Cut(part, "=")
+		if decoded, err := url.QueryUnescape(key); err == nil {
+			if _, skip := drop[decoded]; skip {
+				continue
+			}
+		}
+		kept = append(kept, part)
+	}
+	return strings.Join(kept, "&")
 }
 
 func (s *Signer) compute(secret []byte, payload string) string {
