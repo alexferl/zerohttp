@@ -1089,6 +1089,14 @@ func TestAssert_IsProblemDetail(t *testing.T) {
 	AssertNotNil(t, result)
 }
 
+func TestAssert_IsProblemDetail_ContentTypeParameters(t *testing.T) {
+	w := httptest.NewRecorder()
+	w.Header().Set(httpx.HeaderContentType, "Application/Problem+JSON; charset=utf-8")
+
+	result := Assert(w).IsProblemDetail()
+	AssertNotNil(t, result)
+}
+
 func TestAssert_ProblemDetailStatus(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		detail := problem.NewDetail(http.StatusBadRequest, "Invalid request")
@@ -1899,6 +1907,27 @@ func TestAssertIsType_Pointers(t *testing.T) {
 	t.Run("pointer type", func(t *testing.T) {
 		var ptr *int
 		AssertIsType(t, ptr, new(int))
+	})
+
+	t.Run("value type matches pointer actual", func(t *testing.T) {
+		AssertIsType(t, 0, new(int))
+	})
+
+	t.Run("pointer type matches double pointer actual", func(t *testing.T) {
+		var ptr *int
+		AssertIsType(t, ptr, &ptr)
+	})
+
+	t.Run("double pointer type matches pointer actual", func(t *testing.T) {
+		var ptr *int
+		AssertIsType(t, &ptr, new(int))
+	})
+
+	t.Run("two pointer levels do not match", func(t *testing.T) {
+		var ptr **int
+		AssertPanic(t, func() {
+			AssertIsType(nil, &ptr, new(int))
+		})
 	})
 
 	t.Run("slice type", func(t *testing.T) {

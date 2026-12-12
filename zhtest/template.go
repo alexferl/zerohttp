@@ -1,9 +1,12 @@
 package zhtest
 
 import (
+	"fmt"
+	"html"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -95,7 +98,7 @@ func TestTemplateToString(content string, data any) string {
 // TemplateAssertions provides assertions specific to HTML template output.
 type TemplateAssertions struct {
 	resp *Response
-	t    *testing.T
+	t    testing.TB
 }
 
 // AssertTemplate creates template-specific assertions for the response.
@@ -104,26 +107,30 @@ type TemplateAssertions struct {
 //
 //	zhtest.AssertTemplateWith(t, w).
 //	    Contains("<h1>Hello</h1>").
-//	    ContainsElement("div.content").
+//	    Contains(`class="content"`).
 //	    HasTitle("Welcome")
 func AssertTemplate(w *httptest.ResponseRecorder) *TemplateAssertions {
 	return &TemplateAssertions{resp: &Response{w}, t: nil}
 }
 
 // AssertTemplateWith creates template-specific assertions that fail the test.
+// It accepts [testing.TB], so it works with tests and benchmarks.
 //
 // Example:
 //
 //	zhtest.AssertTemplateWith(t, w).Contains("<h1>Hello</h1>")
-func AssertTemplateWith(t *testing.T, w *httptest.ResponseRecorder) *TemplateAssertions {
+func AssertTemplateWith(t testing.TB, w *httptest.ResponseRecorder) *TemplateAssertions {
 	return &TemplateAssertions{resp: &Response{w}, t: t}
 }
 
-// fail reports a test failure if a testing.T is available.
+// fail reports a test failure. Without a testing.TB it panics so an assertion
+// can never fail silently. With a testing.TB it stops the test immediately.
 func (a *TemplateAssertions) fail(format string, args ...any) {
-	if a.t != nil {
-		a.t.Errorf(format, args...)
+	if a.t == nil {
+		panic("zhtest: assertion failed: " + fmt.Sprintf(format, args...))
 	}
+	a.t.Helper()
+	a.t.Fatalf(format, args...)
 }
 
 // Contains asserts that the rendered HTML contains the given substring.
@@ -150,21 +157,26 @@ func (a *TemplateAssertions) NotContains(substring string) *TemplateAssertions {
 	return a
 }
 
-// HasTitle asserts that the rendered HTML contains a title element with the given text.
+// titleElementRE matches a title element, including attributes and content
+// that spans multiple lines.
+var titleElementRE = regexp.MustCompile(`(?is)<title\b[^>]*>(.*?)</title>`)
+
+// HasTitle asserts that the rendered HTML contains a title element with the
+// given text. Attribute differences and surrounding whitespace are ignored,
+// and HTML entities are decoded before comparison.
 //
 // Example:
 //
 //	zhtest.AssertTemplateWith(t, w).HasTitle("Welcome")
 func (a *TemplateAssertions) HasTitle(title string) *TemplateAssertions {
-	body := a.resp.BodyString()
-	// Simple string-based check for title
-	titleTag := "<title>" + title + "</title>"
-	if !strings.Contains(body, titleTag) {
-		// Try with different whitespace
-		titleTag2 := "<title>" + title + "</title>"
-		if !strings.Contains(body, titleTag2) {
-			a.fail("expected template to have title %q", title)
-		}
+	matches := titleElementRE.FindStringSubmatch(a.resp.BodyString())
+	if len(matches) < 2 {
+		a.fail("expected template to have title %q", title)
+		return a
+	}
+	got := html.UnescapeString(strings.TrimSpace(matches[1]))
+	if got != title {
+		a.fail("expected template to have title %q, got %q", title, got)
 	}
 	return a
 }

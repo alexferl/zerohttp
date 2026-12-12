@@ -2,6 +2,7 @@ package zhtest
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"maps"
@@ -15,11 +16,14 @@ import (
 
 // RequestBuilder provides a fluent interface for building HTTP test requests.
 type RequestBuilder struct {
-	method  string
-	path    string
-	headers http.Header
-	cookies []*http.Cookie
-	body    io.Reader
+	method     string
+	path       string
+	headers    http.Header
+	cookies    []*http.Cookie
+	body       io.Reader
+	host       string
+	remoteAddr string
+	ctx        context.Context
 }
 
 // NewRequest creates a new RequestBuilder with the specified method and path.
@@ -80,6 +84,44 @@ func (rb *RequestBuilder) WithCookie(cookie *http.Cookie) *RequestBuilder {
 	return rb
 }
 
+// WithHost sets the request Host, overriding the host derived from the path.
+//
+// Example:
+//
+//	req := zhtest.NewRequest(http.MethodGet, "/").
+//	    WithHost("api.example.com").
+//	    Build()
+func (rb *RequestBuilder) WithHost(host string) *RequestBuilder {
+	rb.host = host
+	return rb
+}
+
+// WithRemoteAddr sets the request RemoteAddr.
+//
+// Example:
+//
+//	req := zhtest.NewRequest(http.MethodGet, "/").
+//	    WithRemoteAddr("203.0.113.7:1234").
+//	    Build()
+func (rb *RequestBuilder) WithRemoteAddr(addr string) *RequestBuilder {
+	rb.remoteAddr = addr
+	return rb
+}
+
+// WithContext sets the request context.
+//
+// Example:
+//
+//	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+//	defer cancel()
+//	req := zhtest.NewRequest(http.MethodGet, "/").
+//	    WithContext(ctx).
+//	    Build()
+func (rb *RequestBuilder) WithContext(ctx context.Context) *RequestBuilder {
+	rb.ctx = ctx
+	return rb
+}
+
 // WithQuery adds query parameters to the request.
 // These are appended to any query parameters already in the path.
 //
@@ -135,6 +177,8 @@ func (rb *RequestBuilder) WithBytes(data []byte) *RequestBuilder {
 
 // WithJSON sets the request body from a JSON-serializable value
 // and sets the Content-Type header to application/json.
+// It panics if the value cannot be marshaled, so a broken request fails at
+// construction instead of only when the handler reads the body.
 //
 // Example:
 //
@@ -144,9 +188,7 @@ func (rb *RequestBuilder) WithBytes(data []byte) *RequestBuilder {
 func (rb *RequestBuilder) WithJSON(v any) *RequestBuilder {
 	data, err := json.Marshal(v)
 	if err != nil {
-		// Store error in body that will fail during request
-		rb.body = &errorReader{err: err}
-		return rb
+		panic("zhtest: marshal JSON body: " + err.Error())
 	}
 	rb.body = bytes.NewReader(data)
 	rb.headers.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
@@ -182,6 +224,15 @@ func (rb *RequestBuilder) Build() *http.Request {
 	}
 
 	req := httptest.NewRequest(rb.method, rb.path, body)
+	if rb.ctx != nil {
+		req = req.WithContext(rb.ctx)
+	}
+	if rb.host != "" {
+		req.Host = rb.host
+	}
+	if rb.remoteAddr != "" {
+		req.RemoteAddr = rb.remoteAddr
+	}
 
 	// Set headers
 	maps.Copy(req.Header, rb.headers)
@@ -279,13 +330,4 @@ func (r *Response) IsClientError() bool {
 // IsServerError returns true if the status code is between 500 and 599.
 func (r *Response) IsServerError() bool {
 	return r.Code >= 500 && r.Code < 600
-}
-
-// errorReader is used to propagate JSON marshaling errors
-type errorReader struct {
-	err error
-}
-
-func (e *errorReader) Read(p []byte) (n int, err error) {
-	return 0, e.err
 }

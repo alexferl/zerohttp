@@ -29,9 +29,10 @@
 //	zhtest.AssertWith(t, w).Status(http.StatusOK)
 //
 // Every Client has its own cookie jar, so two clients model two independent
-// browsers. Relative requests are scoped to https:// so Secure cookies (the
-// default for csrf and jwtauth) are replayed; use an absolute http:// URL when
-// testing a plain-HTTP client.
+// browsers. Serve follows redirects and does not modify the caller's request.
+// Relative requests are scoped to https:// so Secure cookies (the default for
+// csrf and jwtauth) are replayed; use an absolute http:// URL when testing a
+// plain-HTTP client.
 //
 // # Request Builder
 //
@@ -41,6 +42,11 @@
 //	    WithHeader(httpx.HeaderAuthorization, "Bearer token").
 //	    WithJSON(zh.M{"name": "John", "email": "john@example.com"}).
 //	    Build()
+//
+// Use WithHost, WithRemoteAddr, and WithContext to set request fields that are
+// not part of the URL. WithJSON panics if the value cannot be marshaled, so a
+// broken request fails at construction instead of only when the handler reads
+// the body.
 //
 // # Response Assertions
 //
@@ -55,8 +61,9 @@
 //	    JSONPathExists("id").
 //	    JSONPathNotExists("password")
 //
-// Use [Assert] when no *testing.T is available. A failed [Assert] panics with
-// a descriptive message instead of being silently ignored.
+// Use [Assert] when no testing.TB is available. A failed [Assert] panics with
+// a descriptive message instead of being silently ignored. [AssertWith] stops
+// the test at the first failed assertion.
 //
 // # General Assertions
 //
@@ -103,6 +110,9 @@
 //	zhtest.AssertIsType(t, (*MyError)(nil), err)
 //	zhtest.AssertImplements(t, (*io.Reader)(nil), myReader)
 //
+// AssertIsType accepts either a value or pointer type, ignoring one level of
+// pointer indirection.
+//
 // # Testing Problem Details
 //
 // Assert RFC 9457 Problem Detail responses:
@@ -128,7 +138,8 @@
 //	zhtest.AssertGoldenString(t, html, "index")
 //
 // Run go test with -zhtest.update (or set ZHTEST_UPDATE=1) to create or
-// update golden files. A user-defined -update flag is honored as well.
+// update golden files. Pass WithGoldenDir to use a directory other than
+// testdata.
 //
 // # HTTP Fixtures
 //
@@ -144,6 +155,9 @@
 //
 //	zhtest.AssertExchange(t, handler, req, "testdata/get_user.json")
 //
+// Pass IgnoreHeaders to AssertExchange to ignore response headers that vary
+// between runs.
+//
 // # Direct Handler Testing
 //
 // Test handlers directly:
@@ -153,4 +167,7 @@
 //	})
 //	w := zhtest.TestHandler(handler, req)
 //	zhtest.AssertWith(t, w).Status(http.StatusOK)
+//
+// Use NewServer when a handler needs a real connection, such as a WebSocket
+// upgrade, HTTP hijacking, or live streaming.
 package zhtest

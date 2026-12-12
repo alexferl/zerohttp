@@ -103,6 +103,37 @@ func TestAssertTemplate_HasTitle(t *testing.T) {
 	AssertNotNil(t, result)
 }
 
+func TestAssertTemplate_HasTitleAttributesAndWhitespace(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextHTML)
+		_, err := w.Write([]byte(`<html><head><title lang="en"> Welcome &amp; Hello </title></head></html>`))
+		AssertNoError(t, err)
+	})
+	req := NewRequest(http.MethodGet, "/").Build()
+	w := Serve(handler, req)
+
+	result := AssertTemplate(w).HasTitle("Welcome & Hello")
+	AssertNotNil(t, result)
+}
+
+func TestAssertTemplate_HasTitleMissingPanics(t *testing.T) {
+	w := httptest.NewRecorder()
+	w.Body.WriteString(`<html><head></head></html>`)
+
+	AssertPanicContains(t, func() {
+		AssertTemplate(w).HasTitle("Missing")
+	}, "title")
+}
+
+func TestAssertTemplate_FailWithoutT_Panics(t *testing.T) {
+	w := httptest.NewRecorder()
+	w.Body.WriteString("nope")
+
+	AssertPanicContains(t, func() {
+		AssertTemplate(w).Contains("missing")
+	}, "assertion failed")
+}
+
 func TestAssertTemplate_Equals(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextHTML)
@@ -170,8 +201,9 @@ func TestAssertTemplate_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("hello"))
 		AssertNoError(t, err)
 
-		result := AssertTemplate(w).Contains("world")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			AssertTemplate(w).Contains("world")
+		})
 	})
 
 	t.Run("NotContains failure", func(t *testing.T) {
@@ -179,8 +211,9 @@ func TestAssertTemplate_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("hello world"))
 		AssertNoError(t, err)
 
-		result := AssertTemplate(w).NotContains("hello")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			AssertTemplate(w).NotContains("hello")
+		})
 	})
 
 	t.Run("HasTitle failure - wrong title", func(t *testing.T) {
@@ -188,8 +221,9 @@ func TestAssertTemplate_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte(`<html><head><title>Wrong</title></head></html>`))
 		AssertNoError(t, err)
 
-		result := AssertTemplate(w).HasTitle("Right")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			AssertTemplate(w).HasTitle("Right")
+		})
 	})
 
 	t.Run("HasTitle failure - no title", func(t *testing.T) {
@@ -197,8 +231,9 @@ func TestAssertTemplate_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte(`<html><body>no title</body></html>`))
 		AssertNoError(t, err)
 
-		result := AssertTemplate(w).HasTitle("Any")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			AssertTemplate(w).HasTitle("Any")
+		})
 	})
 
 	t.Run("Equals failure", func(t *testing.T) {
@@ -206,15 +241,17 @@ func TestAssertTemplate_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("hello"))
 		AssertNoError(t, err)
 
-		result := AssertTemplate(w).Equals("world")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			AssertTemplate(w).Equals("world")
+		})
 	})
 
 	t.Run("Status failure", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		w.WriteHeader(http.StatusNotFound)
 
-		result := AssertTemplate(w).Status(http.StatusOK)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			AssertTemplate(w).Status(http.StatusOK)
+		})
 	})
 }

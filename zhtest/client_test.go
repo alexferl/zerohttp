@@ -2,7 +2,9 @@ package zhtest
 
 import (
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -125,4 +127,89 @@ func TestClientAbsoluteURL(t *testing.T) {
 	cookie, ok := client.Cookie(req, "session")
 	AssertTrue(t, ok)
 	AssertEqual(t, "abc123", cookie.Value)
+}
+
+func TestClientDoesNotMutateRequest(t *testing.T) {
+	client := NewClient(newCookieTestHandler())
+	client.Serve(NewRequest(http.MethodPost, "/login").Build())
+
+	req := NewRequest(http.MethodGet, "/me").Build()
+	client.Serve(req)
+
+	AssertEqual(t, 0, len(req.Cookies()))
+	AssertEqual(t, "", req.Header.Get("Cookie"))
+}
+
+func TestClientFollowsRedirects(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/old", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/new", http.StatusFound)
+	})
+	mux.HandleFunc("/new", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, "new")
+	})
+
+	client := NewClient(mux)
+	w := client.Serve(NewRequest(http.MethodGet, "/old").Build())
+
+	AssertWith(t, w).Status(http.StatusOK).Body("new")
+}
+
+func TestClientRedirectChangesMethod(t *testing.T) {
+	var method string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/old", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/new", http.StatusSeeOther)
+	})
+	mux.HandleFunc("/new", func(w http.ResponseWriter, r *http.Request) {
+		method = r.Method
+		w.WriteHeader(http.StatusOK)
+	})
+
+	client := NewClient(mux)
+	client.Serve(NewRequest(http.MethodPost, "/old").Build())
+
+	AssertEqual(t, http.MethodGet, method)
+}
+
+func TestClientRedirectPreservesMethodAndBody(t *testing.T) {
+	var (
+		method string
+		body   string
+	)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/old", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/new", http.StatusTemporaryRedirect)
+	})
+	mux.HandleFunc("/new", func(w http.ResponseWriter, r *http.Request) {
+		method = r.Method
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		w.WriteHeader(http.StatusOK)
+	})
+
+	client := NewClient(mux)
+	req := NewRequest(http.MethodPost, "/old").WithBytes([]byte("payload")).Build()
+	req.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader("payload")), nil
+	}
+	client.Serve(req)
+
+	AssertEqual(t, http.MethodPost, method)
+	AssertEqual(t, "payload", body)
+}
+
+func TestClientRedirectLimit(t *testing.T) {
+	hits := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/loop", func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		http.Redirect(w, r, "/loop", http.StatusFound)
+	})
+
+	client := NewClient(mux)
+	w := client.Serve(NewRequest(http.MethodGet, "/loop").Build())
+
+	AssertEqual(t, http.StatusFound, w.Code)
+	AssertEqual(t, maxClientRedirects+1, hits)
 }
