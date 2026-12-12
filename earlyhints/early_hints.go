@@ -58,16 +58,18 @@ type Link struct {
 	Params []string
 }
 
-// String returns the Link header value.
+// String returns the Link header value. URI characters that could terminate
+// the URI reference are percent-encoded, and quoted values are escaped, so
+// caller-controlled values cannot inject another header.
 func (l Link) String() string {
 	var b strings.Builder
 	b.WriteString("<")
-	b.WriteString(l.URI)
+	b.WriteString(sanitizeLinkURI(l.URI))
 	b.WriteString(">")
 
 	if l.Rel != "" {
 		b.WriteString(`; rel="`)
-		b.WriteString(l.Rel)
+		b.WriteString(sanitizeQuotedValue(l.Rel))
 		b.WriteString(`"`)
 	}
 
@@ -76,10 +78,39 @@ func (l Link) String() string {
 			continue
 		}
 		b.WriteString("; ")
-		b.WriteString(param)
+		b.WriteString(sanitizeHeaderValue(param))
 	}
 
 	return b.String()
+}
+
+// sanitizeLinkURI percent-encodes characters that could end the URI reference
+// or start a new header line.
+func sanitizeLinkURI(uri string) string {
+	return strings.NewReplacer(
+		"\r", "%0D",
+		"\n", "%0A",
+		"<", "%3C",
+		">", "%3E",
+		" ", "%20",
+	).Replace(uri)
+}
+
+// sanitizeQuotedValue removes control characters and escapes a quoted-string
+// value.
+func sanitizeQuotedValue(value string) string {
+	value = sanitizeHeaderValue(value)
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, `"`, `\"`)
+	return value
+}
+
+// sanitizeHeaderValue replaces line breaks that could inject a header.
+func sanitizeHeaderValue(value string) string {
+	value = strings.ReplaceAll(value, "\r\n", " ")
+	value = strings.ReplaceAll(value, "\r", " ")
+	value = strings.ReplaceAll(value, "\n", " ")
+	return value
 }
 
 // Send writes a 103 Early Hints response with the given Link header values.
@@ -107,6 +138,7 @@ func send(w http.ResponseWriter, links []string) {
 
 	added := false
 	for _, link := range links {
+		link = sanitizeHeaderValue(link)
 		if link != "" {
 			w.Header().Add(httpx.HeaderLink, link)
 			added = true

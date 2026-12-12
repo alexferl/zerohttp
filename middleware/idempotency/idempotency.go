@@ -3,6 +3,7 @@ package idempotency
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -90,7 +91,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			}
 
 			bodyHash := sha256.Sum256(body)
-			cacheKey := idempotencyKey + ":" + r.Method + ":" + r.URL.Path + ":" + hex.EncodeToString(bodyHash[:])
+			cacheKey := idempotencyCacheKey(idempotencyKey, r, bodyHash)
 
 			record, found, err := store.Get(r.Context(), cacheKey)
 			if err != nil {
@@ -269,6 +270,27 @@ func (i *idempotencyResponseRecorder) Write(p []byte) (int, error) {
 // validStoredStatus reports whether a status read from a store can be written
 // to the response. A zero or out-of-range status means the record was written
 // with an incompatible schema or is corrupt.
+// idempotencyCacheKey builds a length-prefixed digest of the request identity.
+// Length prefixes keep the components injective, and the host and query string
+// are part of the identity so different targets cannot share a record.
+func idempotencyCacheKey(key string, r *http.Request, bodyHash [sha256.Size]byte) string {
+	h := sha256.New()
+	for _, part := range []string{
+		key,
+		r.Host,
+		r.Method,
+		r.URL.EscapedPath(),
+		r.URL.RawQuery,
+		hex.EncodeToString(bodyHash[:]),
+	} {
+		var size [8]byte
+		binary.BigEndian.PutUint64(size[:], uint64(len(part)))
+		h.Write(size[:])
+		h.Write([]byte(part))
+	}
+	return key + ":" + hex.EncodeToString(h.Sum(nil))
+}
+
 func validStoredStatus(code int) bool {
 	return code >= 100 && code <= 999
 }
