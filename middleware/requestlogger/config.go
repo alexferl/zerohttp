@@ -74,15 +74,17 @@ type Config struct {
 	// Default: false
 	LogResponseBody bool
 
-	// MaxBodySize is the maximum number of bytes to log for request/response bodies.
-	// If 0, body logging is disabled.
-	// Must be a positive value to enable body logging.
+	// MaxBodySize is the maximum number of bytes to log for request/response
+	// bodies. Body logging is enabled only when this is positive. Zero and
+	// negative values disable it, so a body log buffer is never unbounded.
 	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 1024 (1KB)
 	MaxBodySize *int
 
-	// SensitiveFields contains field names (case-insensitive) whose values should be
-	// masked in request/response body logs (e.g., "password", "token", "secret").
+	// SensitiveFields contains field names (case-insensitive) whose values
+	// should be masked. Masking applies to request and response body logs and
+	// to query parameters in the uri and referer fields (for example
+	// "password", "token", "secret").
 	// Default: common sensitive field names
 	SensitiveFields []string
 

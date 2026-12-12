@@ -3,9 +3,13 @@ package requestlogger
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -39,6 +43,15 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	}
 
 	maxBodySize := zconfig.OrDefault(c.MaxBodySize, 1024)
+	bodyCapture := maxBodySize > 0
+
+	logConfig := c
+	if !bodyCapture {
+		// A zero or negative limit disables body logging entirely; do not emit
+		// empty body fields for a feature that is off.
+		logConfig.LogRequestBody = false
+		logConfig.LogResponseBody = false
+	}
 
 	fieldMap := make(map[LogField]bool)
 	for _, field := range c.Fields {
@@ -57,35 +70,60 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			start := time.Now()
 
 			bodyLoggingAllowed := isBodyLoggingAllowed(r, c.IncludedPaths)
+			requestBodyEnabled := c.LogRequestBody && bodyLoggingAllowed && bodyCapture
+			responseBodyEnabled := c.LogResponseBody && bodyLoggingAllowed && bodyCapture
 
-			var requestBody string
 			var requestBodyRec *requestBodyRecorder
-			if c.LogRequestBody && bodyLoggingAllowed {
+			if requestBodyEnabled {
 				requestBodyRec = newRequestBodyRecorder(r, maxBodySize)
 			}
 
 			var wrapped *bodyCapturingResponseWriter
-			if c.LogResponseBody && bodyLoggingAllowed {
+			if responseBodyEnabled {
 				wrapped = newBodyCapturingResponseWriter(w, maxBodySize)
-				next.ServeHTTP(wrapped, r)
 			} else {
 				wrapped = &bodyCapturingResponseWriter{
 					ResponseWriter: rwutil.NewResponseWriter(w),
 				}
-				next.ServeHTTP(wrapped, r)
 			}
 
-			duration := time.Since(start)
+			logged := false
+			finish := func(panicked bool) {
+				if logged {
+					return
+				}
+				logged = true
 
-			var responseBody string
-			if c.LogResponseBody && bodyLoggingAllowed {
-				responseBody = maskSensitiveData(wrapped.bodyString(), c.SensitiveFields)
-			}
-			if requestBodyRec != nil {
-				requestBody = maskSensitiveData(requestBodyRec.bodyString(), c.SensitiveFields)
+				statusCode := wrapped.StatusCode()
+				if panicked && !wrapped.HeaderWritten() {
+					// The handler panicked before writing a response. The
+					// recover middleware turns it into a 500, so log it as one.
+					statusCode = http.StatusInternalServerError
+				}
+
+				var requestBody, responseBody string
+				if responseBodyEnabled {
+					responseBody = maskSensitiveData(wrapped.bodyString(), c.SensitiveFields)
+				}
+				if requestBodyRec != nil {
+					requestBody = maskSensitiveData(requestBodyRec.bodyString(), c.SensitiveFields)
+				}
+
+				logRequestConfig := logConfig
+				logRequestConfig.LogRequestBody = requestBodyEnabled
+				logRequestConfig.LogResponseBody = responseBodyEnabled
+
+				Log(logger, logRequestConfig, fieldMap, r, statusCode, time.Since(start), requestBody, responseBody)
 			}
 
-			Log(logger, c, fieldMap, r, wrapped.StatusCode(), duration, requestBody, responseBody)
+			// Log panic paths too. The deferred call is a no-op after a normal
+			// completion because finish marks the request as logged first.
+			defer func() {
+				finish(true)
+			}()
+
+			next.ServeHTTP(wrapped, r)
+			finish(false)
 		})
 	}
 }
@@ -110,7 +148,7 @@ func Log(logger *slog.Logger, cfg Config, fieldMap map[LogField]bool, r *http.Re
 		logFields = append(logFields, "method", r.Method)
 	}
 	if fieldMap[FieldURI] {
-		logFields = append(logFields, "uri", r.RequestURI)
+		logFields = append(logFields, "uri", redactQuery(r.RequestURI, cfg.SensitiveFields))
 	}
 	if fieldMap[FieldPath] {
 		path := mwutil.OriginalPath(r)
@@ -126,7 +164,7 @@ func Log(logger *slog.Logger, cfg Config, fieldMap map[LogField]bool, r *http.Re
 		logFields = append(logFields, "protocol", r.Proto)
 	}
 	if fieldMap[FieldReferer] {
-		logFields = append(logFields, "referer", r.Referer())
+		logFields = append(logFields, "referer", redactQuery(r.Referer(), cfg.SensitiveFields))
 	}
 	if fieldMap[FieldUserAgent] {
 		logFields = append(logFields, "user_agent", r.UserAgent())
@@ -143,15 +181,18 @@ func Log(logger *slog.Logger, cfg Config, fieldMap map[LogField]bool, r *http.Re
 	if fieldMap[FieldRemoteAddr] {
 		logFields = append(logFields, "remote_addr", r.RemoteAddr)
 	}
-	if fieldMap[FieldRequestID] {
-		if requestID := r.Header.Get(httpx.HeaderXRequestId); requestID != "" {
-			logFields = append(logFields, "request_id", requestID)
-		}
+	if fieldMap[FieldClientIP] {
+		logFields = append(logFields, "client_ip", clientIP(r.RemoteAddr))
 	}
-	if fieldMap[FieldRequestBody] && cfg.LogRequestBody && requestBody != "" {
+	if fieldMap[FieldRequestID] {
+		// Emit the field even when the header is absent so configured fields
+		// keep a stable shape.
+		logFields = append(logFields, "request_id", r.Header.Get(httpx.HeaderXRequestId))
+	}
+	if fieldMap[FieldRequestBody] && cfg.LogRequestBody {
 		logFields = append(logFields, "request_body", requestBody)
 	}
-	if fieldMap[FieldResponseBody] && cfg.LogResponseBody && responseBody != "" {
+	if fieldMap[FieldResponseBody] && cfg.LogResponseBody {
 		logFields = append(logFields, "response_body", responseBody)
 	}
 
@@ -181,34 +222,37 @@ type bodyCapturingResponseWriter struct {
 	*rwutil.ResponseWriter
 	body      *bytes.Buffer
 	maxSize   int
-	sizeLimit bool
 	truncated bool
 }
 
 // newBodyCapturingResponseWriter creates a new response writer that captures body.
+// A non-positive maxSize leaves the body uncaptured instead of buffering the
+// whole response.
 func newBodyCapturingResponseWriter(w http.ResponseWriter, maxSize int) *bodyCapturingResponseWriter {
-	return &bodyCapturingResponseWriter{
+	rw := &bodyCapturingResponseWriter{
 		ResponseWriter: rwutil.NewResponseWriter(w),
-		body:           &bytes.Buffer{},
 		maxSize:        maxSize,
-		sizeLimit:      maxSize > 0,
 	}
+	if maxSize > 0 {
+		rw.body = &bytes.Buffer{}
+	}
+	return rw
 }
 
-// Write captures the response body and forwards to the underlying ResponseWriter.
+// Write captures the response body up to the size limit and forwards the
+// original bytes to the underlying ResponseWriter. Only the prefix that fits
+// is copied into the log buffer.
 func (rw *bodyCapturingResponseWriter) Write(data []byte) (int, error) {
-	// Capture body up to max size (only if body buffer is initialized)
-	if rw.body != nil {
-		if !rw.sizeLimit || rw.body.Len() < rw.maxSize {
-			rw.body.Write(data)
-			// If we exceeded the limit, truncate and mark as truncated
-			if rw.sizeLimit && rw.body.Len() > rw.maxSize {
-				rw.body.Truncate(rw.maxSize)
+	if rw.body != nil && !rw.truncated {
+		remaining := rw.maxSize - rw.body.Len()
+		if remaining <= 0 {
+			rw.truncated = true
+		} else {
+			n := min(len(data), remaining)
+			_, _ = rw.body.Write(data[:n])
+			if n < len(data) {
 				rw.truncated = true
 			}
-		} else {
-			// Already exceeded limit, mark as truncated
-			rw.truncated = true
 		}
 	}
 	return rw.ResponseWriter.Write(data)
@@ -295,95 +339,268 @@ func (r *requestBodyRecorder) bodyString() string {
 	return body
 }
 
-// maskSensitiveData masks sensitive fields in JSON data.
+// Redaction markers used in logged values.
+const (
+	redactedValue      = "[REDACTED]"
+	redactedQueryValue = "REDACTED"
+)
+
+// maskSensitiveData masks sensitive values in logged data. JSON bodies are
+// rewritten token by token so masked values are replaced in place and the rest
+// of the body keeps its exact formatting and number precision. Malformed or
+// truncated JSON is redacted entirely because a partial value may contain a
+// secret. Other bodies fall back to masking key=value pairs.
 func maskSensitiveData(data string, sensitiveFields []string) string {
 	if data == "" || len(sensitiveFields) == 0 {
 		return data
 	}
 
-	// Try to parse as JSON object
-	var jsonObj map[string]any
-	if err := json.Unmarshal([]byte(data), &jsonObj); err != nil {
-		// Try to parse as JSON array
-		var jsonArr []map[string]any
-		if err := json.Unmarshal([]byte(data), &jsonArr); err != nil {
-			// Not valid JSON, return as-is
-			return data
-		}
-		// Process array of objects
-		for i, obj := range jsonArr {
-			jsonArr[i] = maskObject(obj, sensitiveFields)
-		}
-		result, err := json.Marshal(jsonArr)
-		if err != nil {
-			return data
-		}
-		return string(result)
+	if masked, ok := maskJSON(data, sensitiveFields); ok {
+		return masked
 	}
 
-	// Process single object
-	maskedObj := maskObject(jsonObj, sensitiveFields)
-	result, err := json.Marshal(maskedObj)
-	if err != nil {
-		return data
+	trimmed := strings.TrimSpace(data)
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		// Truncated or malformed JSON. Masking a partial object cannot be done
+		// safely, so redact the whole value rather than leak a partial secret.
+		return redactedValue
 	}
-	return string(result)
+
+	return maskKeyValue(data, sensitiveFields)
 }
 
-// maskObject masks sensitive fields in a single JSON object.
-func maskObject(obj map[string]any, sensitiveFields []string) map[string]any {
-	if obj == nil {
+// maskJSON masks sensitive object values while preserving the rest of the
+// document byte for byte. It reports false when data is not a single valid
+// JSON value.
+func maskJSON(data string, sensitiveFields []string) (string, bool) {
+	sensitive := make(map[string]struct{}, len(sensitiveFields))
+	for _, field := range sensitiveFields {
+		sensitive[strings.ToLower(field)] = struct{}{}
+	}
+
+	dec := json.NewDecoder(strings.NewReader(data))
+	spans, err := collectMaskSpans(dec, data, sensitive)
+	if err != nil {
+		return "", false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return "", false
+	}
+	if len(spans) == 0 {
+		return data, true
+	}
+	return applyMaskSpans(data, spans), true
+}
+
+// maskSpan identifies a value to replace in the original JSON text.
+type maskSpan struct {
+	start int
+	end   int
+}
+
+func collectMaskSpans(dec *json.Decoder, data string, sensitive map[string]struct{}) ([]maskSpan, error) {
+	var spans []maskSpan
+	if err := walkMaskValue(dec, data, sensitive, &spans); err != nil {
+		return nil, err
+	}
+	return spans, nil
+}
+
+// walkMaskValue consumes exactly one JSON value, recording spans for object
+// values whose keys are sensitive.
+func walkMaskValue(dec *json.Decoder, data string, sensitive map[string]struct{}, spans *[]maskSpan) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+
+	delim, ok := tok.(json.Delim)
+	if !ok {
 		return nil
 	}
 
-	result := make(map[string]any, len(obj))
-	for key, value := range obj {
-		if isSensitiveField(key, sensitiveFields) {
-			result[key] = "[REDACTED]"
-		} else {
-			// Recursively mask nested objects
-			switch v := value.(type) {
-			case map[string]any:
-				result[key] = maskObject(v, sensitiveFields)
-			case []any:
-				result[key] = maskArray(v, sensitiveFields)
-			default:
-				result[key] = value
+	switch delim {
+	case '{':
+		for dec.More() {
+			keyTok, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			key, ok := keyTok.(string)
+			if !ok {
+				return fmt.Errorf("json object key is not a string")
+			}
+
+			start := jsonValueStart(data, dec.InputOffset())
+			if _, found := sensitive[strings.ToLower(key)]; found {
+				if err := skipJSONValue(dec); err != nil {
+					return err
+				}
+				*spans = append(*spans, maskSpan{start: start, end: int(dec.InputOffset())})
+				continue
+			}
+			if err := walkMaskValue(dec, data, sensitive, spans); err != nil {
+				return err
 			}
 		}
+		_, err := dec.Token()
+		return err
+	case '[':
+		for dec.More() {
+			if err := walkMaskValue(dec, data, sensitive, spans); err != nil {
+				return err
+			}
+		}
+		_, err := dec.Token()
+		return err
+	default:
+		return fmt.Errorf("unexpected json delimiter %q", delim)
 	}
-	return result
 }
 
-// maskArray masks sensitive fields in a JSON array.
-func maskArray(arr []any, sensitiveFields []string) []any {
-	if arr == nil {
+// skipJSONValue consumes one complete JSON value.
+func skipJSONValue(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok {
 		return nil
 	}
+	if delim != '{' && delim != '[' {
+		return fmt.Errorf("unexpected json delimiter %q", delim)
+	}
 
-	result := make([]any, len(arr))
-	for i, value := range arr {
-		switch v := value.(type) {
-		case map[string]any:
-			result[i] = maskObject(v, sensitiveFields)
-		case []any:
-			result[i] = maskArray(v, sensitiveFields)
-		default:
-			result[i] = value
+	depth := 1
+	for depth > 0 {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
 		}
+		delim, ok := tok.(json.Delim)
+		if !ok {
+			continue
+		}
+		switch delim {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			depth--
+		}
+	}
+	return nil
+}
+
+// jsonValueStart returns the offset of the value that follows a key at
+// afterKey, skipping the colon and whitespace.
+func jsonValueStart(data string, afterKey int64) int {
+	i := int(afterKey)
+	for i < len(data) && isJSONSpace(data[i]) {
+		i++
+	}
+	if i < len(data) && data[i] == ':' {
+		i++
+	}
+	for i < len(data) && isJSONSpace(data[i]) {
+		i++
+	}
+	return i
+}
+
+func isJSONSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+// applyMaskSpans replaces each span with a redacted JSON string.
+func applyMaskSpans(data string, spans []maskSpan) string {
+	var b strings.Builder
+	b.Grow(len(data))
+
+	last := 0
+	for _, span := range spans {
+		b.WriteString(data[last:span.start])
+		b.WriteString(`"` + redactedValue + `"`)
+		last = span.end
+	}
+	b.WriteString(data[last:])
+	return b.String()
+}
+
+// maskKeyValue masks sensitive keys in non-JSON key=value data, such as form
+// bodies. Matching is case-insensitive and limited to keys at the start of the
+// value or after a separator, so arbitrary prose is left alone.
+func maskKeyValue(data string, sensitiveFields []string) string {
+	result := data
+	for _, field := range sensitiveFields {
+		if field == "" {
+			continue
+		}
+		pattern := `(?i)(^|[&?\s;])(` + regexp.QuoteMeta(field) + `)=([^&\s;]*)`
+		re := regexp.MustCompile(pattern)
+		result = re.ReplaceAllString(result, `${1}${2}=`+redactedQueryValue)
 	}
 	return result
 }
 
 // isSensitiveField checks if a field name matches any sensitive field (case-insensitive).
 func isSensitiveField(field string, sensitiveFields []string) bool {
-	fieldLower := strings.ToLower(field)
 	for _, sensitive := range sensitiveFields {
-		if strings.EqualFold(sensitive, fieldLower) || strings.EqualFold(sensitive, field) {
+		if strings.EqualFold(sensitive, field) {
 			return true
 		}
 	}
 	return false
+}
+
+// redactQuery replaces the values of sensitive query parameters in raw, which
+// may be a request URI or a full URL such as a Referer. The rest of the string
+// is preserved when no sensitive key is present.
+func redactQuery(raw string, sensitiveFields []string) string {
+	if raw == "" || len(sensitiveFields) == 0 {
+		return raw
+	}
+
+	base, query, fragment := raw, "", ""
+	if before, after, ok := strings.Cut(raw, "?"); ok {
+		base, query = before, after
+	}
+	if i := strings.IndexByte(query, '#'); i >= 0 {
+		fragment, query = query[i:], query[:i]
+	} else if i := strings.IndexByte(base, '#'); i >= 0 {
+		fragment, base = base[i:], base[:i]
+	}
+
+	if query == "" {
+		return raw
+	}
+
+	values, err := url.ParseQuery(query)
+	if err != nil {
+		// A query that cannot be parsed may still contain a secret.
+		return base + "?" + redactedQueryValue + fragment
+	}
+
+	changed := false
+	for key := range values {
+		if isSensitiveField(key, sensitiveFields) {
+			values[key] = []string{redactedQueryValue}
+			changed = true
+		}
+	}
+	if !changed {
+		return raw
+	}
+	return base + "?" + values.Encode() + fragment
+}
+
+// clientIP returns the host part of a RemoteAddr, matching the address the
+// realip middleware exposes.
+func clientIP(remoteAddr string) string {
+	if host, _, err := net.SplitHostPort(remoteAddr); err == nil {
+		return host
+	}
+	return strings.Trim(remoteAddr, "[]")
 }
 
 // isBodyLoggingAllowed checks if body logging is allowed for the request.
