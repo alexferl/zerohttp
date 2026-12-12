@@ -44,54 +44,86 @@ type Compressor struct {
 	includedPaths      []string           // Paths to allow compression (if set, only these paths)
 }
 
-// NewCompressor creates a new Compressor that will handle encoding responses.
-// It panics when an encoder rejects the compression level.
-func NewCompressor(level int, types ...string) *Compressor {
+// NewCompressor creates a Compressor from the provided configuration.
+// It panics when an encoder rejects the compression level or when the
+// configuration is invalid. Use Handler to obtain the middleware.
+func NewCompressor(cfg ...Config) *Compressor {
+	c := DefaultConfig()
+	if user, ok := zconfig.SingleConfig("compress.NewCompressor", cfg); ok {
+		c = user.withDefaults()
+	}
+
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Compress")
+
 	allowedTypes := make(map[string]struct{})
 	allowedWildcards := make(map[string]struct{})
-	if len(types) > 0 {
-		for _, t := range types {
-			t = strings.ToLower(strings.TrimSpace(t))
-			if strings.Contains(strings.TrimSuffix(t, "/*"), "*") {
-				panic(fmt.Sprintf("middleware/compress: Unsupported content-type wildcard pattern '%s'. Only '/*' supported", t))
-			}
-			if before, ok := strings.CutSuffix(t, "/*"); ok {
-				allowedWildcards[before] = struct{}{}
-			} else {
-				allowedTypes[t] = struct{}{}
-			}
+	for _, t := range c.Types {
+		t = strings.ToLower(strings.TrimSpace(t))
+		if strings.Contains(strings.TrimSuffix(t, "/*"), "*") {
+			panic(fmt.Sprintf("middleware/compress: Unsupported content-type wildcard pattern '%s'. Only '/*' supported", t))
 		}
-	} else {
-		for _, t := range DefaultConfig().Types {
+		if before, ok := strings.CutSuffix(t, "/*"); ok {
+			allowedWildcards[before] = struct{}{}
+		} else {
 			allowedTypes[t] = struct{}{}
 		}
 	}
-	c := &Compressor{
-		level:            level,
+
+	compressor := &Compressor{
+		level:            c.Level,
 		encoders:         make(map[string]EncoderFunc),
 		pooledEncoders:   make(map[string]*sync.Pool),
 		allowedTypes:     allowedTypes,
 		allowedWildcards: allowedWildcards,
-		algorithms:       make(map[Algorithm]bool),
-		excludedPaths:    []string{},
-		includedPaths:    []string{},
+		algorithms:       make(map[Algorithm]bool, len(c.Algorithms)),
+		excludedPaths:    c.ExcludedPaths,
+		includedPaths:    c.IncludedPaths,
 	}
 
-	// Set default algorithms
-	c.algorithms[Gzip] = true
-	c.algorithms[Deflate] = true
-	c.algorithmOrder = []Algorithm{Gzip, Deflate}
+	// Build the algorithm set and precedence order locally, then publish both
+	// under the compressor lock before the compressor is returned.
+	algorithms := make(map[Algorithm]bool, len(c.Algorithms))
+	algorithmOrder := make([]Algorithm, 0, len(c.Algorithms))
 
-	// Register encoders in algorithm order (first = highest precedence)
-	for _, alg := range c.algorithmOrder {
-		switch alg {
-		case Gzip:
-			c.SetEncoder(httpx.ContentEncodingGzip, encoderGzip)
-		case Deflate:
-			c.SetEncoder(httpx.ContentEncodingDeflate, encoderDeflate)
+	// Process algorithms in order, registering encoders from providers or built-ins
+	for _, alg := range c.Algorithms {
+		algorithms[alg] = true
+		algStr := strings.ToLower(string(alg))
+
+		// Try to get encoder from providers first
+		var encoder Encoder
+		for _, provider := range c.Providers {
+			if enc := provider.GetEncoder(algStr); enc != nil {
+				encoder = enc
+				break
+			}
+		}
+
+		if encoder != nil {
+			// Custom encoder from provider
+			compressor.SetEncoder(encoder.Encoding(), func(w io.Writer, level int) io.Writer {
+				return encoder.Encode(w, level)
+			})
+			algorithmOrder = append(algorithmOrder, alg)
+		} else {
+			// Built-in encoder
+			switch alg {
+			case Gzip:
+				compressor.SetEncoder(httpx.ContentEncodingGzip, encoderGzip)
+				algorithmOrder = append(algorithmOrder, alg)
+			case Deflate:
+				compressor.SetEncoder(httpx.ContentEncodingDeflate, encoderDeflate)
+				algorithmOrder = append(algorithmOrder, alg)
+			}
 		}
 	}
-	return c
+
+	compressor.mu.Lock()
+	compressor.algorithms = algorithms
+	compressor.algorithmOrder = algorithmOrder
+	compressor.mu.Unlock()
+
+	return compressor
 }
 
 // SetEncoder can be used to set the implementation of a compression algorithm.
@@ -532,59 +564,5 @@ func encoderDeflate(w io.Writer, level int) io.Writer {
 
 // New creates a compression middleware with the provided configuration
 func New(cfg ...Config) func(http.Handler) http.Handler {
-	c := DefaultConfig()
-	if user, ok := zconfig.SingleConfig("compress.New", cfg); ok {
-		c = user.withDefaults()
-	}
-
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Compress")
-
-	compressor := NewCompressor(c.Level, c.Types...)
-	compressor.excludedPaths = c.ExcludedPaths
-	compressor.includedPaths = c.IncludedPaths
-
-	// Build the algorithm set and precedence order locally, then publish both
-	// under the compressor lock before the handler is returned.
-	algorithms := make(map[Algorithm]bool, len(c.Algorithms))
-	algorithmOrder := make([]Algorithm, 0, len(c.Algorithms))
-
-	// Process algorithms in order, registering encoders from providers or built-ins
-	for _, alg := range c.Algorithms {
-		algorithms[alg] = true
-		algStr := strings.ToLower(string(alg))
-
-		// Try to get encoder from providers first
-		var encoder Encoder
-		for _, provider := range c.Providers {
-			if enc := provider.GetEncoder(algStr); enc != nil {
-				encoder = enc
-				break
-			}
-		}
-
-		if encoder != nil {
-			// Custom encoder from provider
-			compressor.SetEncoder(encoder.Encoding(), func(w io.Writer, level int) io.Writer {
-				return encoder.Encode(w, level)
-			})
-			algorithmOrder = append(algorithmOrder, alg)
-		} else {
-			// Built-in encoder
-			switch alg {
-			case Gzip:
-				compressor.SetEncoder(httpx.ContentEncodingGzip, encoderGzip)
-				algorithmOrder = append(algorithmOrder, alg)
-			case Deflate:
-				compressor.SetEncoder(httpx.ContentEncodingDeflate, encoderDeflate)
-				algorithmOrder = append(algorithmOrder, alg)
-			}
-		}
-	}
-
-	compressor.mu.Lock()
-	compressor.algorithms = algorithms
-	compressor.algorithmOrder = algorithmOrder
-	compressor.mu.Unlock()
-
-	return compressor.Handler
+	return NewCompressor(cfg...).Handler
 }

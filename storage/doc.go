@@ -36,6 +36,18 @@
 // Middlewares provide adapter types that wrap storage.Storage and handle
 // serialization of their specific Record types.
 //
+// # Record adapters
+//
+// Middleware that stores serialized records, such as cache and idempotency,
+// expose a [RecordStore] of their record type. [TypedStore] implements that
+// interface by prefixing keys and serializing values with a [Codec], defaulting
+// to [JSONCodec]. [AdapterConfig] holds the shared adapter settings; each
+// middleware applies its own default key prefix.
+//
+// Adapter constructors return (Store, error) so a missing capability or a nil
+// backend is reported before the first request. They never close the backend:
+// the caller that created the backend owns its lifecycle.
+//
 // Backends that support distributed locking also implement Locker. Locker is a
 // lease contract: Lock returns an opaque [LockToken], and Unlock releases the
 // lock only when given that token. Implementations should store the token with

@@ -117,6 +117,10 @@ func (m *mockIdempotencyStore) Set(ctx context.Context, key string, record Recor
 	return nil
 }
 
+func (m *mockIdempotencyStore) Delete(context.Context, string) error {
+	return nil
+}
+
 func (m *mockIdempotencyStore) Lock(ctx context.Context, key string) (storage.LockToken, bool, error) {
 	return "mock-token", true, nil
 }

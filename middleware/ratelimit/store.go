@@ -316,3 +316,5 @@ func (s *MemoryStore) checkSlidingWindow(key string, now time.Time) (bool, int, 
 func (s *MemoryStore) Close() error {
 	return nil
 }
+
+var _ Store = (*MemoryStore)(nil)

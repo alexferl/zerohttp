@@ -2,7 +2,6 @@ package idempotency
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
@@ -10,16 +9,10 @@ import (
 )
 
 // Codec handles serialization and deserialization of records.
-type Codec interface {
-	Marshal(v any) ([]byte, error)
-	Unmarshal(data []byte, v any) error
-}
+type Codec = storage.Codec
 
 // JSONCodec is the default codec using encoding/json.
-type JSONCodec struct{}
-
-func (JSONCodec) Marshal(v any) ([]byte, error)      { return json.Marshal(v) }
-func (JSONCodec) Unmarshal(data []byte, v any) error { return json.Unmarshal(data, v) }
+type JSONCodec = storage.JSONCodec
 
 // StorageAdapterConfig configures the StorageAdapter.
 type StorageAdapterConfig struct {
@@ -41,7 +34,7 @@ func DefaultStorageAdapterConfig() StorageAdapterConfig {
 	return StorageAdapterConfig{
 		KeyPrefix: "idemp:",
 		LockTTL:   30 * time.Second,
-		Codec:     JSONCodec{},
+		Codec:     storage.JSONCodec{},
 	}
 }
 
@@ -64,16 +57,19 @@ func (c StorageAdapterConfig) withDefaults() StorageAdapterConfig {
 
 // StorageAdapter wraps a storage.Storage to implement the idempotency.Store interface.
 type StorageAdapter struct {
-	store     storage.Storage
+	*storage.TypedStore[Record]
 	locker    storage.Locker
 	keyPrefix string
 	lockTTL   time.Duration
-	codec     Codec
 }
 
 // NewStorageAdapter creates an idempotency.Store from a storage.Storage.
-// Returns an error if the storage does not implement storage.Locker.
+// It returns [storage.ErrNilStorage] when s is nil and
+// [storage.ErrLockNotSupported] when s does not implement storage.Locker.
 func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) (Store, error) {
+	if s == nil {
+		return nil, storage.ErrNilStorage
+	}
 	locker, ok := s.(storage.Locker)
 	if !ok {
 		return nil, storage.ErrLockNotSupported
@@ -85,55 +81,25 @@ func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) (Store, e
 	}
 
 	return &StorageAdapter{
-		store:     s,
+		TypedStore: storage.NewTypedStore[Record](s, storage.AdapterConfig{
+			KeyPrefix: c.KeyPrefix,
+			Codec:     c.Codec,
+		}),
 		locker:    locker,
 		keyPrefix: c.KeyPrefix,
 		lockTTL:   c.LockTTL,
-		codec:     c.Codec,
 	}, nil
-}
-
-func (a *StorageAdapter) prefixKey(key string) string {
-	return a.keyPrefix + key
-}
-
-// Get retrieves a cached response by key.
-func (a *StorageAdapter) Get(ctx context.Context, key string) (Record, bool, error) {
-	data, found, err := a.store.Get(ctx, a.prefixKey(key))
-	if !found || err != nil {
-		return Record{}, false, err
-	}
-
-	var rec Record
-	if err := a.codec.Unmarshal(data, &rec); err != nil {
-		return Record{}, false, err
-	}
-
-	return rec, true, nil
-}
-
-// Set stores a response in the cache with the given TTL.
-func (a *StorageAdapter) Set(ctx context.Context, key string, rec Record, ttl time.Duration) error {
-	data, err := a.codec.Marshal(rec)
-	if err != nil {
-		return err
-	}
-
-	return a.store.Set(ctx, a.prefixKey(key), data, ttl)
-}
-
-// Close releases resources associated with the underlying storage.
-func (a *StorageAdapter) Close() error {
-	return a.store.Close()
 }
 
 // Lock acquires an exclusive lease for the given key.
 func (a *StorageAdapter) Lock(ctx context.Context, key string) (storage.LockToken, bool, error) {
-	return a.locker.Lock(ctx, a.prefixKey(key), a.lockTTL)
+	return a.locker.Lock(ctx, a.keyPrefix+key, a.lockTTL)
 }
 
 // Unlock releases the lease for the given key only if token matches the
 // current holder.
 func (a *StorageAdapter) Unlock(ctx context.Context, key string, token storage.LockToken) error {
-	return a.locker.Unlock(ctx, a.prefixKey(key), token)
+	return a.locker.Unlock(ctx, a.keyPrefix+key, token)
 }
+
+var _ Store = (*StorageAdapter)(nil)

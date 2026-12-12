@@ -146,7 +146,17 @@
 //	)
 //
 //	myStore := redis.New("localhost:6379") // implements storage.Storage
+//	adapter, err := cache.NewStorageAdapter(myStore)
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
 //	app.Use(cache.New(cache.Config{
-//	    Store: cache.NewStorageAdapter(myStore),
+//	    Store: adapter,
 //	}))
+//
+// # Store Lifecycle
+//
+// The middleware never calls Close. The caller that created the store owns it
+// and calls Close once, after in-flight requests. The in-memory store created
+// internally by New needs no close.
 package cache

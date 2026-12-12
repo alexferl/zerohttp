@@ -104,6 +104,11 @@ func (s *RedisIdempotencyStore) Set(ctx context.Context, key string, record idem
 	return s.client.Set(ctx, s.makeKey(key), data, ttl).Err()
 }
 
+// Delete removes a cached response by key from Redis.
+func (s *RedisIdempotencyStore) Delete(ctx context.Context, key string) error {
+	return s.client.Del(ctx, s.makeKey(key)).Err()
+}
+
 // newLockToken returns an opaque token that identifies a lock lease.
 func newLockToken() (storage.LockToken, error) {
 	var buf [16]byte

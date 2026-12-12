@@ -48,6 +48,12 @@
 //	    LockTTL: 5 * time.Minute,
 //	})
 //
+// # Store Lifecycle
+//
+// The middleware never calls Close. The caller that created the store owns it
+// and calls Close once, after in-flight requests. The in-memory store created
+// internally by New needs no close.
+//
 // # Behavior
 //
 // Only responses with a final 2xx status are recorded. A replayed response

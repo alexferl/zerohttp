@@ -53,6 +53,16 @@ func TestIdempotencyMemoryStore(t *testing.T) {
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertFalse(t, found)
 	})
+
+	t.Run("delete removes entry", func(t *testing.T) {
+		store := NewMemoryStore(100)
+		zhtest.AssertNoError(t, store.Set(context.Background(), "key1", Record{StatusCode: 200}, time.Hour))
+		zhtest.AssertNoError(t, store.Delete(context.Background(), "key1"))
+
+		_, found, err := store.Get(context.Background(), "key1")
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertFalse(t, found)
+	})
 }
 
 func TestIdempotencyMemoryStore_Close(t *testing.T) {

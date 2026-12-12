@@ -77,6 +77,15 @@ func (s *MemoryStore) Set(_ context.Context, key string, record Record, ttl time
 	return nil
 }
 
+// Delete removes a cached response by key.
+func (s *MemoryStore) Delete(_ context.Context, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.entries, key)
+	return nil
+}
+
 // removeExpired deletes all expired entries from the store.
 func (s *MemoryStore) removeExpired() {
 	now := time.Now()
@@ -140,3 +149,5 @@ func (s *MemoryStore) Unlock(_ context.Context, key string, token storage.LockTo
 func (s *MemoryStore) Close() error {
 	return nil
 }
+
+var _ Store = (*MemoryStore)(nil)

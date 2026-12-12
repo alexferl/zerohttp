@@ -100,7 +100,7 @@ func TestCompressResponseWriter_Flush(t *testing.T) {
 }
 
 func TestCompressor_SetEncoderPanics(t *testing.T) {
-	c := NewCompressor(6)
+	c := NewCompressor(Config{Level: 6})
 
 	zhtest.AssertPanic(t, func() {
 		c.SetEncoder("", func(w io.Writer, level int) io.Writer { return nil })
@@ -111,7 +111,7 @@ func TestCompressor_SetEncoderPanics(t *testing.T) {
 }
 
 func TestCompressor_SetEncoderAfterHandler(t *testing.T) {
-	c := NewCompressor(5, "text/plain")
+	c := NewCompressor(Config{Level: 5, Types: []string{"text/plain"}})
 	handler := c.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
 		_, _ = w.Write([]byte("hello"))
@@ -136,7 +136,7 @@ func TestCompressor_SetEncoderAfterHandler(t *testing.T) {
 }
 
 func TestCompressor_SetEncoderConcurrentWithHandler(t *testing.T) {
-	c := NewCompressor(5, "text/plain")
+	c := NewCompressor(Config{Level: 5, Types: []string{"text/plain"}})
 	handler := c.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
 		_, _ = w.Write([]byte("hello hello hello"))
@@ -573,13 +573,13 @@ func TestCompressInvalidLevelPanics(t *testing.T) {
 		})
 		t.Run(fmt.Sprintf("compressor level %d", level), func(t *testing.T) {
 			zhtest.AssertPanic(t, func() {
-				_ = NewCompressor(level, "text/plain")
+				_ = NewCompressor(Config{Level: level, Types: []string{"text/plain"}})
 			})
 		})
 	}
 
 	t.Run("encoder returning nil panics", func(t *testing.T) {
-		c := NewCompressor(6, "text/plain")
+		c := NewCompressor(Config{Level: 6, Types: []string{"text/plain"}})
 		zhtest.AssertPanic(t, func() {
 			c.SetEncoder("nilencoder", func(w io.Writer, level int) io.Writer { return nil })
 		})
@@ -651,7 +651,7 @@ func TestCompressAllOptions(t *testing.T) {
 func TestCompressor(t *testing.T) {
 	mux := http.NewServeMux()
 
-	compressor := NewCompressor(5, "text/html", "text/css")
+	compressor := NewCompressor(Config{Level: 5, Types: []string{"text/html", "text/css"}})
 	zhtest.AssertTrue(t, len(compressor.encoders) == 0 || len(compressor.pooledEncoders) == 2)
 
 	compressor.SetEncoder("nop", func(w io.Writer, _ int) io.Writer {
@@ -787,7 +787,7 @@ func TestCompressorWildcards(t *testing.T) {
 					zhtest.AssertFailf(t, "Unexpected value recovered: %v", r)
 				}
 			}()
-			compressor := NewCompressor(5, tt.types...)
+			compressor := NewCompressor(Config{Level: 5, Types: tt.types})
 			zhtest.AssertEqual(t, tt.typesCount, len(compressor.allowedTypes))
 			zhtest.AssertEqual(t, tt.wcCount, len(compressor.allowedWildcards))
 		})
@@ -806,7 +806,7 @@ func TestCompressorLevels(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			compressor := NewCompressor(tt.level, "text/plain")
+			compressor := NewCompressor(Config{Level: tt.level, Types: []string{"text/plain"}})
 
 			handler := compressor.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)

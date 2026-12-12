@@ -48,6 +48,8 @@ func (s *malformedRecordStore) Set(context.Context, string, Record, time.Duratio
 	return nil
 }
 
+func (s *malformedRecordStore) Delete(context.Context, string) error { return nil }
+
 func (s *malformedRecordStore) Lock(context.Context, string) (storage.LockToken, bool, error) {
 	return "token", true, nil
 }
@@ -92,6 +94,8 @@ func (s *legacyRecordStore) Get(context.Context, string) (Record, bool, error) {
 func (s *legacyRecordStore) Set(context.Context, string, Record, time.Duration) error {
 	return nil
 }
+
+func (s *legacyRecordStore) Delete(context.Context, string) error { return nil }
 
 func (s *legacyRecordStore) Lock(context.Context, string) (storage.LockToken, bool, error) {
 	return "token", true, nil

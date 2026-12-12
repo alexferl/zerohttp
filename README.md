@@ -277,17 +277,24 @@ type MyRedis struct { /* ... */ }
 func (r *MyRedis) Get(ctx context.Context, key string) ([]byte, bool, error) { /* ... */ }
 func (r *MyRedis) Set(ctx context.Context, key string, val []byte, ttl time.Duration) error { /* ... */ }
 func (r *MyRedis) Delete(ctx context.Context, key string) error { /* ... */ }
-func (r *MyRedis) Lock(ctx context.Context, key string, ttl time.Duration) (bool, error) { /* ... */ }
-func (r *MyRedis) Unlock(ctx context.Context, key string) error { /* ... */ }
+func (r *MyRedis) Lock(ctx context.Context, key string, ttl time.Duration) (storage.LockToken, bool, error) { /* ... */ }
+func (r *MyRedis) Unlock(ctx context.Context, key string, token storage.LockToken) error { /* ... */ }
 
 // One backend, multiple middlewares
 redis := &MyRedis{}
 
+cacheStore, err := cache.NewStorageAdapter(redis)
+if err != nil {
+    log.Fatal(err)
+}
 app.Use(cache.New(cache.Config{
-    Store: cache.NewStorageAdapter(redis),
+    Store: cacheStore,
 }))
 
-idempotencyStore, _ := idempotency.NewStorageAdapter(redis)
+idempotencyStore, err := idempotency.NewStorageAdapter(redis)
+if err != nil {
+    log.Fatal(err)
+}
 app.Use(idempotency.New(idempotency.Config{
     Store: idempotencyStore,
 }))
