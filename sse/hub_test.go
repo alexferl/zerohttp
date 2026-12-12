@@ -359,6 +359,148 @@ func TestHub_BroadcastToOneSlowClientDoesNotDelayOthers(t *testing.T) {
 	slow.WaitDone()
 }
 
+// recordingConnection is a Connection implementation used to verify that the
+// hub works with values returned by a Provider, not only with *SSE.
+type recordingConnection struct {
+	mu     sync.Mutex
+	events []Event
+	closed chan struct{}
+	once   sync.Once
+}
+
+func newRecordingConnection() *recordingConnection {
+	return &recordingConnection{closed: make(chan struct{})}
+}
+
+func (c *recordingConnection) Send(event Event) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	select {
+	case <-c.closed:
+		return fmt.Errorf("sse: connection closed")
+	default:
+	}
+	c.events = append(c.events, event)
+	return nil
+}
+
+func (c *recordingConnection) SendComment(string) error { return nil }
+
+func (c *recordingConnection) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return nil
+}
+
+func (c *recordingConnection) SetRetry(time.Duration) error { return nil }
+
+func (c *recordingConnection) Done() <-chan struct{} { return c.closed }
+
+func (c *recordingConnection) received() []Event {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]Event(nil), c.events...)
+}
+
+func TestHub_AcceptsConnectionInterface(t *testing.T) {
+	hub := NewHub()
+	conn := newRecordingConnection()
+
+	hub.Register(context.Background(), conn)
+	hub.Subscribe(context.Background(), conn, "topic")
+	zhtest.AssertEqual(t, 1, hub.ConnectionCount())
+	zhtest.AssertEqual(t, 1, hub.TopicCount("topic"))
+
+	hub.Broadcast(context.Background(), Event{Data: []byte("all")})
+	hub.BroadcastTo(context.Background(), "topic", Event{Data: []byte("topic")})
+
+	events := conn.received()
+	zhtest.AssertEqual(t, 2, len(events))
+	zhtest.AssertEqual(t, "all", string(events[0].Data))
+	zhtest.AssertEqual(t, "topic", string(events[1].Data))
+
+	hub.Unregister(context.Background(), conn)
+	zhtest.AssertEqual(t, 0, hub.ConnectionCount())
+	zhtest.AssertEqual(t, 0, hub.TopicCount("topic"))
+}
+
+// broadcastBarrier coordinates connections that block in Send until every
+// connection has started writing.
+type broadcastBarrier struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+type barrierConnection struct {
+	barrier *broadcastBarrier
+	closed  chan struct{}
+	once    sync.Once
+}
+
+func (c *barrierConnection) Send(Event) error {
+	c.barrier.started <- struct{}{}
+	<-c.barrier.release
+	return fmt.Errorf("sse: simulated write failure")
+}
+
+func (c *barrierConnection) SendComment(string) error { return nil }
+
+func (c *barrierConnection) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return nil
+}
+
+func (c *barrierConnection) SetRetry(time.Duration) error { return nil }
+
+func (c *barrierConnection) Done() <-chan struct{} { return c.closed }
+
+func TestHub_BroadcastStartsAllWritesConcurrently(t *testing.T) {
+	const clients = 128
+	barrier := &broadcastBarrier{
+		started: make(chan struct{}, clients),
+		release: make(chan struct{}),
+	}
+
+	hub := NewHub()
+	conns := make([]*barrierConnection, 0, clients)
+	for range clients {
+		conn := &barrierConnection{barrier: barrier, closed: make(chan struct{})}
+		conns = append(conns, conn)
+		hub.Register(context.Background(), conn)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		hub.Broadcast(context.Background(), Event{Data: []byte("hello")})
+		close(done)
+	}()
+
+	// Every connection must start writing before any of them is allowed to
+	// finish. A bounded worker pool would start only 64 and stall here.
+	for range clients {
+		select {
+		case <-barrier.started:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("only %d of %d connections started writing", len(barrier.started), clients)
+		}
+	}
+	close(barrier.release)
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Broadcast did not finish after all writes failed")
+	}
+
+	zhtest.AssertEqual(t, 0, hub.ConnectionCount())
+	for _, conn := range conns {
+		select {
+		case <-conn.closed:
+		default:
+			t.Fatal("failed connection was not closed")
+		}
+	}
+}
+
 // signalRecorder records writes and signals when the first one happens.
 type signalRecorder struct {
 	httptest.ResponseRecorder
@@ -395,11 +537,11 @@ func TestHub_BroadcastClearsWriteDeadline(t *testing.T) {
 func TestHub_OnUnregister(t *testing.T) {
 	hub := NewHub()
 
-	var got []*SSE
-	hub.OnUnregister = func(s *SSE) {
+	var got []Connection
+	hub.OnUnregister = func(conn Connection) {
 		// The hook runs outside the hub lock, so hub methods must not deadlock.
 		zhtest.AssertEqual(t, 0, hub.ConnectionCount())
-		got = append(got, s)
+		got = append(got, conn)
 	}
 
 	r := httptest.NewRequest(http.MethodGet, "/sse", nil)
@@ -419,9 +561,9 @@ func TestHub_OnUnregister_FailedBroadcast(t *testing.T) {
 	hub := NewHub()
 	hub.WriteTimeout = 50 * time.Millisecond
 
-	var got []*SSE
-	hub.OnUnregister = func(s *SSE) {
-		got = append(got, s)
+	var got []Connection
+	hub.OnUnregister = func(conn Connection) {
+		got = append(got, conn)
 	}
 
 	r := httptest.NewRequest(http.MethodGet, "/sse", nil)
@@ -604,14 +746,15 @@ func TestHub_BroadcastRaceCondition(t *testing.T) {
 // customBroadcaster is a minimal implementation of the Broadcaster interface for testing.
 type customBroadcaster struct{}
 
-func (c *customBroadcaster) Register(_ context.Context, s *SSE)                       {}
-func (c *customBroadcaster) Unregister(_ context.Context, s *SSE)                     {}
-func (c *customBroadcaster) Subscribe(_ context.Context, s *SSE, topic string)        {}
-func (c *customBroadcaster) Unsubscribe(_ context.Context, s *SSE, topic string)      {}
-func (c *customBroadcaster) Broadcast(_ context.Context, event Event)                 {}
-func (c *customBroadcaster) BroadcastTo(_ context.Context, topic string, event Event) {}
-func (c *customBroadcaster) ConnectionCount() int                                     { return 0 }
-func (c *customBroadcaster) TopicCount(topic string) int                              { return 0 }
+func (c *customBroadcaster) Register(_ context.Context, conn Connection)                  {}
+func (c *customBroadcaster) Unregister(_ context.Context, conn Connection)                {}
+func (c *customBroadcaster) Subscribe(_ context.Context, conn Connection, topic string)   {}
+func (c *customBroadcaster) Unsubscribe(_ context.Context, conn Connection, topic string) {}
+func (c *customBroadcaster) Broadcast(_ context.Context, event Event)                     {}
+func (c *customBroadcaster) BroadcastTo(_ context.Context, topic string, event Event)     {}
+func (c *customBroadcaster) ConnectionCount() int                                         { return 0 }
+
+func (c *customBroadcaster) TopicCount(topic string) int { return 0 }
 
 func TestSSE_DoneClosesOnClose(t *testing.T) {
 	t.Run("direct close", func(t *testing.T) {

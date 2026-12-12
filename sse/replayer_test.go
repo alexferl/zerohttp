@@ -2,9 +2,11 @@ package sse
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -56,6 +58,22 @@ func TestMemoryReplayer(t *testing.T) {
 			return nil
 		})
 		zhtest.AssertEqual(t, 1, count)
+	})
+
+	t.Run("enforces TTL on replay without a later store", func(t *testing.T) {
+		replay := NewMemoryReplayer(100, 50*time.Millisecond)
+
+		replay.Store(Event{Data: []byte("expired")})
+		time.Sleep(100 * time.Millisecond)
+
+		// No Store call after the event expired: Replay itself must enforce
+		// the TTL instead of returning the stale event.
+		count, err := replay.Replay("", func(Event) error {
+			t.Fatal("expired event was replayed")
+			return nil
+		})
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertEqual(t, 0, count)
 	})
 
 	t.Run("auto-assigns IDs", func(t *testing.T) {
@@ -207,6 +225,42 @@ func TestWithReplay_WithHubRegistersBeforeReplay(t *testing.T) {
 	zhtest.AssertWith(t, w).BodyContains("event1")
 }
 
+type registrarWrapper struct {
+	hub *Hub
+}
+
+func (w registrarWrapper) RegisterWithReplay(ctx context.Context, conn Connection, replayer Replayer, afterID string) error {
+	return w.hub.RegisterWithReplay(ctx, conn, replayer, afterID)
+}
+
+func TestWithReplay_CustomRegistrar(t *testing.T) {
+	hub := NewHub()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/sse", nil)
+	r.Header.Set(httpx.HeaderLastEventId, "0")
+	replay := NewMemoryReplayer(100, 0)
+	replay.Store(Event{Data: []byte("event1")})
+
+	stream, err := WithReplay(w, r, replay, WithHub(registrarWrapper{hub: hub}))
+	zhtest.AssertNoError(t, err)
+	defer func() { _ = stream.Close() }()
+	defer hub.Unregister(context.Background(), stream)
+
+	zhtest.AssertEqual(t, 1, hub.ConnectionCount())
+	zhtest.AssertWith(t, w).BodyContains("event1")
+}
+
+func TestWithReplay_TypedNilHubDoesNotRegister(t *testing.T) {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/sse", nil)
+	replay := NewMemoryReplayer(100, 0)
+
+	var hub *Hub
+	stream, err := WithReplay(w, r, replay, WithHub(hub))
+	zhtest.AssertNoError(t, err)
+	_ = stream.Close()
+}
+
 type broadcastDuringReplay struct {
 	*MemoryReplayer
 	hub       *Hub
@@ -250,6 +304,43 @@ func TestHub_RegisterWithReplayBuffersAndDeduplicates(t *testing.T) {
 	}
 	if got := strings.Count(body, "data: live"); got != 1 {
 		t.Errorf("live event count = %d, want 1\nbody: %s", got, body)
+	}
+}
+
+func TestHub_RegisterWithReplayConcurrentBroadcasts(t *testing.T) {
+	const events = 100
+
+	hub := NewHub()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/sse", nil)
+	stream, err := New(w, r)
+	zhtest.AssertNoError(t, err)
+	defer hub.Unregister(context.Background(), stream)
+	defer func() { _ = stream.Close() }()
+
+	memory := NewMemoryReplayer(1000, 0)
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := range events {
+			event := memory.Store(Event{Data: []byte(fmt.Sprintf("event-%d", i))})
+			hub.Broadcast(context.Background(), event)
+		}
+	})
+
+	// Broadcasts race with registration, replay, and flush. Each stored event
+	// must reach the client exactly once: replayed if stored before the replay
+	// snapshot, or flushed from the held buffer otherwise.
+	err = hub.RegisterWithReplay(context.Background(), stream, memory, "0")
+	zhtest.AssertNoError(t, err)
+	wg.Wait()
+
+	body := w.Body.String()
+	for i := range events {
+		marker := fmt.Sprintf("data: event-%d\n", i)
+		if got := strings.Count(body, marker); got != 1 {
+			t.Errorf("event %d delivered %d times, want 1\nbody: %s", i, got, body)
+		}
 	}
 }
 
