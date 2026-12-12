@@ -75,8 +75,9 @@ type (
 	MiddlewareFunc func(http.Handler) http.Handler
 )
 
-// ServeHTTP implements http.Handler interface.
-// It handles all errors directly; no panic propagation is used.
+// ServeHTTP implements [http.Handler]. Returned errors are converted to HTTP
+// responses as described above. Panics are not recovered here; they propagate
+// to the recover middleware when it is installed, or to net/http otherwise.
 //
 // HEAD responses rely on net/http discarding body writes, so handlers can use
 // the same rendering path as GET. Because the framework no longer buffers the
@@ -367,6 +368,8 @@ type StaticRegisterer interface {
 type RouteInspector interface {
 	// Routes returns a snapshot of all registered routes, including those
 	// registered by nested groups. The result is sorted by pattern and method.
+	// GET routes also include an implicit HEAD entry unless HEAD was registered
+	// explicitly; see [Route.Implicit].
 	Routes() []Route
 
 	// RoutePattern returns the registered path pattern for the request,
@@ -392,7 +395,8 @@ type RouteInspector interface {
 	// registered by Files, FilesDir, Static, and StaticDir are included.
 	//
 	// The handler is the one passed at registration, before any middleware
-	// is applied.
+	// is applied. HEAD resolves to the GET handler when no HEAD route was
+	// registered, matching ServeMux dispatch.
 	RouteHandler(method, pattern string) (http.Handler, bool)
 
 	// RouteMiddleware returns the middleware chain applied to the given method
@@ -400,6 +404,10 @@ type RouteInspector interface {
 	// server-level middleware, middleware added with Pre, the router's global
 	// middleware at registration time, followed by any route-specific
 	// middleware, in execution order.
+	//
+	// HEAD resolves to the GET chain when no HEAD route was registered, matching
+	// ServeMux dispatch. It returns nil when no route is registered for the
+	// method and pattern.
 	//
 	// Middleware applied by manually wrapping the server or router in your own
 	// handler is not visible to introspection.

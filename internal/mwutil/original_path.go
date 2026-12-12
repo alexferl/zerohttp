@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 type originalPathKey struct{}
@@ -41,15 +42,41 @@ func OriginalPath(r *http.Request) string {
 	if path, ok := r.Context().Value(originalPathKey{}).(string); ok && path != "" {
 		return path
 	}
-	if r.RequestURI != "" {
-		if u, err := url.ParseRequestURI(r.RequestURI); err == nil && u.Path != "" {
-			return u.Path
-		}
+	if path := decodedRequestURIPath(r.RequestURI); path != "" {
+		return path
 	}
 	if r.URL == nil || r.URL.Path == "" {
 		return "/"
 	}
 	return r.URL.Path
+}
+
+// decodedRequestURIPath extracts the decoded path from an origin-form request
+// target without allocating for the common case. RequestURI stays the
+// client-facing target after a middleware rewrites URL.Path, so it is the
+// fallback source of the public path. Absolute-form and other targets keep
+// using url.ParseRequestURI so their semantics do not change.
+func decodedRequestURIPath(requestURI string) string {
+	if requestURI == "" {
+		return ""
+	}
+
+	target, _, _ := strings.Cut(requestURI, "?")
+	if !strings.HasPrefix(target, "/") {
+		u, err := url.ParseRequestURI(requestURI)
+		if err != nil {
+			return ""
+		}
+		return u.Path
+	}
+
+	// PathUnescape returns target unchanged when it has no escape sequences,
+	// so the common case performs no allocation.
+	path, err := url.PathUnescape(target)
+	if err != nil {
+		return ""
+	}
+	return path
 }
 
 // EscapedPath returns the escaped request path that the router matches. It

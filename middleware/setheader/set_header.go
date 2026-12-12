@@ -13,7 +13,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	if user, ok := zconfig.SingleConfig("setheader.New", cfg); ok {
 		c = user.withDefaults()
 	}
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "SetHeader")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "setheader")
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -87,7 +87,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "ServerTiming")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "servertiming")
 
 	if c.MaxBufferSize != nil && *c.MaxBufferSize < 0 {
 		panic("servertiming: MaxBufferSize must not be negative")

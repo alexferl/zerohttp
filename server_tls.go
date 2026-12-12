@@ -136,9 +136,7 @@ func (s *Server) configureAutoTLS() *autoTLSState {
 	// the raw manager.
 	s.applyHTTP3TLSConfig(state.manager)
 	if s.tlsServer.TLSConfig == nil {
-		s.tlsServer.TLSConfig = &tls.Config{
-			MinVersion: tls.VersionTLS13,
-		}
+		s.tlsServer.TLSConfig = newDefaultTLSConfig()
 	}
 	addACMEALPNProto(s.tlsServer.TLSConfig)
 	s.tlsServer.TLSConfig.GetCertificate = func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
@@ -465,21 +463,14 @@ func (s *Server) ListenerTLSAddr() net.Addr {
 // The redirect preserves the original request path and query parameters.
 // Returns an http.Handler that performs permanent redirects (301) to HTTPS.
 func (s *Server) createHTTPSRedirectHandler() http.Handler {
+	httpsPort := s.httpsRedirectPort()
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Extract host from the request (without port)
 		host, _, err := net.SplitHostPort(r.Host)
 		if err != nil {
 			// No port in Host, use as-is
 			host = r.Host
-		}
-
-		// Get the HTTPS port from the TLS server config
-		httpsPort := ""
-		if s.tlsServer != nil && s.tlsServer.Addr != "" {
-			_, port, err := net.SplitHostPort(s.tlsServer.Addr)
-			if err == nil && port != "" && port != "443" {
-				httpsPort = ":" + port
-			}
 		}
 
 		// Build HTTPS URL by copying the URL and changing scheme
@@ -493,4 +484,30 @@ func (s *Server) createHTTPSRedirectHandler() http.Handler {
 			"to", httpsURL)
 		http.Redirect(w, r, httpsURL, http.StatusMovedPermanently)
 	})
+}
+
+// httpsRedirectPort returns the ":port" suffix for HTTPS redirects, or "" when
+// the default port 443 applies. The bound TLS listener is preferred over the
+// configured server address so an ephemeral or custom-listener port is kept.
+func (s *Server) httpsRedirectPort() string {
+	s.mu.RLock()
+	ln := s.tlsListener
+	srv := s.tlsServer
+	s.mu.RUnlock()
+
+	addr := ""
+	if ln != nil {
+		addr = ln.Addr().String()
+	} else if srv != nil {
+		addr = srv.Addr
+	}
+	if addr == "" {
+		return ""
+	}
+
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil || port == "" || port == "443" {
+		return ""
+	}
+	return ":" + port
 }

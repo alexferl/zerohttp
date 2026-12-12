@@ -17,7 +17,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "ContentEncoding")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "contentencoding")
 
 	allowedEncodings := make(map[string]struct{}, len(c.Encodings))
 	for _, encoding := range c.Encodings {

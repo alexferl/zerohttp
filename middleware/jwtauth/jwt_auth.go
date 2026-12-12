@@ -130,7 +130,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c.Extractor = extractBearerToken
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "JWTAuth")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "jwtauth")
 
 	errorHandler := c.ErrorHandler
 	if errorHandler == nil {

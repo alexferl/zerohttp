@@ -79,7 +79,7 @@ func NewBreaker(cfg ...Config) *Breaker {
 	}
 
 	validateConfig(c)
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "CircuitBreaker")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "circuitbreaker")
 
 	return &Breaker{
 		circuits:     make(map[string]*circuit),

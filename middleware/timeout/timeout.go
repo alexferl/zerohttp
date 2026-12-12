@@ -46,7 +46,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 	validateConfig(c)
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Timeout")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "timeout")
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

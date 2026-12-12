@@ -37,10 +37,13 @@ func TestRouter_Routes(t *testing.T) {
 
 	want := []Route{
 		{Method: http.MethodGet, Pattern: "/", Middleware: 1},
+		{Method: http.MethodHead, Pattern: "/", Middleware: 1, Implicit: true},
 		{Method: http.MethodGet, Pattern: "/files/{path...}", Middleware: 1},
+		{Method: http.MethodHead, Pattern: "/files/{path...}", Middleware: 1, Implicit: true},
 		{Method: http.MethodPost, Pattern: "/users", Middleware: 2},
 		{Method: http.MethodDelete, Pattern: "/users/{id}", Middleware: 2},
 		{Method: http.MethodGet, Pattern: "/users/{id}", Middleware: 1},
+		{Method: http.MethodHead, Pattern: "/users/{id}", Middleware: 1, Implicit: true},
 	}
 
 	got := router.Routes()
@@ -123,8 +126,11 @@ func TestRouter_Routes_Static(t *testing.T) {
 
 	want := []Route{
 		{Method: http.MethodGet, Pattern: "/", Middleware: 0},
+		{Method: http.MethodHead, Pattern: "/", Middleware: 0, Implicit: true},
 		{Method: http.MethodGet, Pattern: "/static/{path...}", Middleware: 0},
+		{Method: http.MethodHead, Pattern: "/static/{path...}", Middleware: 0, Implicit: true},
 		{Method: http.MethodGet, Pattern: "/{path...}", Middleware: 0},
+		{Method: http.MethodHead, Pattern: "/{path...}", Middleware: 0, Implicit: true},
 	}
 
 	got := router.Routes()
@@ -195,6 +201,79 @@ func TestRouter_RouteMiddleware(t *testing.T) {
 	zhtest.AssertEqual(t, 2, len(groupChain))
 
 	zhtest.AssertEqual(t, 0, len(router.RouteMiddleware(http.MethodGet, "/missing")))
+}
+
+// TestRouter_IntrospectionPatternConsistency verifies that the patterns
+// reported by Routes and RoutePattern agree for every route kind, including
+// root, parameters, wildcards, and implicit HEAD.
+func TestRouter_IntrospectionPatternConsistency(t *testing.T) {
+	router := NewRouter()
+	router.GET("/", testHandler("home"))
+	router.GET("/users/{id}", testHandler("user"))
+	router.GET("/files/{path...}", testHandler("file"))
+
+	concrete := map[string]string{
+		"/":                "/",
+		"/users/{id}":      "/users/42",
+		"/files/{path...}": "/files/a/b",
+	}
+
+	for _, route := range router.Routes() {
+		path, ok := concrete[route.Pattern]
+		zhtest.AssertTrue(t, ok)
+
+		pattern, ok := router.RoutePatternPath(route.Method, path)
+		zhtest.AssertTrue(t, ok)
+		zhtest.AssertEqual(t, route.Pattern, pattern)
+
+		req := httptest.NewRequest(route.Method, path, nil)
+		pattern, ok = router.RoutePattern(req)
+		zhtest.AssertTrue(t, ok)
+		zhtest.AssertEqual(t, route.Pattern, pattern)
+	}
+}
+
+func TestRouter_RouteMiddleware_UnregisteredWithDefaults(t *testing.T) {
+	router := NewRouter()
+	router.(*defaultRouter).setDefaultMiddleware([]MiddlewareFunc{tagMiddleware("default")})
+	router.GET("/users", testHandler("users"))
+
+	zhtest.AssertNil(t, router.RouteMiddleware(http.MethodGet, "/missing"))
+	zhtest.AssertNil(t, router.RouteMiddleware(http.MethodPost, "/users"))
+	zhtest.AssertEqual(t, 1, len(router.RouteMiddleware(http.MethodGet, "/users")))
+}
+
+func TestRouter_ImplicitHEADIntrospection(t *testing.T) {
+	router := NewRouter(tagMiddleware("global"))
+	getHandler := testHandler("get")
+	router.GET("/users/{id}", getHandler, tagMiddleware("route"))
+
+	h, ok := router.RouteHandler(http.MethodHead, "/users/{id}")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, reflect.ValueOf(getHandler).Pointer(), reflect.ValueOf(h).Pointer())
+
+	chain := router.RouteMiddleware(http.MethodHead, "/users/{id}")
+	zhtest.AssertEqual(t, 2, len(chain))
+
+	// An explicitly registered HEAD route replaces the implicit GET fallback.
+	headHandler := testHandler("head")
+	router.HEAD("/explicit", headHandler)
+
+	h, ok = router.RouteHandler(http.MethodHead, "/explicit")
+	zhtest.AssertTrue(t, ok)
+	zhtest.AssertEqual(t, reflect.ValueOf(headHandler).Pointer(), reflect.ValueOf(h).Pointer())
+
+	var heads int
+	for _, route := range router.Routes() {
+		if route.Pattern == "/explicit" && route.Method == http.MethodHead {
+			heads++
+			zhtest.AssertFalse(t, route.Implicit)
+		}
+		if route.Pattern == "/users/{id}" && route.Method == http.MethodHead {
+			zhtest.AssertTrue(t, route.Implicit)
+		}
+	}
+	zhtest.AssertEqual(t, 1, heads)
 }
 
 func TestServer_MetricsUsesRoutePattern(t *testing.T) {

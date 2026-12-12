@@ -30,7 +30,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Digest")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "digest")
 
 	if c.MaxBufferSize != nil && *c.MaxBufferSize < 0 {
 		panic("digest: MaxBufferSize must not be negative")

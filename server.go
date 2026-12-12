@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/extensions/autocert"
@@ -107,10 +108,17 @@ func DefaultTLSServer() *http.Server {
 		WriteTimeout:      DefaultWriteTimeout,
 		IdleTimeout:       DefaultIdleTimeout,
 		MaxHeaderBytes:    DefaultMaxHeaderBytes,
-		TLSConfig: &tls.Config{
-			MinVersion: tls.VersionTLS13,
-			NextProtos: []string{"h2", "http/1.1"},
-		},
+		TLSConfig:         newDefaultTLSConfig(),
+	}
+}
+
+// newDefaultTLSConfig returns the tls.Config zerohttp creates when it has to
+// build one: TLS 1.3 as the minimum and the HTTP/2 and HTTP/1.1 ALPN
+// protocols. AutoTLS appends its ACME protocol to NextProtos afterwards.
+func newDefaultTLSConfig() *tls.Config {
+	return &tls.Config{
+		MinVersion: tls.VersionTLS13,
+		NextProtos: []string{"h2", "http/1.1"},
 	}
 }
 
@@ -272,8 +280,9 @@ type Server struct {
 
 	// altSvcHeader is the Alt-Svc header value sent on HTTPS responses.
 	// It is empty when advertising is disabled or no HTTP/3 server is set.
-	// Guarded by mu.
-	altSvcHeader string
+	// It is stored atomically because Start rewrites it after binding the TLS
+	// listener, without taking the server lock on every HTTPS response.
+	altSvcHeader atomic.Pointer[string]
 
 	// sseProvider is an optional SSE provider for handling Server-Sent Events connections.
 	// Users can inject their own implementation or use the built-in stdlib provider.
@@ -373,7 +382,6 @@ func New(cfg ...Config) *Server {
 		tlsOptions:         c.TLS,
 		http3Server:        c.Extensions.HTTP3Server,
 		altSvc:             c.Extensions.HTTP3AltSvc,
-		altSvcHeader:       buildAltSvcHeader(c.Extensions.HTTP3Server, c.Extensions.HTTP3AltSvc, resolvedTLSAddr(c)),
 		webTransportServer: c.Extensions.WebTransportServer,
 		webSocketUpgrader:  c.Extensions.WebSocketUpgrader,
 		sseProvider:        c.Extensions.SSEProvider,
@@ -394,6 +402,8 @@ func New(cfg ...Config) *Server {
 		cancelLifecycle:    cancelLifecycle,
 		shutdownDone:       make(chan struct{}),
 	}
+
+	s.refreshAltSvcHeader(resolvedTLSAddr(c))
 
 	setupMiddleware(s, c, registry)
 	setupServerHandlers(s)
@@ -540,9 +550,7 @@ func (s *Server) Start(ctx context.Context) error {
 		// themselves, so no autocert manager is passed.
 		s.applyHTTP3TLSConfig(nil)
 		if s.tlsServer.TLSConfig == nil {
-			s.tlsServer.TLSConfig = &tls.Config{
-				MinVersion: tls.VersionTLS13,
-			}
+			s.tlsServer.TLSConfig = newDefaultTLSConfig()
 		}
 		// s.tlsServer.Handler was already set by setupServerHandlers, including
 		// the Alt-Svc wrapper. Do not replace it with the plain handler here.
@@ -605,6 +613,9 @@ func (s *Server) Start(ctx context.Context) error {
 			createdTLS = true
 			createdListeners = append(createdListeners, ln)
 		}
+		// Advertise the port the listener actually bound, not the configured
+		// one, so an ephemeral or custom-listener port is not lost.
+		s.refreshAltSvcHeader(ln.Addr().String())
 	}
 
 	if s.metricsServer != nil {
@@ -1383,10 +1394,8 @@ func applyTLSConfig(cfg TLSConfig, srv *http.Server) {
 			cfg.ClientAuth == tls.NoClientCert && cfg.ClientCAs == nil {
 			return
 		}
-		srv.TLSConfig = &tls.Config{
-			// Keep the framework default when only some fields are configured.
-			MinVersion: tls.VersionTLS13,
-		}
+		// Keep the framework defaults when only some fields are configured.
+		srv.TLSConfig = newDefaultTLSConfig()
 	}
 	applyTLSOptions(&cfg, srv.TLSConfig)
 }

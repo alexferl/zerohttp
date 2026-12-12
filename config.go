@@ -172,7 +172,9 @@ type Config struct {
 	// to the served directory; fallback reports whether index.html is being
 	// served as the SPA fallback. For a directory index, name is the resolved
 	// index path (for example "docs/index.html"). Return "" to leave the header
-	// unset. The function is only called for successful responses.
+	// unset. The function runs before the response is written, so it also runs
+	// for conditional (304 Not Modified) and range-not-satisfiable (416)
+	// responses, not only for 200 OK.
 	// Default: nil (no Cache-Control header)
 	StaticCacheControl func(name string, fallback bool) string
 
@@ -212,9 +214,12 @@ type Config struct {
 // TLSConfig holds the configuration for the HTTPS server. The connection
 // options are applied to the HTTPS server's tls.Config and, except for
 // NextProtos, to HTTP/3 and WebTransport servers that expose a TLS config.
-// When TLS.Server has no tls.Config and any option is set, a config with
-// MinVersion tls.VersionTLS13 is created. Options left unset keep the server's
-// existing values.
+//
+// A tls.Config supplied through TLS.Server is left untouched except for the
+// options set here. When zerohttp has to create a config (a supplied server
+// without one, cert-file mode, or AutoTLS), it starts with MinVersion
+// tls.VersionTLS13 and NextProtos ["h2", "http/1.1"]. Options left unset keep
+// the existing values of a supplied config.
 type TLSConfig struct {
 	// Enabled controls whether HTTPS and TLS-dependent extensions run.
 	// Use a pointer to distinguish "not set" from an explicit value.
@@ -264,7 +269,8 @@ type TLSConfig struct {
 	RedirectHTTP *bool
 
 	// MinVersion is the minimum TLS version accepted, e.g. tls.VersionTLS13.
-	// Servers created by zerohttp start at tls.VersionTLS13.
+	// Configs created by zerohttp start at tls.VersionTLS13; a tls.Config
+	// supplied through TLS.Server keeps its own value unless this field is set.
 	// Default: 0 (keep the existing value)
 	MinVersion uint16
 
@@ -297,7 +303,8 @@ type TLSConfig struct {
 	// NextProtos is the list of ALPN protocols advertised by the HTTPS
 	// server. HTTP/3 and WebTransport keep their own "h3" entry, so setting
 	// this only affects HTTP/2 and HTTP/1.1 clients.
-	// Nil means ["h2", "http/1.1"] for new configs.
+	// Configs created by zerohttp start with ["h2", "http/1.1"]; a tls.Config
+	// supplied through TLS.Server keeps its own list unless this field is set.
 	// Default: nil (keep the existing value)
 	NextProtos []string
 
@@ -373,9 +380,11 @@ type HTTP3AltSvcConfig struct {
 	MaxAge time.Duration
 }
 
-type ExtensionsConfig struct { // AutocertManager is an optional autocert manager for automatic certificate management (AutoTLS).
-	// Users can inject their own implementation (e.g., golang.org/x/crypto/acme/autocert.Manager)
-	// by implementing the AutocertManager interface.
+type ExtensionsConfig struct {
+	// AutocertManager is an optional autocert manager for automatic
+	// certificate management (AutoTLS). Users can inject their own
+	// implementation (e.g., golang.org/x/crypto/acme/autocert.Manager) by
+	// implementing the AutocertManager interface.
 	// Default: nil (AutoTLS not enabled unless set)
 	AutocertManager autocert.Manager
 

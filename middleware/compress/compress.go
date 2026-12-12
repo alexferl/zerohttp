@@ -53,7 +53,7 @@ func NewCompressor(cfg ...Config) *Compressor {
 		c = user.withDefaults()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Compress")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "compress")
 
 	allowedTypes := make(map[string]struct{})
 	allowedWildcards := make(map[string]struct{})

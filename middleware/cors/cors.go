@@ -22,7 +22,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "CORS")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "cors")
 
 	allowedOriginMap := make(map[string]bool)
 	allowAllOrigins := false

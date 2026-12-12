@@ -126,8 +126,10 @@ func ExampleRouter_Routes() {
 	}
 	// Output:
 	// GET /
+	// HEAD /
 	// POST /users
 	// GET /users/{id}
+	// HEAD /users/{id}
 }
 
 func ExampleRouter_RoutePattern() {

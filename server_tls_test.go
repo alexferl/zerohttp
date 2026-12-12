@@ -101,6 +101,35 @@ func TestServer_CreateHTTPSRedirectHandler(t *testing.T) {
 	})
 }
 
+func TestServer_CreateHTTPSRedirectHandler_UsesBoundListenerPort(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	zhtest.AssertNoError(t, err)
+	defer func() {
+		zhtest.AssertNoError(t, listener.Close())
+	}()
+
+	server := New(Config{
+		HTTP: HTTPConfig{Enabled: new(false)},
+		TLS: TLSConfig{
+			Addr:     "localhost:443",
+			Listener: listener,
+		},
+	})
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	zhtest.AssertNoError(t, err)
+
+	handler := server.createHTTPSRedirectHandler()
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/path?query=value", nil)
+	req.Host = "example.com"
+	w := httptest.NewRecorder()
+
+	handler.ServeHTTP(w, req)
+
+	zhtest.AssertWith(t, w).
+		Status(http.StatusMovedPermanently).
+		Header(httpx.HeaderLocation, "https://example.com:"+port+"/path?query=value")
+}
+
 // mockAutocertManager is a mock implementation for testing
 type mockAutocertManager struct {
 	getCertificateCalled bool

@@ -117,7 +117,7 @@ func NewMiddleware(cfg ...Config) func(http.Handler) http.Handler {
 		}
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Metrics")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "metrics")
 
 	mm := &Middleware{
 		reg:             reg,

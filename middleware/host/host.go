@@ -48,7 +48,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		}
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "HostValidation")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "host")
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

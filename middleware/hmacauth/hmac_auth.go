@@ -129,7 +129,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		panic("HMACAuth: MaxBodySize must not be negative")
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "HMACAuth")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "hmacauth")
 
 	errorHandler := c.ErrorHandler
 	if errorHandler == nil {

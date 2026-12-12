@@ -19,7 +19,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "ContentCharset")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "contentcharset")
 
 	// Normalize charsets to lowercase
 	normalizedCharsets := make([]string, len(c.Charsets))

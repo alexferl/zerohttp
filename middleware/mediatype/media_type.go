@@ -24,7 +24,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "MediaType")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "mediatype")
 
 	allowed := normalizePatterns(c.AllowedTypes)
 	hasAllowed := len(allowed) > 0

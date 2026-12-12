@@ -39,7 +39,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		panic("cache: MaxEntries must not be negative")
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Cache")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "cache")
 
 	statusCodeMap := make(map[int]bool)
 	for _, code := range c.StatusCodes {

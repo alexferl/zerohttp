@@ -65,7 +65,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		errorHandler = defaultErrorHandler
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "CSRF")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "csrf")
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

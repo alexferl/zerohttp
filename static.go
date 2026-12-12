@@ -99,8 +99,8 @@ func (r *defaultRouter) FilesDir(prefix, dir string) {
 // paths serve index.html when Fallback is true.
 //
 // Directory listings are never served by Static. Files are served with
-// file-based ETags and range support. The Cache-Control header for successful
-// responses can be set with Config.StaticCacheControl.
+// file-based ETags and range support. The Cache-Control header for responses
+// served by the static handler can be set with Config.StaticCacheControl.
 func (r *defaultRouter) Static(fsys fs.FS, dir string, cfg StaticConfig) {
 	sub, err := subFS(fsys, dir)
 	if err != nil {
@@ -507,8 +507,9 @@ func (c *staticETagCache) get(name string, info fs.FileInfo, content io.ReadSeek
 	return tag
 }
 
-// setStaticCacheControl applies the configured Cache-Control value for a
-// successfully served file.
+// setStaticCacheControl applies the configured Cache-Control value before the
+// file is served. ServeContent may still answer with 304 Not Modified or 416
+// Range Not Satisfiable, so the value is not limited to 200 OK responses.
 func setStaticCacheControl(w http.ResponseWriter, cacheControl func(string, bool) string, name string, fallback bool) {
 	if cacheControl == nil {
 		return
