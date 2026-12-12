@@ -42,14 +42,14 @@ Authenticated requests bypass the cache unless `CacheAuthenticated` is enabled.
 | `StaleTTL` | `0` | Window for stale-while-revalidate |
 | `RefreshTimeout` | `30s` | Bound on background refreshes |
 | `Singleflight` | `true` | Coalesce concurrent misses for the same key |
-| `MaxBodySize` | 10 MiB | Largest cacheable response |
+| `MaxBodySize` | 10 MiB | Largest cacheable response. Zero uses the default; a negative value panics. |
 | `MaxEntries` | `10000` | In-memory entry limit |
 | `ETag` | `true` | Generate ETags from the body |
 | `LastModified` | `true` | Generate Last-Modified timestamps |
 | `Vary` | `Accept`, `Accept-Encoding`, `Accept-Language` | Headers always in the key |
 | `CacheAuthenticated` | `false` | Cache requests carrying auth or cookie headers |
 | `BypassRequestHeaders` | none | Headers that force a bypass |
-| `RespectOrigin` | `true` | Follow origin caching headers |
+| `RespectOrigin` | `true` | Follow origin caching headers. When disabled, origin directives such as `no-store` and `private` are ignored, and `CachePrivate` and `CacheSetCookie` are not consulted. |
 | `HeaderStyle` | `standard` | `standard`, `legacy`, or `both` |
 | `Store` | in-memory LRU | Custom storage backend |
 

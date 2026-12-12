@@ -32,6 +32,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
+	if c.MaxBodySize < 0 {
+		panic("cache: MaxBodySize must not be negative")
+	}
+
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Cache")
 
 	statusCodeMap := make(map[int]bool)
@@ -430,7 +434,9 @@ func (m *cacheMiddleware) gatewayTimeout(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusGatewayTimeout)
 }
 
-// setCacheStatus writes the configured cache status header(s).
+// setCacheStatus writes the configured cache status header(s). Existing
+// members from other caches are preserved; a previous member from this cache
+// is replaced.
 func (m *cacheMiddleware) setCacheStatus(w http.ResponseWriter, status CacheStatus) {
 	if m.cacheStatusHeader == "" {
 		return
@@ -444,12 +450,68 @@ func (m *cacheMiddleware) setCacheStatus(w http.ResponseWriter, status CacheStat
 		return
 	}
 
-	w.Header().Set(m.cacheStatusHeader, status.String())
+	m.setCacheStatusMember(w.Header(), m.cacheStatusHeader, status.String())
 	if m.legacyStatusHeader != "" {
 		if legacy := legacyCacheStatus(status); legacy != "" {
 			w.Header().Set(m.legacyStatusHeader, legacy)
 		}
 	}
+}
+
+// setCacheStatusMember replaces this cache's member in a comma-separated
+// Cache-Status list while preserving members added by outer caches.
+func (m *cacheMiddleware) setCacheStatusMember(h http.Header, name, value string) {
+	existing := h.Values(name)
+	if len(existing) == 0 {
+		h.Set(name, value)
+		return
+	}
+
+	members := splitHeaderList(strings.Join(existing, ", "))
+	kept := members[:0]
+	for _, member := range members {
+		member = strings.TrimSpace(member)
+		if member == "" || isCacheStatusMember(member, m.cacheName) {
+			continue
+		}
+		kept = append(kept, member)
+	}
+	kept = append(kept, value)
+	h.Set(name, strings.Join(kept, ", "))
+}
+
+// isCacheStatusMember reports whether a Cache-Status member belongs to the
+// named cache.
+func isCacheStatusMember(member, cacheName string) bool {
+	return member == cacheName || strings.HasPrefix(member, cacheName+";")
+}
+
+// splitHeaderList splits a comma-separated header list, ignoring commas inside
+// quoted strings.
+func splitHeaderList(value string) []string {
+	var members []string
+	var b strings.Builder
+	inQuotes := false
+	escaped := false
+	for _, r := range value {
+		switch {
+		case escaped:
+			b.WriteRune(r)
+			escaped = false
+		case inQuotes && r == '\\':
+			b.WriteRune(r)
+			escaped = true
+		case r == '"':
+			inQuotes = !inQuotes
+			b.WriteRune(r)
+		case r == ',' && !inQuotes:
+			members = append(members, b.String())
+			b.Reset()
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return append(members, b.String())
 }
 
 // validStoredStatus reports whether a status read from a cache store can be
@@ -810,6 +872,38 @@ func (w *cacheStatusWriter) Flush() {
 func (w *cacheStatusWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }
+
+// Hijack forwards to the underlying writer when it supports hijacking.
+func (w *cacheStatusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hijacker, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, http.ErrNotSupported
+	}
+	return hijacker.Hijack()
+}
+
+// Push forwards to the underlying writer when it supports HTTP/2 push.
+func (w *cacheStatusWriter) Push(target string, opts *http.PushOptions) error {
+	pusher, ok := w.ResponseWriter.(http.Pusher)
+	if !ok {
+		return http.ErrNotSupported
+	}
+	return pusher.Push(target, opts)
+}
+
+// ReadFrom forwards to the underlying writer when it supports io.ReaderFrom.
+func (w *cacheStatusWriter) ReadFrom(r io.Reader) (int64, error) {
+	if readerFrom, ok := w.ResponseWriter.(io.ReaderFrom); ok {
+		return readerFrom.ReadFrom(r)
+	}
+	return io.Copy(w.ResponseWriter, r)
+}
+
+var (
+	_ http.Hijacker = (*cacheStatusWriter)(nil)
+	_ http.Pusher   = (*cacheStatusWriter)(nil)
+	_ io.ReaderFrom = (*cacheStatusWriter)(nil)
+)
 
 // cacheControlValue appends stale-while-revalidate to the configured
 // Cache-Control header when stale responses are enabled.

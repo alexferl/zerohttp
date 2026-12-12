@@ -10,6 +10,24 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
+func TestFreshnessLifetime_InvalidMaxAgeIsStale(t *testing.T) {
+	now := time.Now()
+	headers := http.Header{
+		httpx.HeaderExpires: {now.Add(time.Hour).Format(http.TimeFormat)},
+	}
+	d := ParseCacheControl([]string{"max-age=invalid"})
+
+	zhtest.AssertTrue(t, d.InvalidMaxAge)
+	zhtest.AssertEqual(t, time.Duration(0), d.FreshnessLifetime(headers, time.Minute, now))
+}
+
+func TestFreshnessLifetime_ValidSMaxAgeWinsOverInvalidMaxAge(t *testing.T) {
+	d := ParseCacheControl([]string{"max-age=invalid, s-maxage=60"})
+
+	zhtest.AssertTrue(t, d.InvalidMaxAge)
+	zhtest.AssertEqual(t, time.Minute, d.FreshnessLifetime(nil, time.Hour, time.Now()))
+}
+
 func TestParseCacheControl(t *testing.T) {
 	d := ParseCacheControl([]string{
 		httpx.CacheControlPublic + ", " + httpx.CacheControlMaxAge + `=30, S-MaxAge="60"`,

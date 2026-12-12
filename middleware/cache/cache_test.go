@@ -1,9 +1,11 @@
 package cache
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -339,6 +341,58 @@ func TestCache_Metrics(t *testing.T) {
 		zhtest.AssertEqual(t, uint64(1), results["miss"])
 		zhtest.AssertEqual(t, uint64(2), results["hit"])
 	})
+}
+
+func TestCache_CacheStatusPreservesOuterMembers(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderCacheStatus, "outer; hit")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+
+	mw := New(Config{DefaultTTL: time.Minute})
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rr := httptest.NewRecorder()
+	mw(handler).ServeHTTP(rr, req)
+
+	got := rr.Header().Get(httpx.HeaderCacheStatus)
+	zhtest.AssertContains(t, got, "outer; hit")
+	zhtest.AssertContains(t, got, "zerohttp")
+}
+
+type optionalResponseWriter struct {
+	http.ResponseWriter
+	hijacked bool
+	pushed   bool
+	readFrom bool
+}
+
+func (w *optionalResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	w.hijacked = true
+	return nil, nil, nil
+}
+
+func (w *optionalResponseWriter) Push(string, *http.PushOptions) error {
+	w.pushed = true
+	return nil
+}
+
+func (w *optionalResponseWriter) ReadFrom(r io.Reader) (int64, error) {
+	w.readFrom = true
+	return io.Copy(io.Discard, r)
+}
+
+func TestCacheStatusWriterForwardsOptionalInterfaces(t *testing.T) {
+	base := &optionalResponseWriter{ResponseWriter: httptest.NewRecorder()}
+	w := &cacheStatusWriter{ResponseWriter: base}
+
+	_, _, _ = w.Hijack()
+	_ = w.Push("/asset", nil)
+	_, _ = w.ReadFrom(strings.NewReader("x"))
+
+	zhtest.AssertTrue(t, base.hijacked)
+	zhtest.AssertTrue(t, base.pushed)
+	zhtest.AssertTrue(t, base.readFrom)
 }
 
 func TestCache_CacheStatusHeader(t *testing.T) {
