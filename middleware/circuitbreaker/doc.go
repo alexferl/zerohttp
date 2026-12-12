@@ -14,15 +14,27 @@
 //	import "go.zerohttp.dev/zerohttp/v2/middleware/circuitbreaker"
 //
 //	app.Use(circuitbreaker.New(circuitbreaker.Config{
-//	    Threshold:   5,                // Open after 5 failures
-//	    ResetTimeout: 30 * time.Second, // Try again after 30s
+//	    FailureThreshold: 5,                // Open after 5 failures
+//	    RecoveryTimeout:  30 * time.Second, // Try again after 30s
 //	}))
 //
 // # Per-Endpoint Circuits
 //
+// The default key is the raw request path, which is client-controlled. Key by
+// the resolved route pattern instead so every request to a route shares one
+// circuit:
+//
 //	app.Use(circuitbreaker.New(circuitbreaker.Config{
-//	    KeyExtractor: func(r *http.Request) string {
-//	        return r.URL.Path // Separate circuit per endpoint
-//	    },
+//	    KeyExtractor: circuitbreaker.RouteKeyExtractor(app.RoutePattern),
 //	}))
+//
+// # Introspection
+//
+// Use [NewBreaker] when the circuit state must be observed or reset:
+//
+//	breaker := circuitbreaker.NewBreaker(circuitbreaker.Config{})
+//	app.Use(breaker.Handler)
+//
+//	state := breaker.GetState("/users/{id}") // StateClosed, StateOpen, StateHalfOpen
+//	breaker.Reset("/users/{id}")
 package circuitbreaker

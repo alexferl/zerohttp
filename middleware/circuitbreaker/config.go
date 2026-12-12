@@ -2,10 +2,15 @@ package circuitbreaker
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 )
+
+// KeyExtractor extracts the circuit breaker key from a request.
+type KeyExtractor func(*http.Request) string
 
 // Config allows customization of circuit breaker behavior
 type Config struct {
@@ -31,8 +36,11 @@ type Config struct {
 	IsFailure func(*http.Request, int) bool
 
 	// KeyExtractor extracts the circuit breaker key from the request (for per-endpoint circuits).
+	// The default uses the raw request path, which is client-controlled; use
+	// [RouteKeyExtractor] with the server's RoutePattern method to key circuits
+	// by registered route patterns such as "/users/{id}".
 	// Default: r.URL.Path (per-endpoint circuit breaker)
-	KeyExtractor func(*http.Request) string
+	KeyExtractor KeyExtractor
 
 	// OpenStatusCode is the status code to return when circuit is open.
 	// Default: 503 (Service Unavailable)
@@ -43,12 +51,47 @@ type Config struct {
 	OpenMessage string
 
 	// MaxKeys limits the number of per-key circuits retained in memory.
-	// Closed circuits are evicted first; if every circuit is open or half-open,
-	// the oldest is evicted as a last resort. Set to 0 for unlimited (not
-	// recommended with user-controlled keys). Use a pointer to distinguish
-	// between "not set" and an explicit 0.
+	// Closed circuits with no requests in flight are evicted to make room;
+	// open, half-open, and in-use circuits are never evicted, so a new key is
+	// rejected while the table is full of live circuits. Set to 0 for
+	// unlimited (not recommended with client-controlled keys). Use a pointer
+	// to distinguish between "not set" and an explicit 0.
 	// Default: 1000
 	MaxKeys *int
+
+	// ExcludedPaths contains paths that skip circuit breaking.
+	// Supports exact matches, prefixes (ending with /), and wildcards (ending with *).
+	// Cannot be used with IncludedPaths - setting both will panic.
+	// Default: []
+	ExcludedPaths []string
+
+	// IncludedPaths contains paths where circuit breaking is explicitly
+	// applied. If set, circuit breaking will only occur for paths matching
+	// these patterns.
+	// Cannot be used with ExcludedPaths - setting both will panic.
+	// Default: []
+	IncludedPaths []string
+}
+
+// RouteKeyExtractor returns a KeyExtractor that keys circuits by the resolved
+// route pattern, such as "/users/{id}", instead of the raw request path.
+// resolve is typically the server's RoutePattern method:
+//
+//	app.Use(circuitbreaker.New(circuitbreaker.Config{
+//	    KeyExtractor: circuitbreaker.RouteKeyExtractor(app.RoutePattern),
+//	}))
+//
+// Unmatched requests fall back to their decoded public request path.
+func RouteKeyExtractor(resolve func(*http.Request) (string, bool)) KeyExtractor {
+	if resolve == nil {
+		panic("circuitbreaker: RouteKeyExtractor requires a resolver")
+	}
+	return func(r *http.Request) string {
+		if pattern, ok := resolve(r); ok {
+			return pattern
+		}
+		return mwutil.OriginalPath(r)
+	}
 }
 
 // DefaultMaxKeys is the default maximum number of per-key circuits.
@@ -70,6 +113,8 @@ func DefaultConfig() Config {
 		OpenStatusCode: http.StatusServiceUnavailable,
 		OpenMessage:    "Service temporarily unavailable",
 		MaxKeys:        new(DefaultMaxKeys),
+		ExcludedPaths:  []string{},
+		IncludedPaths:  []string{},
 	}
 }
 
@@ -104,6 +149,12 @@ func (c Config) withDefaults() Config {
 	}
 	if c.MaxKeys != nil {
 		d.MaxKeys = zconfig.ClonePtr(c.MaxKeys)
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	return d
 }
