@@ -55,6 +55,21 @@ func TestHandler_Counter(t *testing.T) {
 	zhtest.AssertTrue(t, strings.Contains(body, `test_counter{label="value2"} 5`))
 }
 
+func TestHandler_RegisteredHelp(t *testing.T) {
+	reg := NewRegistry()
+	_, err := reg.RegisterCounter("custom_total", "Orders processed.", "status")
+	zhtest.AssertNoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	rec := httptest.NewRecorder()
+
+	Handler(reg).ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	zhtest.AssertTrue(t, strings.Contains(body, "# HELP custom_total Orders processed."))
+	zhtest.AssertTrue(t, strings.Contains(body, "# TYPE custom_total counter"))
+}
+
 func TestHandler_Gauge(t *testing.T) {
 	reg := NewRegistry()
 	gauge := reg.Gauge("test_gauge", "label")

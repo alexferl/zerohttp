@@ -2,7 +2,9 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -11,16 +13,50 @@ import (
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
+// Registration errors returned by RegisterCounter, RegisterGauge, and
+// RegisterHistogram.
+var (
+	// ErrDuplicateMetric is returned when a metric name is registered twice.
+	ErrDuplicateMetric = errors.New("metrics: metric already registered")
+	// ErrMetricTypeConflict is returned when a name is already used by a
+	// different metric type, such as a gauge and a counter.
+	ErrMetricTypeConflict = errors.New("metrics: metric name already used by another type")
+	// ErrLabelMismatch is returned when a name is registered with different
+	// label names.
+	ErrLabelMismatch = errors.New("metrics: label names do not match")
+	// ErrBucketMismatch is returned when a histogram name is registered with
+	// different buckets.
+	ErrBucketMismatch = errors.New("metrics: histogram buckets do not match")
+)
+
 // Registry provides methods for creating and registering metrics.
 type Registry interface {
-	// Counter creates a new counter metric with the given name and labels.
+	// Counter creates or returns a counter metric with the given name and
+	// labels. The first registration fixes the label names and HELP text.
+	// A name used by another metric type, or a different label set, panics.
 	Counter(name string, labels ...string) Counter
 
-	// Gauge creates a new gauge metric with the given name and labels.
+	// Gauge creates or returns a gauge metric with the given name and labels.
+	// The first registration fixes the label names and HELP text.
+	// A name used by another metric type, or a different label set, panics.
 	Gauge(name string, labels ...string) Gauge
 
-	// Histogram creates a new histogram metric with the given name, buckets, and labels.
+	// Histogram creates or returns a histogram metric with the given name,
+	// buckets, and labels. The first registration fixes the labels, buckets,
+	// and HELP text. A conflicting registration panics.
 	Histogram(name string, buckets []float64, labels ...string) Histogram
+
+	// RegisterCounter creates a counter with HELP text and reports an error
+	// instead of panicking on conflicts.
+	RegisterCounter(name, help string, labels ...string) (Counter, error)
+
+	// RegisterGauge creates a gauge with HELP text and reports an error
+	// instead of panicking on conflicts.
+	RegisterGauge(name, help string, labels ...string) (Gauge, error)
+
+	// RegisterHistogram creates a histogram with HELP text and reports an
+	// error instead of panicking on conflicts.
+	RegisterHistogram(name, help string, buckets []float64, labels ...string) (Histogram, error)
 
 	// RegisterCollector allows custom collectors to add metrics on scrape.
 	RegisterCollector(collector Collector)
@@ -64,10 +100,11 @@ type Collector interface {
 
 // MetricFamily represents a group of metrics with the same name.
 type MetricFamily struct {
-	Name    string
-	Help    string
-	Type    MetricType
-	Metrics []Metric
+	Name       string
+	Help       string
+	Type       MetricType
+	LabelNames []string
+	Metrics    []Metric
 }
 
 // MetricType represents the type of a metric.
@@ -144,9 +181,21 @@ type nopRegistry struct{}
 func (nopRegistry) Counter(string, ...string) Counter                { return nopCounter{} }
 func (nopRegistry) Gauge(string, ...string) Gauge                    { return nopGauge{} }
 func (nopRegistry) Histogram(string, []float64, ...string) Histogram { return nopHistogram{} }
-func (nopRegistry) RegisterCollector(Collector)                      {}
-func (nopRegistry) UnregisterCollector(Collector)                    {}
-func (nopRegistry) Gather() []MetricFamily                           { return nil }
+func (nopRegistry) RegisterCounter(string, string, ...string) (Counter, error) {
+	return nopCounter{}, nil
+}
+
+func (nopRegistry) RegisterGauge(string, string, ...string) (Gauge, error) {
+	return nopGauge{}, nil
+}
+
+func (nopRegistry) RegisterHistogram(string, string, []float64, ...string) (Histogram, error) {
+	return nopHistogram{}, nil
+}
+
+func (nopRegistry) RegisterCollector(Collector)   {}
+func (nopRegistry) UnregisterCollector(Collector) {}
+func (nopRegistry) Gather() []MetricFamily        { return nil }
 
 // Ensure nopCounter implements Counter
 var _ Counter = (*nopCounter)(nil)
@@ -192,6 +241,7 @@ func NewRegistry(cfg ...RegistryConfig) Registry {
 		counters:       make(map[string]*counterVec),
 		gauges:         make(map[string]*gaugeVec),
 		histograms:     make(map[string]*histogramVec),
+		types:          make(map[string]MetricType),
 		collectors:     make([]Collector, 0),
 		maxCardinality: zconfig.OrDefault(c.MaxCardinality, DefaultMaxCardinality),
 	}
@@ -199,8 +249,10 @@ func NewRegistry(cfg ...RegistryConfig) Registry {
 
 // RegistryConfig holds optional configuration for the registry.
 type RegistryConfig struct {
-	// MaxCardinality limits the number of unique label combinations per metric.
-	// When exceeded, oldest entries are evicted (FIFO).
+	// MaxCardinality limits the number of unique label combinations per
+	// metric. When the limit is reached, new label combinations are dropped
+	// and their handles are no-ops. Existing series are never evicted, so
+	// handles already returned by WithLabelValues stay valid.
 	// Set to 0 for unlimited (not recommended with user-controlled labels).
 	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 1000
@@ -238,6 +290,7 @@ type registry struct {
 	counters       map[string]*counterVec
 	gauges         map[string]*gaugeVec
 	histograms     map[string]*histogramVec
+	types          map[string]MetricType // name -> type, for conflict detection
 	collectors     []Collector
 	maxCardinality int // 0 = unlimited, default 1000
 }
@@ -248,11 +301,11 @@ var _ Counter = (*counterVec)(nil)
 // counterVec holds counters with different label values.
 type counterVec struct {
 	name           string
+	help           string
 	labels         []string
 	mu             sync.RWMutex
 	values         map[string]*counter
-	insertOrder    []string // tracks insertion order for LRU eviction
-	maxCardinality int      // 0 = unlimited
+	maxCardinality int // 0 = unlimited
 }
 
 // Ensure counter implements Counter
@@ -306,17 +359,15 @@ func (cv *counterVec) WithLabelValues(values ...string) Counter {
 		return c
 	}
 
-	// Check cardinality limit
+	// Check cardinality limit. New label combinations beyond the limit are
+	// dropped, and any handle created for one is a no-op. Existing series are
+	// never evicted, so handles returned earlier stay valid.
 	if cv.maxCardinality > 0 && len(cv.values) >= cv.maxCardinality {
-		// Evict oldest entry (FIFO)
-		oldestKey := cv.insertOrder[0]
-		delete(cv.values, oldestKey)
-		cv.insertOrder = cv.insertOrder[1:]
+		return nopCounter{}
 	}
 
 	c := &counter{}
 	cv.values[key] = c
-	cv.insertOrder = append(cv.insertOrder, key)
 	return c
 }
 
@@ -326,11 +377,11 @@ var _ Gauge = (*gaugeVec)(nil)
 // gaugeVec holds gauges with different label values.
 type gaugeVec struct {
 	name           string
+	help           string
 	labels         []string
 	mu             sync.RWMutex
 	values         map[string]*gauge
-	insertOrder    []string // tracks insertion order for LRU eviction
-	maxCardinality int      // 0 = unlimited
+	maxCardinality int // 0 = unlimited
 }
 
 // Ensure gauge implements Gauge
@@ -408,17 +459,15 @@ func (gv *gaugeVec) WithLabelValues(values ...string) Gauge {
 		return g
 	}
 
-	// Check cardinality limit
+	// Check cardinality limit. New label combinations beyond the limit are
+	// dropped, and any handle created for one is a no-op. Existing series are
+	// never evicted, so handles returned earlier stay valid.
 	if gv.maxCardinality > 0 && len(gv.values) >= gv.maxCardinality {
-		// Evict oldest entry (FIFO)
-		oldestKey := gv.insertOrder[0]
-		delete(gv.values, oldestKey)
-		gv.insertOrder = gv.insertOrder[1:]
+		return nopGauge{}
 	}
 
 	g := &gauge{}
 	gv.values[key] = g
-	gv.insertOrder = append(gv.insertOrder, key)
 	return g
 }
 
@@ -428,12 +477,12 @@ var _ Histogram = (*histogramVec)(nil)
 // histogramVec holds histograms with different label values.
 type histogramVec struct {
 	name           string
+	help           string
 	labels         []string
 	buckets        []float64
 	mu             sync.RWMutex
 	values         map[string]*histogram
-	insertOrder    []string // tracks insertion order for LRU eviction
-	maxCardinality int      // 0 = unlimited
+	maxCardinality int // 0 = unlimited
 }
 
 // Ensure histogram implements Histogram
@@ -486,12 +535,11 @@ func (hv *histogramVec) WithLabelValues(values ...string) Histogram {
 		return h
 	}
 
-	// Check cardinality limit
+	// Check cardinality limit. New label combinations beyond the limit are
+	// dropped, and any handle created for one is a no-op. Existing series are
+	// never evicted, so handles returned earlier stay valid.
 	if hv.maxCardinality > 0 && len(hv.values) >= hv.maxCardinality {
-		// Evict oldest entry (FIFO)
-		oldestKey := hv.insertOrder[0]
-		delete(hv.values, oldestKey)
-		hv.insertOrder = hv.insertOrder[1:]
+		return nopHistogram{}
 	}
 
 	h := &histogram{
@@ -499,70 +547,156 @@ func (hv *histogramVec) WithLabelValues(values ...string) Histogram {
 		counts:  make([]uint64, len(hv.buckets)),
 	}
 	hv.values[key] = h
-	hv.insertOrder = append(hv.insertOrder, key)
 	return h
 }
 
 func (r *registry) Counter(name string, labels ...string) Counter {
+	c, err := r.registerCounter(name, "", false, labels)
+	if err != nil {
+		panic(err)
+	}
+	return c
+}
+
+func (r *registry) RegisterCounter(name, help string, labels ...string) (Counter, error) {
+	return r.registerCounter(name, help, true, labels)
+}
+
+func (r *registry) registerCounter(name, help string, strict bool, labels []string) (Counter, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if vec, exists := r.counters[name]; exists {
-		return vec
+	if typ, exists := r.types[name]; exists {
+		if typ != CounterType {
+			return nopCounter{}, fmt.Errorf("%w: %q is a %s", ErrMetricTypeConflict, name, typ)
+		}
+		vec := r.counters[name]
+		if !slices.Equal(vec.labels, labels) {
+			return nopCounter{}, fmt.Errorf("%w: %q has labels %v, got %v", ErrLabelMismatch, name, vec.labels, labels)
+		}
+		if strict {
+			return nopCounter{}, fmt.Errorf("%w: %q", ErrDuplicateMetric, name)
+		}
+		return vec, nil
 	}
 
 	vec := &counterVec{
 		name:           name,
-		labels:         labels,
+		help:           helpOr(help, "Total ", name),
+		labels:         slices.Clone(labels),
 		values:         make(map[string]*counter),
-		insertOrder:    make([]string, 0),
 		maxCardinality: r.maxCardinality,
 	}
 	r.counters[name] = vec
-	return vec
+	r.types[name] = CounterType
+	return vec, nil
 }
 
 func (r *registry) Gauge(name string, labels ...string) Gauge {
+	g, err := r.registerGauge(name, "", false, labels)
+	if err != nil {
+		panic(err)
+	}
+	return g
+}
+
+func (r *registry) RegisterGauge(name, help string, labels ...string) (Gauge, error) {
+	return r.registerGauge(name, help, true, labels)
+}
+
+func (r *registry) registerGauge(name, help string, strict bool, labels []string) (Gauge, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if vec, exists := r.gauges[name]; exists {
-		return vec
+	if typ, exists := r.types[name]; exists {
+		if typ != GaugeType {
+			return nopGauge{}, fmt.Errorf("%w: %q is a %s", ErrMetricTypeConflict, name, typ)
+		}
+		vec := r.gauges[name]
+		if !slices.Equal(vec.labels, labels) {
+			return nopGauge{}, fmt.Errorf("%w: %q has labels %v, got %v", ErrLabelMismatch, name, vec.labels, labels)
+		}
+		if strict {
+			return nopGauge{}, fmt.Errorf("%w: %q", ErrDuplicateMetric, name)
+		}
+		return vec, nil
 	}
 
 	vec := &gaugeVec{
 		name:           name,
-		labels:         labels,
+		help:           helpOr(help, "Current ", name),
+		labels:         slices.Clone(labels),
 		values:         make(map[string]*gauge),
-		insertOrder:    make([]string, 0),
 		maxCardinality: r.maxCardinality,
 	}
 	r.gauges[name] = vec
-	return vec
+	r.types[name] = GaugeType
+	return vec, nil
 }
 
 func (r *registry) Histogram(name string, buckets []float64, labels ...string) Histogram {
+	h, err := r.registerHistogram(name, "", buckets, false, labels)
+	if err != nil {
+		panic(err)
+	}
+	return h
+}
+
+func (r *registry) RegisterHistogram(name, help string, buckets []float64, labels ...string) (Histogram, error) {
+	return r.registerHistogram(name, help, buckets, true, labels)
+}
+
+func (r *registry) registerHistogram(name, help string, buckets []float64, strict bool, labels []string) (Histogram, error) {
+	buckets = normalizeBuckets(buckets)
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if buckets == nil {
-		buckets = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
-	}
-
-	if vec, exists := r.histograms[name]; exists {
-		return vec
+	if typ, exists := r.types[name]; exists {
+		if typ != HistogramType {
+			return nopHistogram{}, fmt.Errorf("%w: %q is a %s", ErrMetricTypeConflict, name, typ)
+		}
+		vec := r.histograms[name]
+		if !slices.Equal(vec.labels, labels) {
+			return nopHistogram{}, fmt.Errorf("%w: %q has labels %v, got %v", ErrLabelMismatch, name, vec.labels, labels)
+		}
+		if !slices.Equal(vec.buckets, buckets) {
+			return nopHistogram{}, fmt.Errorf("%w: %q has buckets %v, got %v", ErrBucketMismatch, name, vec.buckets, buckets)
+		}
+		if strict {
+			return nopHistogram{}, fmt.Errorf("%w: %q", ErrDuplicateMetric, name)
+		}
+		return vec, nil
 	}
 
 	vec := &histogramVec{
 		name:           name,
-		labels:         labels,
+		help:           helpOr(help, "Distribution of ", name),
+		labels:         slices.Clone(labels),
 		buckets:        buckets,
 		values:         make(map[string]*histogram),
-		insertOrder:    make([]string, 0),
 		maxCardinality: r.maxCardinality,
 	}
 	r.histograms[name] = vec
-	return vec
+	r.types[name] = HistogramType
+	return vec, nil
+}
+
+// helpOr returns help, or a generated default description for name.
+func helpOr(help, prefix, name string) string {
+	if help != "" {
+		return help
+	}
+	return prefix + name
+}
+
+// normalizeBuckets returns the default buckets when buckets is nil and a copy
+// of buckets otherwise, so callers cannot mutate the registered schema.
+func normalizeBuckets(buckets []float64) []float64 {
+	if buckets == nil {
+		return []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
+	}
+	return slices.Clone(buckets)
 }
 
 func (r *registry) RegisterCollector(collector Collector) {
@@ -613,10 +747,11 @@ func (r *registry) Gather() []MetricFamily {
 		vec.mu.RUnlock()
 
 		families = append(families, MetricFamily{
-			Name:    name,
-			Help:    fmt.Sprintf("Total %s", name),
-			Type:    CounterType,
-			Metrics: metrics,
+			Name:       name,
+			Help:       vec.help,
+			Type:       CounterType,
+			LabelNames: slices.Clone(vec.labels),
+			Metrics:    metrics,
 		})
 	}
 
@@ -634,10 +769,11 @@ func (r *registry) Gather() []MetricFamily {
 		vec.mu.RUnlock()
 
 		families = append(families, MetricFamily{
-			Name:    name,
-			Help:    fmt.Sprintf("Current %s", name),
-			Type:    GaugeType,
-			Metrics: metrics,
+			Name:       name,
+			Help:       vec.help,
+			Type:       GaugeType,
+			LabelNames: slices.Clone(vec.labels),
+			Metrics:    metrics,
 		})
 	}
 
@@ -663,10 +799,11 @@ func (r *registry) Gather() []MetricFamily {
 		vec.mu.RUnlock()
 
 		families = append(families, MetricFamily{
-			Name:    name,
-			Help:    fmt.Sprintf("Distribution of %s", name),
-			Type:    HistogramType,
-			Metrics: metrics,
+			Name:       name,
+			Help:       vec.help,
+			Type:       HistogramType,
+			LabelNames: slices.Clone(vec.labels),
+			Metrics:    metrics,
 		})
 	}
 

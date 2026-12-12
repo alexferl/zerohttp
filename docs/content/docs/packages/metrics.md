@@ -60,6 +60,24 @@ hist := reg.Histogram("request_duration_seconds",
 hist.WithLabelValues("/api/users").Observe(0.045)
 ```
 
+Registration is idempotent for a matching schema: the first call fixes the
+label names, histogram buckets, and HELP text, and later calls with the same
+name and schema return the same series. A name used by another metric type or
+a different label set panics. Use the strict constructors to get an error
+instead:
+
+```go
+counter, err := reg.RegisterCounter("orders_total", "Orders processed.", "status")
+if err != nil {
+    // errors.Is(err, metrics.ErrMetricTypeConflict), ErrDuplicateMetric,
+    // ErrLabelMismatch, or ErrBucketMismatch
+    return err
+}
+```
+
+`MetricFamily` returned by `Gather` carries the registered HELP text and label
+names alongside the type and metrics.
+
 ## Configuration
 
 | Field | Default | Description |
@@ -79,7 +97,7 @@ hist.WithLabelValues("/api/users").Observe(0.045)
 
 ## Registry control
 
-`metrics.NewRegistry` creates a standalone registry. `metrics.RegistryConfig.MaxCardinality` limits unique label combinations per metric and evicts oldest entries when exceeded; the default is 1000. `metrics.Handler(reg)` exposes any registry as an `http.Handler`.
+`metrics.NewRegistry` creates a standalone registry. `metrics.RegistryConfig.MaxCardinality` limits unique label combinations per metric; the default is 1000. When the limit is reached, new combinations are dropped and their handles are no-ops. Existing series are never evicted, so handles already returned by `WithLabelValues` stay valid. Set `MaxCardinality` to 0 for unlimited (not recommended with user-controlled labels). `metrics.Handler(reg)` exposes any registry as an `http.Handler`.
 
 ## API reference
 

@@ -91,6 +91,27 @@ app.Use(tracer.New(tracer.Config{TracerField: myTracer}))
 metrics.NewMiddleware(metrics.Config{Registry: reg})
 ```
 
+## Metrics registration
+
+`metrics.Registry` has strict constructors that report conflicts as errors:
+
+```go
+counter, err := reg.RegisterCounter("orders_total", "Orders processed.", "status")
+```
+
+`RegisterCounter`, `RegisterGauge`, and `RegisterHistogram` return
+`ErrDuplicateMetric`, `ErrMetricTypeConflict`, `ErrLabelMismatch`, or
+`ErrBucketMismatch`. The first registration fixes the type, label names,
+histogram buckets, and HELP text; later registrations must match. `Gather`
+exposes the HELP text and label names on `MetricFamily`. The convenience
+`Counter`, `Gauge`, and `Histogram` methods reuse a compatible registration and
+panic on a conflict.
+
+At `MaxCardinality`, new label combinations are dropped and their handles are
+no-ops instead of evicting existing series, so handles returned earlier stay
+valid. Custom types implementing `metrics.Registry` must add the three
+registration methods.
+
 ## Logging
 
 zerohttp v2 uses [`log/slog`](https://pkg.go.dev/log/slog) as its only logging
