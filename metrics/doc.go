@@ -40,6 +40,10 @@
 //	    "endpoint")
 //	hist.WithLabelValues("/api/users").Observe(0.045)
 //
+// Counters accept positive fractional increments and ignore negative, NaN, and
+// infinite values. Gauges round to the nearest 0.001 and ignore NaN and
+// infinite values. Histograms ignore negative, NaN, and infinite observations.
+//
 // # Registration
 //
 // The first registration of a name fixes its type, label names, histogram
@@ -81,7 +85,8 @@
 // # Sharing the Registry
 //
 // Server.Metrics returns the application registry after construction, so
-// background components can share it:
+// background components can share it. When metrics are disabled, it returns a
+// no-op registry, so callers do not need a nil check:
 //
 //	app := zh.New(zh.Config{Metrics: metrics.Config{Enabled: new(true)}})
 //	worker := NewWorker(app.Metrics())

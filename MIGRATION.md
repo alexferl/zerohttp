@@ -848,6 +848,29 @@ parameters. A hijacked connection now aborts digest finalization explicitly,
 so the middleware never writes digest headers or a buffered body after the
 handler takes over the connection.
 
+### Metrics
+
+`metrics.Metric.Counter` is now a `float64`, matching the Prometheus text
+format. Counters accept positive fractional increments and store values to the
+nearest 0.001; negative, NaN, and infinite increments are ignored. Gauges round
+to the nearest 0.001 instead of truncating toward zero. Histograms ignore
+negative, NaN, and infinite observations instead of wrapping the sum.
+
+Label keys are length-prefixed, so label values containing NUL or any other
+byte no longer corrupt the series key.
+
+`RegisterCollector(nil)` and a typed nil collector panic at registration
+instead of failing on scrape. `UnregisterCollector` no longer panics for
+collectors whose dynamic type is not comparable.
+
+`Server.Metrics()` returns a no-op registry when metrics are disabled instead
+of nil, so callers can use the result without a nil check. The metrics handler
+advertises the Prometheus text exposition format version 0.0.4 in its
+Content-Type.
+
+A handler that writes a response and then panics keeps its committed status in
+the `http_requests_total` label instead of being relabeled 500.
+
 ### Security headers, host, and request IDs
 
 `securityheaders.StrictTransportSecurity.ExcludeSubdomains` is replaced by

@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -69,6 +72,9 @@ type Registry interface {
 }
 
 // Counter is a monotonically increasing metric.
+// Negative, NaN, and infinite increments are ignored. Values are stored with
+// fixed-point precision (3 decimal places), so fractional increments are
+// preserved to the nearest 0.001.
 type Counter interface {
 	Inc()
 	Add(val float64)
@@ -78,6 +84,7 @@ type Counter interface {
 // Gauge can go up and down.
 // Note: Gauge values are stored with fixed-point precision (3 decimal places).
 // Values are rounded to the nearest 0.001. For example, 1.2345 becomes 1.235.
+// NaN and infinite values are ignored.
 type Gauge interface {
 	Inc()
 	Dec()
@@ -88,6 +95,7 @@ type Gauge interface {
 }
 
 // Histogram samples observations (e.g., request durations).
+// Negative, NaN, and infinite observations are ignored.
 type Histogram interface {
 	Observe(val float64)
 	WithLabelValues(values ...string) Histogram
@@ -119,7 +127,7 @@ const (
 // Metric represents a single metric with labels and value.
 type Metric struct {
 	Labels    map[string]string
-	Counter   uint64
+	Counter   float64
 	Gauge     float64
 	Histogram *HistogramValue
 }
@@ -313,25 +321,27 @@ var _ Counter = (*counter)(nil)
 
 // counter is a single counter instance.
 type counter struct {
-	value atomic.Uint64
+	value atomic.Int64 // stored as fixed-point (val * 1000)
 }
 
 func (c *counter) Inc() {
-	c.value.Add(1)
+	c.value.Add(1000)
 }
 
 func (c *counter) Add(val float64) {
-	if val > 0 {
-		c.value.Add(uint64(val))
+	scaled, ok := scaleValue(val)
+	if !ok || scaled <= 0 {
+		return
 	}
+	c.value.Add(scaled)
 }
 
 func (c *counter) WithLabelValues(values ...string) Counter {
 	return c
 }
 
-func (c *counter) Value() uint64 {
-	return c.value.Load()
+func (c *counter) Value() float64 {
+	return float64(c.value.Load()) / 1000
 }
 
 func (cv *counterVec) Inc() {
@@ -403,15 +413,21 @@ func (g *gauge) Dec() {
 }
 
 func (g *gauge) Set(val float64) {
-	g.value.Store(int64(val * 1000))
+	if scaled, ok := scaleValue(val); ok {
+		g.value.Store(scaled)
+	}
 }
 
 func (g *gauge) Add(val float64) {
-	g.value.Add(int64(val * 1000))
+	if scaled, ok := scaleValue(val); ok {
+		g.value.Add(scaled)
+	}
 }
 
 func (g *gauge) Sub(val float64) {
-	g.value.Add(-int64(val * 1000))
+	if scaled, ok := scaleValue(val); ok {
+		g.value.Add(-scaled)
+	}
 }
 
 func (g *gauge) WithLabelValues(values ...string) Gauge {
@@ -492,16 +508,25 @@ var _ Histogram = (*histogram)(nil)
 type histogram struct {
 	buckets []float64
 	counts  []uint64
-	sum     atomic.Uint64
+	sum     atomic.Int64 // stored as fixed-point (val * 1000)
 	count   atomic.Uint64
 }
 
 // Observe records a value in the histogram.
-// Values are stored with fixed-point precision (3 decimal places) for atomic operations.
-// This provides sufficient precision for typical latency measurements (milliseconds).
+// Negative, NaN, and infinite values are ignored. Values are stored with
+// fixed-point precision (3 decimal places), which is sufficient for typical
+// latency measurements (milliseconds).
 func (h *histogram) Observe(val float64) {
+	if val < 0 {
+		return
+	}
+	scaled, ok := scaleValue(val)
+	if !ok {
+		return
+	}
+
 	h.count.Add(1)
-	h.sum.Add(uint64(val * 1000))
+	h.sum.Add(scaled)
 
 	for i, bucket := range h.buckets {
 		if val <= bucket {
@@ -700,6 +725,9 @@ func normalizeBuckets(buckets []float64) []float64 {
 }
 
 func (r *registry) RegisterCollector(collector Collector) {
+	if isNilCollector(collector) {
+		panic("metrics: collector must not be nil")
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.collectors = append(r.collectors, collector)
@@ -710,11 +738,46 @@ func (r *registry) UnregisterCollector(collector Collector) {
 	defer r.mu.Unlock()
 
 	for i, c := range r.collectors {
-		if c == collector {
+		if sameCollector(c, collector) {
 			r.collectors = append(r.collectors[:i], r.collectors[i+1:]...)
 			return
 		}
 	}
+}
+
+// isNilCollector reports whether collector is nil, including a typed nil
+// pointer stored in the interface.
+func isNilCollector(collector Collector) bool {
+	if collector == nil {
+		return true
+	}
+	v := reflect.ValueOf(collector)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	default:
+		return false
+	}
+}
+
+// sameCollector compares collectors without panicking on dynamic types that
+// are not comparable.
+func sameCollector(a, b Collector) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	ta, tb := reflect.TypeOf(a), reflect.TypeOf(b)
+	if ta != tb {
+		return false
+	}
+	if ta.Comparable() {
+		return a == b
+	}
+	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
+	if va.Kind() == reflect.Pointer && vb.Kind() == reflect.Pointer {
+		return va.Pointer() == vb.Pointer()
+	}
+	return false
 }
 
 func (r *registry) Gather() []MetricFamily {
@@ -815,17 +878,45 @@ func (r *registry) Gather() []MetricFamily {
 	return families
 }
 
+// makeLabelKey joins label values with a length prefix, so values that
+// contain any byte, including NUL, cannot collide with another series key.
 func makeLabelKey(values []string) string {
-	return strings.Join(values, "\x00")
+	var b strings.Builder
+	for _, value := range values {
+		b.WriteString(strconv.Itoa(len(value)))
+		b.WriteByte(':')
+		b.WriteString(value)
+	}
+	return b.String()
 }
 
 func parseLabelKey(key string, labelNames []string) map[string]string {
-	labels := make(map[string]string)
-	values := strings.Split(key, "\x00")
-	for i, name := range labelNames {
-		if i < len(values) {
-			labels[name] = values[i]
+	labels := make(map[string]string, len(labelNames))
+	rest := key
+	for _, name := range labelNames {
+		lengthStr, after, ok := strings.Cut(rest, ":")
+		if !ok {
+			break
 		}
+		length, err := strconv.Atoi(lengthStr)
+		if err != nil || length < 0 || length > len(after) {
+			break
+		}
+		labels[name] = after[:length]
+		rest = after[length:]
 	}
 	return labels
+}
+
+// scaleValue converts a float metric value to fixed-point (val * 1000),
+// rounding to the nearest 0.001. NaN and infinite values report false.
+func scaleValue(val float64) (int64, bool) {
+	if math.IsNaN(val) || math.IsInf(val, 0) {
+		return 0, false
+	}
+	scaled := math.Round(val * 1000)
+	if scaled > math.MaxInt64 || scaled < math.MinInt64 {
+		return 0, false
+	}
+	return int64(scaled), true
 }

@@ -294,9 +294,9 @@ func TestAPIKeyAuth_Metrics(t *testing.T) {
 	request("wrong")
 	request("secret-a")
 
-	zhtest.AssertEqual(t, uint64(1), authCounter(reg, "missing"))
-	zhtest.AssertEqual(t, uint64(1), authCounter(reg, "invalid"))
-	zhtest.AssertEqual(t, uint64(1), authCounter(reg, "valid"))
+	zhtest.AssertEqual(t, float64(1), authCounter(reg, "missing"))
+	zhtest.AssertEqual(t, float64(1), authCounter(reg, "invalid"))
+	zhtest.AssertEqual(t, float64(1), authCounter(reg, "valid"))
 }
 
 func TestAPIKeyAuth_MetricsLookupError(t *testing.T) {
@@ -316,7 +316,7 @@ func TestAPIKeyAuth_MetricsLookupError(t *testing.T) {
 	h.ServeHTTP(w, req)
 
 	zhtest.AssertEqual(t, http.StatusInternalServerError, w.Code)
-	zhtest.AssertEqual(t, uint64(1), authCounter(reg, "error"))
+	zhtest.AssertEqual(t, float64(1), authCounter(reg, "error"))
 }
 
 func TestAPIKeyAuth_GetIdentityWithoutMiddleware(t *testing.T) {
@@ -354,7 +354,7 @@ func TestAPIKeyAuth_InvalidConfig(t *testing.T) {
 	}, "same secret")
 }
 
-func authCounter(reg metrics.Registry, result string) uint64 {
+func authCounter(reg metrics.Registry, result string) float64 {
 	for _, family := range reg.Gather() {
 		if family.Name != "api_key_auth_requests_total" {
 			continue

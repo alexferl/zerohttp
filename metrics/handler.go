@@ -20,7 +20,7 @@ func Handler(reg Registry) http.Handler {
 
 		families := reg.Gather()
 
-		w.Header().Set(httpx.HeaderContentType, "text/plain; charset=utf-8")
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain+"; version=0.0.4; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 
 		for _, family := range families {
@@ -39,9 +39,9 @@ func Handler(reg Registry) http.Handler {
 				switch family.Type {
 				case CounterType:
 					if labels != "" {
-						_, _ = fmt.Fprintf(w, "%s{%s} %d\n", family.Name, labels, m.Counter)
+						_, _ = fmt.Fprintf(w, "%s{%s} %g\n", family.Name, labels, m.Counter)
 					} else {
-						_, _ = fmt.Fprintf(w, "%s %d\n", family.Name, m.Counter)
+						_, _ = fmt.Fprintf(w, "%s %g\n", family.Name, m.Counter)
 					}
 
 				case GaugeType:

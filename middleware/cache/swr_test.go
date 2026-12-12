@@ -195,7 +195,7 @@ func TestCache_StaleWhileRevalidate(t *testing.T) {
 	assertCacheStatus(t, rec.Header(), "hit")
 
 	families := reg.Gather()
-	var staleCount uint64
+	var staleCount float64
 	for _, family := range families {
 		if family.Name != "cache_requests_total" {
 			continue
@@ -206,7 +206,7 @@ func TestCache_StaleWhileRevalidate(t *testing.T) {
 			}
 		}
 	}
-	zhtest.AssertEqual(t, uint64(1), staleCount)
+	zhtest.AssertEqual(t, float64(1), staleCount)
 }
 
 func TestCache_StaleRefreshCoalesced(t *testing.T) {

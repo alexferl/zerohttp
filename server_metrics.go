@@ -10,7 +10,8 @@ import (
 )
 
 // Metrics returns the metrics registry for collecting custom metrics.
-// Returns nil if metrics are not enabled.
+// When metrics are disabled, it returns a no-op registry, so callers can use
+// the result without a nil check.
 //
 // Use this to create custom metrics in your handlers or middleware:
 //
@@ -19,7 +20,7 @@ import (
 func (s *Server) Metrics() metrics.Registry {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.metricsRegistry
+	return metrics.SafeRegistry(s.metricsRegistry)
 }
 
 // MetricsAddr returns the actual network address the metrics listener is bound

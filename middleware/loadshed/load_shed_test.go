@@ -770,13 +770,13 @@ func TestRegistry_KeepsBusyLimiter(t *testing.T) {
 	zhtest.AssertEqual(t, 1, r.len())
 }
 
-func counterValue(t *testing.T, reg metrics.Registry, name string) uint64 {
+func counterValue(t *testing.T, reg metrics.Registry, name string) float64 {
 	t.Helper()
 	for _, family := range reg.Gather() {
 		if family.Name != name {
 			continue
 		}
-		var total uint64
+		var total float64
 		for _, metric := range family.Metrics {
 			total += metric.Counter
 		}
@@ -806,13 +806,13 @@ func TestMiddleware_PanicIsFailure(t *testing.T) {
 		}()
 		h.ServeHTTP(httptest.NewRecorder(), req)
 	}()
-	zhtest.AssertEqual(t, uint64(1), counterValue(t, reg, "loadshed_failures_total"))
+	zhtest.AssertEqual(t, float64(1), counterValue(t, reg, "loadshed_failures_total"))
 
 	// The slot was released and the next request is admitted.
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	zhtest.AssertWith(t, rec).Status(http.StatusOK)
-	zhtest.AssertEqual(t, uint64(2), counterValue(t, reg, "loadshed_admitted_total"))
+	zhtest.AssertEqual(t, float64(2), counterValue(t, reg, "loadshed_admitted_total"))
 }
 
 func TestMiddleware_AbortHandlerIsNotFailure(t *testing.T) {
@@ -832,8 +832,8 @@ func TestMiddleware_AbortHandlerIsNotFailure(t *testing.T) {
 		h.ServeHTTP(httptest.NewRecorder(), req)
 	}()
 
-	zhtest.AssertEqual(t, uint64(0), counterValue(t, reg, "loadshed_failures_total"))
-	zhtest.AssertEqual(t, uint64(1), counterValue(t, reg, "loadshed_admitted_total"))
+	zhtest.AssertEqual(t, float64(0), counterValue(t, reg, "loadshed_failures_total"))
+	zhtest.AssertEqual(t, float64(1), counterValue(t, reg, "loadshed_admitted_total"))
 }
 
 func TestLimiter_FinishPanicFailsProbe(t *testing.T) {

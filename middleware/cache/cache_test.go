@@ -333,13 +333,13 @@ func TestCache_Metrics(t *testing.T) {
 		}
 		zhtest.AssertNotNil(t, counter)
 
-		results := make(map[string]uint64)
+		results := make(map[string]float64)
 		for _, m := range counter.Metrics {
 			results[m.Labels["result"]] = m.Counter
 		}
 
-		zhtest.AssertEqual(t, uint64(1), results["miss"])
-		zhtest.AssertEqual(t, uint64(2), results["hit"])
+		zhtest.AssertEqual(t, float64(1), results["miss"])
+		zhtest.AssertEqual(t, float64(2), results["hit"])
 	})
 }
 

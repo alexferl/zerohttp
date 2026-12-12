@@ -15,7 +15,7 @@ app := zh.New(zh.Config{
 })
 ```
 
-By default the metrics are served on a separate server at `localhost:9090/metrics`. Keeping them off the public listener avoids exposing internal labels to the internet. Set `ServerAddr` to `new("")` to serve them on the main server instead.
+By default the metrics are served on a separate server at `localhost:9090/metrics`. Keeping them off the public listener avoids exposing internal labels to the internet. Set `ServerAddr` to `new("")` to serve them on the main server instead; when you do, zerohttp automatically excludes the configured `Endpoint` from the collected metrics.
 
 ## Built-in HTTP metrics
 
@@ -43,7 +43,7 @@ app.GET("/orders", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) e
 }))
 ```
 
-`SafeRegistry` returns a no-op registry when metrics are disabled, so handlers do not need nil checks.
+`SafeRegistry` returns a no-op registry when metrics are disabled, so handlers do not need nil checks. `app.Metrics()` returns the same no-op registry when metrics are disabled.
 
 The three metric types:
 
@@ -59,6 +59,12 @@ hist := reg.Histogram("request_duration_seconds",
     "endpoint")
 hist.WithLabelValues("/api/users").Observe(0.045)
 ```
+
+Counters accept positive fractional increments and are stored to the nearest
+0.001; negative, NaN, and infinite increments are ignored. Gauges round to the
+nearest 0.001 and ignore NaN and infinite values. Histograms ignore negative,
+NaN, and infinite observations. Label values may contain any byte, including
+NUL.
 
 Registration is idempotent for a matching schema: the first call fixes the
 label names, histogram buckets, and HELP text, and later calls with the same
@@ -97,7 +103,7 @@ names alongside the type and metrics.
 
 ## Registry control
 
-`metrics.NewRegistry` creates a standalone registry. `metrics.RegistryConfig.MaxCardinality` limits unique label combinations per metric; the default is 1000. When the limit is reached, new combinations are dropped and their handles are no-ops. Existing series are never evicted, so handles already returned by `WithLabelValues` stay valid. Set `MaxCardinality` to 0 for unlimited (not recommended with user-controlled labels). `metrics.Handler(reg)` exposes any registry as an `http.Handler`.
+`metrics.NewRegistry` creates a standalone registry. `metrics.RegistryConfig.MaxCardinality` limits unique label combinations per metric; the default is 1000. When the limit is reached, new combinations are dropped and their handles are no-ops. Existing series are never evicted, so handles already returned by `WithLabelValues` stay valid. Set `MaxCardinality` to 0 for unlimited (not recommended with user-controlled labels). `metrics.Handler(reg)` exposes any registry as an `http.Handler` using the Prometheus text exposition format version 0.0.4.
 
 ## API reference
 

@@ -406,12 +406,12 @@ func TestMiddlewareMetrics(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 	serve(invalid + "&a=1") // invalid
 
-	zhtest.AssertEqual(t, uint64(1), signedURLRejections(reg, "missing"))
-	zhtest.AssertEqual(t, uint64(1), signedURLRejections(reg, "expired"))
-	zhtest.AssertEqual(t, uint64(1), signedURLRejections(reg, "invalid"))
+	zhtest.AssertEqual(t, float64(1), signedURLRejections(reg, "missing"))
+	zhtest.AssertEqual(t, float64(1), signedURLRejections(reg, "expired"))
+	zhtest.AssertEqual(t, float64(1), signedURLRejections(reg, "invalid"))
 }
 
-func signedURLRejections(reg metrics.Registry, reason string) uint64 {
+func signedURLRejections(reg metrics.Registry, reason string) float64 {
 	for _, family := range reg.Gather() {
 		if family.Name != "signedurl_rejected_total" {
 			continue
