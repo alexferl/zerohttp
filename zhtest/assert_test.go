@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -213,7 +214,7 @@ func TestAssert_JSONPathEqual(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		w := Serve(handler, req)
 
-		result := Assert(w).JSONPathEqual("items.0.id", "1")
+		result := Assert(w).JSONPathEqual("items.0.id", 1)
 		AssertNotNil(t, result)
 	})
 }
@@ -336,9 +337,10 @@ func TestAssert_JSONPathNotExists(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		w := Serve(handler, req)
 
-		// This will fail to decode JSON, but we still return the assertion
-		result := Assert(w).JSONPathNotExists("any.path")
-		AssertNotNil(t, result)
+		// This fails to decode JSON, and Assert without a *testing.T panics.
+		AssertPanicContains(t, func() {
+			Assert(w).JSONPathNotExists("any.path")
+		}, "failed to decode JSON")
 	})
 }
 
@@ -461,55 +463,62 @@ func TestAssert_FailurePaths(t *testing.T) {
 		w := httptest.NewRecorder()
 		w.WriteHeader(http.StatusNotFound)
 
-		result := Assert(w).Status(http.StatusOK)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).Status(http.StatusOK)
+		})
 	})
 
 	t.Run("StatusNot failure", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		w.WriteHeader(http.StatusNotFound)
 
-		result := Assert(w).StatusNot(http.StatusNotFound)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).StatusNot(http.StatusNotFound)
+		})
 	})
 
 	t.Run("StatusBetween failure", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		w.WriteHeader(http.StatusNotFound)
 
-		result := Assert(w).StatusBetween(200, 299)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).StatusBetween(200, 299)
+		})
 	})
 
 	t.Run("Header failure", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
 
-		result := Assert(w).Header(httpx.HeaderContentType, "application/json")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).Header(httpx.HeaderContentType, "application/json")
+		})
 	})
 
 	t.Run("HeaderContains failure", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
 
-		result := Assert(w).HeaderContains(httpx.HeaderContentType, "json")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).HeaderContains(httpx.HeaderContentType, "json")
+		})
 	})
 
 	t.Run("HeaderExists failure", func(t *testing.T) {
 		w := httptest.NewRecorder()
 
-		result := Assert(w).HeaderExists("X-Missing")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).HeaderExists("X-Missing")
+		})
 	})
 
 	t.Run("HeaderNotExists failure", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		w.Header().Set("X-Custom", "value")
 
-		result := Assert(w).HeaderNotExists("X-Custom")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).HeaderNotExists("X-Custom")
+		})
 	})
 
 	t.Run("Body failure", func(t *testing.T) {
@@ -517,8 +526,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("hello"))
 		AssertNoError(t, err)
 
-		result := Assert(w).Body("world")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).Body("world")
+		})
 	})
 
 	t.Run("BodyContains failure", func(t *testing.T) {
@@ -526,8 +536,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("hello"))
 		AssertNoError(t, err)
 
-		result := Assert(w).BodyContains("world")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).BodyContains("world")
+		})
 	})
 
 	t.Run("BodyNotContains failure", func(t *testing.T) {
@@ -535,8 +546,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("hello world"))
 		AssertNoError(t, err)
 
-		result := Assert(w).BodyNotContains("hello")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).BodyNotContains("hello")
+		})
 	})
 
 	t.Run("BodyEmpty failure", func(t *testing.T) {
@@ -544,15 +556,17 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("content"))
 		AssertNoError(t, err)
 
-		result := Assert(w).BodyEmpty()
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).BodyEmpty()
+		})
 	})
 
 	t.Run("BodyNotEmpty failure", func(t *testing.T) {
 		w := httptest.NewRecorder()
 
-		result := Assert(w).BodyNotEmpty()
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).BodyNotEmpty()
+		})
 	})
 
 	t.Run("JSON decode failure", func(t *testing.T) {
@@ -561,8 +575,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		AssertNoError(t, err)
 
 		var result map[string]string
-		a := Assert(w).JSON(&result)
-		AssertNotNil(t, a)
+		AssertPanic(t, func() {
+			Assert(w).JSON(&result)
+		})
 	})
 
 	t.Run("JSONEq failure", func(t *testing.T) {
@@ -570,8 +585,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte(`{"name": "John"}`))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONEq(`{"name": "Jane"}`)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONEq(`{"name": "Jane"}`)
+		})
 	})
 
 	t.Run("JSONEq unmarshal failure", func(t *testing.T) {
@@ -579,8 +595,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("not json"))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONEq(`{}`)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONEq(`{}`)
+		})
 	})
 
 	t.Run("JSONPathEqual failure", func(t *testing.T) {
@@ -588,8 +605,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte(`{"user": {"name": "John"}}`))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathEqual("user.name", "Jane")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathEqual("user.name", "Jane")
+		})
 	})
 
 	t.Run("JSONPathEqual invalid JSON", func(t *testing.T) {
@@ -597,8 +615,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("not json"))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathEqual("user", "value")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathEqual("user", "value")
+		})
 	})
 
 	t.Run("JSONPathEqual missing key", func(t *testing.T) {
@@ -606,8 +625,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte(`{"user": {}}`))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathEqual("user.name", "John")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathEqual("user.name", "John")
+		})
 	})
 
 	t.Run("JSONPathNotEqual failure", func(t *testing.T) {
@@ -615,8 +635,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte(`{"user": {"name": "John"}}`))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathNotEqual("user.name", "John")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathNotEqual("user.name", "John")
+		})
 	})
 
 	t.Run("JSONPathNotEqual invalid JSON", func(t *testing.T) {
@@ -624,8 +645,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("not json"))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathNotEqual("user", "value")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathNotEqual("user", "value")
+		})
 	})
 
 	t.Run("JSONPathNotEqual missing key", func(t *testing.T) {
@@ -633,8 +655,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte(`{"user": {}}`))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathNotEqual("user.name", "John")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathNotEqual("user.name", "John")
+		})
 	})
 
 	t.Run("JSONPathExists failure", func(t *testing.T) {
@@ -642,8 +665,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte(`{"user": {}}`))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathExists("user.name")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathExists("user.name")
+		})
 	})
 
 	t.Run("JSONPathExists invalid JSON", func(t *testing.T) {
@@ -651,8 +675,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("not json"))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathExists("user")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathExists("user")
+		})
 	})
 
 	t.Run("JSONPathNotExists failure", func(t *testing.T) {
@@ -660,8 +685,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte(`{"user": {"name": "John"}}`))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathNotExists("user.name")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathNotExists("user.name")
+		})
 	})
 
 	t.Run("JSONPathNotExists invalid JSON", func(t *testing.T) {
@@ -669,8 +695,9 @@ func TestAssert_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("not json"))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathNotExists("user")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathNotExists("user")
+		})
 	})
 
 	t.Run("Cookie wrong value", func(t *testing.T) {
@@ -681,22 +708,25 @@ func TestAssert_FailurePaths(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		rec := Serve(handler, req)
 
-		result := Assert(rec).Cookie("session", "expected")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).Cookie("session", "expected")
+		})
 	})
 
 	t.Run("Cookie missing", func(t *testing.T) {
 		w := httptest.NewRecorder()
 
-		result := Assert(w).Cookie("session", "value")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).Cookie("session", "value")
+		})
 	})
 
 	t.Run("CookieExists failure", func(t *testing.T) {
 		w := httptest.NewRecorder()
 
-		result := Assert(w).CookieExists("session")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).CookieExists("session")
+		})
 	})
 
 	t.Run("CookieNotExists failure", func(t *testing.T) {
@@ -707,16 +737,18 @@ func TestAssert_FailurePaths(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		rec := Serve(handler, req)
 
-		result := Assert(rec).CookieNotExists("session")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).CookieNotExists("session")
+		})
 	})
 
 	t.Run("Redirect not a redirect", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		w.WriteHeader(http.StatusOK)
 
-		result := Assert(w).Redirect("/other")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).Redirect("/other")
+		})
 	})
 
 	t.Run("Redirect wrong location", func(t *testing.T) {
@@ -726,32 +758,36 @@ func TestAssert_FailurePaths(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		rec := Serve(handler, req)
 
-		result := Assert(rec).Redirect("/expected")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).Redirect("/expected")
+		})
 	})
 
 	t.Run("IsSuccess failure", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		w.WriteHeader(http.StatusNotFound)
 
-		result := Assert(w).IsSuccess()
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).IsSuccess()
+		})
 	})
 
 	t.Run("IsClientError failure", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		w.WriteHeader(http.StatusOK)
 
-		result := Assert(w).IsClientError()
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).IsClientError()
+		})
 	})
 
 	t.Run("IsServerError failure", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		w.WriteHeader(http.StatusOK)
 
-		result := Assert(w).IsServerError()
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).IsServerError()
+		})
 	})
 }
 
@@ -767,8 +803,9 @@ func TestJSONValuesEqual(t *testing.T) {
 		rec := Serve(handler, req)
 
 		// This should fail because expected has 2 fields but actual has 1
-		result := Assert(rec).JSONEq(`{"x": 1, "y": 2}`)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).JSONEq(`{"x": 1, "y": 2}`)
+		})
 	})
 
 	t.Run("different values in maps", func(t *testing.T) {
@@ -780,8 +817,9 @@ func TestJSONValuesEqual(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		rec := Serve(handler, req)
 
-		result := Assert(rec).JSONEq(`{"x": 2}`)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).JSONEq(`{"x": 2}`)
+		})
 	})
 
 	t.Run("different length arrays", func(t *testing.T) {
@@ -793,8 +831,9 @@ func TestJSONValuesEqual(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		rec := Serve(handler, req)
 
-		result := Assert(rec).JSONEq(`{"items": [1, 2, 3]}`)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).JSONEq(`{"items": [1, 2, 3]}`)
+		})
 	})
 
 	t.Run("nested map with missing key", func(t *testing.T) {
@@ -806,8 +845,9 @@ func TestJSONValuesEqual(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		rec := Serve(handler, req)
 
-		result := Assert(rec).JSONEq(`{"user": {"name": "John", "age": 30}}`)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).JSONEq(`{"user": {"name": "John", "age": 30}}`)
+		})
 	})
 
 	t.Run("array element mismatch", func(t *testing.T) {
@@ -819,8 +859,9 @@ func TestJSONValuesEqual(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		rec := Serve(handler, req)
 
-		result := Assert(rec).JSONEq(`[1, 2, 3]`)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).JSONEq(`[1, 2, 3]`)
+		})
 	})
 }
 
@@ -831,8 +872,9 @@ func TestJSONPathEqual_EdgeCases(t *testing.T) {
 		_, err := w.Write([]byte(`{"value": "string"}`))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathEqual("value.property", "x")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathEqual("value.property", "x")
+		})
 	})
 
 	t.Run("invalid array index", func(t *testing.T) {
@@ -840,8 +882,9 @@ func TestJSONPathEqual_EdgeCases(t *testing.T) {
 		_, err := w.Write([]byte(`{"items": [1, 2, 3]}`))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathEqual("items.invalid", "x")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathEqual("items.invalid", "x")
+		})
 	})
 
 	t.Run("out of bounds array index", func(t *testing.T) {
@@ -849,8 +892,9 @@ func TestJSONPathEqual_EdgeCases(t *testing.T) {
 		_, err := w.Write([]byte(`{"items": [1, 2, 3]}`))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathEqual("items.99", "x")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathEqual("items.99", "x")
+		})
 	})
 
 	t.Run("deep path", func(t *testing.T) {
@@ -858,8 +902,9 @@ func TestJSONPathEqual_EdgeCases(t *testing.T) {
 		_, err := w.Write([]byte(`{"a": {"b": {"c": {"d": "deep"}}}}`))
 		AssertNoError(t, err)
 
-		result := Assert(w).JSONPathEqual("a.b.c.d", "wrong")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).JSONPathEqual("a.b.c.d", "wrong")
+		})
 	})
 }
 
@@ -871,8 +916,9 @@ func TestProblemDetail_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte(`{}`))
 		AssertNoError(t, err)
 
-		result := Assert(w).IsProblemDetail()
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).IsProblemDetail()
+		})
 	})
 
 	t.Run("ProblemDetailStatus invalid JSON", func(t *testing.T) {
@@ -881,8 +927,9 @@ func TestProblemDetail_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("not json"))
 		AssertNoError(t, err)
 
-		result := Assert(w).ProblemDetailStatus(http.StatusBadRequest)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).ProblemDetailStatus(http.StatusBadRequest)
+		})
 	})
 
 	t.Run("ProblemDetailStatus wrong status", func(t *testing.T) {
@@ -894,8 +941,9 @@ func TestProblemDetail_FailurePaths(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		rec := Serve(handler, req)
 
-		result := Assert(rec).ProblemDetailStatus(http.StatusInternalServerError)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).ProblemDetailStatus(http.StatusInternalServerError)
+		})
 	})
 
 	t.Run("ProblemDetailTitle invalid JSON", func(t *testing.T) {
@@ -904,8 +952,9 @@ func TestProblemDetail_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("not json"))
 		AssertNoError(t, err)
 
-		result := Assert(w).ProblemDetailTitle("Bad Request")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).ProblemDetailTitle("Bad Request")
+		})
 	})
 
 	t.Run("ProblemDetailTitle wrong title", func(t *testing.T) {
@@ -917,8 +966,9 @@ func TestProblemDetail_FailurePaths(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		rec := Serve(handler, req)
 
-		result := Assert(rec).ProblemDetailTitle("Wrong Title")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).ProblemDetailTitle("Wrong Title")
+		})
 	})
 
 	t.Run("ProblemDetailDetail invalid JSON", func(t *testing.T) {
@@ -927,8 +977,9 @@ func TestProblemDetail_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("not json"))
 		AssertNoError(t, err)
 
-		result := Assert(w).ProblemDetailDetail("detail")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).ProblemDetailDetail("detail")
+		})
 	})
 
 	t.Run("ProblemDetailDetail wrong detail", func(t *testing.T) {
@@ -940,8 +991,9 @@ func TestProblemDetail_FailurePaths(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		rec := Serve(handler, req)
 
-		result := Assert(rec).ProblemDetailDetail("Expected detail")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).ProblemDetailDetail("Expected detail")
+		})
 	})
 
 	t.Run("ProblemDetailType invalid JSON", func(t *testing.T) {
@@ -950,8 +1002,9 @@ func TestProblemDetail_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("not json"))
 		AssertNoError(t, err)
 
-		result := Assert(w).ProblemDetailType("type")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).ProblemDetailType("type")
+		})
 	})
 
 	t.Run("ProblemDetailType wrong type", func(t *testing.T) {
@@ -964,8 +1017,9 @@ func TestProblemDetail_FailurePaths(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		rec := Serve(handler, req)
 
-		result := Assert(rec).ProblemDetailType("https://api.example.com/expected")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).ProblemDetailType("https://api.example.com/expected")
+		})
 	})
 
 	t.Run("ProblemDetailExtension invalid JSON", func(t *testing.T) {
@@ -974,8 +1028,9 @@ func TestProblemDetail_FailurePaths(t *testing.T) {
 		_, err := w.Write([]byte("not json"))
 		AssertNoError(t, err)
 
-		result := Assert(w).ProblemDetailExtension("key", "value")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).ProblemDetailExtension("key", "value")
+		})
 	})
 
 	t.Run("ProblemDetailExtension missing key", func(t *testing.T) {
@@ -987,8 +1042,9 @@ func TestProblemDetail_FailurePaths(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		rec := Serve(handler, req)
 
-		result := Assert(rec).ProblemDetailExtension("missing", "value")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).ProblemDetailExtension("missing", "value")
+		})
 	})
 
 	t.Run("ProblemDetailExtension wrong value", func(t *testing.T) {
@@ -1001,8 +1057,9 @@ func TestProblemDetail_FailurePaths(t *testing.T) {
 		req := NewRequest(http.MethodGet, "/").Build()
 		rec := Serve(handler, req)
 
-		result := Assert(rec).ProblemDetailExtension("key", "expected")
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(rec).ProblemDetailExtension("key", "expected")
+		})
 	})
 
 	t.Run("ProblemDetail invalid JSON", func(t *testing.T) {
@@ -1013,8 +1070,9 @@ func TestProblemDetail_FailurePaths(t *testing.T) {
 
 		var detail problem.Detail
 
-		result := Assert(w).ProblemDetail(detail)
-		AssertNotNil(t, result)
+		AssertPanic(t, func() {
+			Assert(w).ProblemDetail(detail)
+		})
 	})
 }
 
@@ -1423,149 +1481,219 @@ func TestAssertImplements(t *testing.T) {
 
 func TestGeneralAssert_FailurePaths(t *testing.T) {
 	t.Run("AssertNoError fails", func(t *testing.T) {
-		AssertNoError(nil, errors.New("some error"))
+		AssertPanic(t, func() {
+			AssertNoError(nil, errors.New("some error"))
+		})
 	})
 
 	t.Run("AssertError fails", func(t *testing.T) {
-		AssertError(nil, nil)
+		AssertPanic(t, func() {
+			AssertError(nil, nil)
+		})
 	})
 
 	t.Run("AssertErrorIs fails", func(t *testing.T) {
-		AssertErrorIs(nil, errors.New("wrong error"), os.ErrNotExist)
+		AssertPanic(t, func() {
+			AssertErrorIs(nil, errors.New("wrong error"), os.ErrNotExist)
+		})
 	})
 
 	t.Run("AssertErrorContains with nil", func(t *testing.T) {
-		AssertErrorContains(nil, nil, "anything")
+		AssertPanic(t, func() {
+			AssertErrorContains(nil, nil, "anything")
+		})
 	})
 
 	t.Run("AssertErrorContains wrong substring", func(t *testing.T) {
-		AssertErrorContains(nil, errors.New("hello"), "world")
+		AssertPanic(t, func() {
+			AssertErrorContains(nil, errors.New("hello"), "world")
+		})
 	})
 
 	t.Run("AssertNil fails with non-nil", func(t *testing.T) {
-		AssertNil(nil, "not nil")
+		AssertPanic(t, func() {
+			AssertNil(nil, "not nil")
+		})
 	})
 
 	t.Run("AssertNil fails with non-nil pointer", func(t *testing.T) {
 		val := 42
-		AssertNil(nil, &val)
+		AssertPanic(t, func() {
+			AssertNil(nil, &val)
+		})
 	})
 
 	t.Run("AssertNotNil fails with nil", func(t *testing.T) {
-		AssertNotNil(nil, nil)
+		AssertPanic(t, func() {
+			AssertNotNil(nil, nil)
+		})
 	})
 
 	t.Run("AssertNotNil fails with nil pointer", func(t *testing.T) {
 		var ptr *int
-		AssertNotNil(nil, ptr)
+		AssertPanic(t, func() {
+			AssertNotNil(nil, ptr)
+		})
 	})
 
 	t.Run("AssertEqual fails", func(t *testing.T) {
-		AssertEqual(nil, 42, 43)
+		AssertPanic(t, func() {
+			AssertEqual(nil, 42, 43)
+		})
 	})
 
 	t.Run("AssertNotEqual fails", func(t *testing.T) {
-		AssertNotEqual(nil, 42, 42)
+		AssertPanic(t, func() {
+			AssertNotEqual(nil, 42, 42)
+		})
 	})
 
 	t.Run("AssertDeepEqual fails", func(t *testing.T) {
-		AssertDeepEqual(nil, []int{1, 2}, []int{1, 3})
+		AssertPanic(t, func() {
+			AssertDeepEqual(nil, []int{1, 2}, []int{1, 3})
+		})
 	})
 
 	t.Run("AssertTrue fails", func(t *testing.T) {
-		AssertTrue(nil, false)
+		AssertPanic(t, func() {
+			AssertTrue(nil, false)
+		})
 	})
 
 	t.Run("AssertFalse fails", func(t *testing.T) {
-		AssertFalse(nil, true)
+		AssertPanic(t, func() {
+			AssertFalse(nil, true)
+		})
 	})
 
 	t.Run("AssertEmpty fails", func(t *testing.T) {
-		AssertEmpty(nil, "not empty")
+		AssertPanic(t, func() {
+			AssertEmpty(nil, "not empty")
+		})
 	})
 
 	t.Run("AssertNotEmpty fails", func(t *testing.T) {
-		AssertNotEmpty(nil, "")
+		AssertPanic(t, func() {
+			AssertNotEmpty(nil, "")
+		})
 	})
 
 	t.Run("AssertLen fails", func(t *testing.T) {
-		AssertLen(nil, []int{1, 2, 3}, 2)
+		AssertPanic(t, func() {
+			AssertLen(nil, []int{1, 2, 3}, 2)
+		})
 	})
 
 	t.Run("AssertLen with non-collection", func(t *testing.T) {
-		AssertLen(nil, 42, 1)
+		AssertPanic(t, func() {
+			AssertLen(nil, 42, 1)
+		})
 	})
 
 	t.Run("AssertContains fails", func(t *testing.T) {
-		AssertContains(nil, []int{1, 2, 3}, 4)
+		AssertPanic(t, func() {
+			AssertContains(nil, []int{1, 2, 3}, 4)
+		})
 	})
 
 	t.Run("AssertContains with non-slice", func(t *testing.T) {
-		AssertContains(nil, 42, 1)
+		AssertPanic(t, func() {
+			AssertContains(nil, 42, 1)
+		})
 	})
 
 	t.Run("AssertNotContains fails", func(t *testing.T) {
-		AssertNotContains(nil, []int{1, 2, 3}, 2)
+		AssertPanic(t, func() {
+			AssertNotContains(nil, []int{1, 2, 3}, 2)
+		})
 	})
 
 	t.Run("AssertNotContains with non-slice", func(t *testing.T) {
-		AssertNotContains(nil, 42, 1)
+		AssertPanic(t, func() {
+			AssertNotContains(nil, 42, 1)
+		})
 	})
 
 	t.Run("AssertIsType fails", func(t *testing.T) {
-		AssertIsType(nil, 0, "string")
+		AssertPanic(t, func() {
+			AssertIsType(nil, 0, "string")
+		})
 	})
 
 	t.Run("AssertImplements fails", func(t *testing.T) {
-		AssertImplements(nil, (*io.Reader)(nil), 42)
+		AssertPanic(t, func() {
+			AssertImplements(nil, (*io.Reader)(nil), 42)
+		})
 	})
 
 	t.Run("AssertImplements with invalid interfaceType", func(t *testing.T) {
-		AssertImplements(nil, 42, "test")
+		AssertPanic(t, func() {
+			AssertImplements(nil, 42, "test")
+		})
 	})
 
 	t.Run("AssertGreater fails", func(t *testing.T) {
-		AssertGreater(nil, 5, 10)
+		AssertPanic(t, func() {
+			AssertGreater(nil, 5, 10)
+		})
 	})
 
 	t.Run("AssertGreater with equal values", func(t *testing.T) {
-		AssertGreater(nil, 5, 5)
+		AssertPanic(t, func() {
+			AssertGreater(nil, 5, 5)
+		})
 	})
 
 	t.Run("AssertGreater with non-numeric", func(t *testing.T) {
-		AssertGreater(nil, "hello", "world")
+		AssertPanic(t, func() {
+			AssertGreater(nil, "hello", "world")
+		})
 	})
 
 	t.Run("AssertLess fails", func(t *testing.T) {
-		AssertLess(nil, 10, 5)
+		AssertPanic(t, func() {
+			AssertLess(nil, 10, 5)
+		})
 	})
 
 	t.Run("AssertLess with equal values", func(t *testing.T) {
-		AssertLess(nil, 5, 5)
+		AssertPanic(t, func() {
+			AssertLess(nil, 5, 5)
+		})
 	})
 
 	t.Run("AssertLess with non-numeric", func(t *testing.T) {
-		AssertLess(nil, "hello", "world")
+		AssertPanic(t, func() {
+			AssertLess(nil, "hello", "world")
+		})
 	})
 
 	t.Run("AssertPanic does not panic", func(t *testing.T) {
-		AssertPanic(nil, func() {
-			// This function does not panic
+		AssertPanic(t, func() {
+			AssertPanic(nil, func() {
+				// This function does not panic
+			})
 		})
 	})
 
 	t.Run("AssertNoPanic panics", func(t *testing.T) {
-		AssertNoPanic(nil, func() {
-			panic("intentional panic")
+		AssertPanic(t, func() {
+			AssertNoPanic(nil, func() {
+				panic("intentional panic")
+			})
 		})
 	})
 
 	t.Run("AssertWithin below range", func(t *testing.T) {
-		AssertWithin(nil, 10.0, 8.0, 1.0)
+		AssertPanic(t, func() {
+			AssertWithin(nil, 10.0, 8.0, 1.0)
+		})
 	})
 
 	t.Run("AssertWithin above range", func(t *testing.T) {
-		AssertWithin(nil, 10.0, 12.0, 1.0)
+		AssertPanic(t, func() {
+			AssertWithin(nil, 10.0, 12.0, 1.0)
+		})
 	})
 }
 
@@ -1973,4 +2101,146 @@ func TestAssertEmpty_WithPointers(t *testing.T) {
 		s := "hello"
 		AssertNotEmpty(t, &s)
 	})
+}
+
+func TestAssertWithoutT_Panics(t *testing.T) {
+	w := httptest.NewRecorder()
+	w.WriteHeader(http.StatusNotFound)
+
+	AssertPanicContains(t, func() {
+		Assert(w).Status(http.StatusOK)
+	}, "zhtest: assertion failed")
+
+	AssertPanicContains(t, func() {
+		AssertEqual(nil, 1, 2)
+	}, "zhtest: assertion failed")
+}
+
+func TestJSONEq_TypeStrict(t *testing.T) {
+	t.Run("string and number are not equal", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		_, err := w.Write([]byte(`{"id": 1}`))
+		AssertNoError(t, err)
+
+		AssertPanicContains(t, func() {
+			Assert(w).JSONEq(`{"id": "1"}`)
+		}, "expected JSON")
+	})
+
+	t.Run("bool and string are not equal", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		_, err := w.Write([]byte(`{"active": true}`))
+		AssertNoError(t, err)
+
+		AssertPanicContains(t, func() {
+			Assert(w).JSONEq(`{"active": "true"}`)
+		}, "expected JSON")
+	})
+
+	t.Run("numeric spelling differences compare by value", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		_, err := w.Write([]byte(`{"id": 1}`))
+		AssertNoError(t, err)
+
+		AssertNoPanic(t, func() {
+			Assert(w).JSONEq(`{"id": 1.0}`)
+		})
+	})
+
+	t.Run("large integers keep precision", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		_, err := w.Write([]byte(`{"id": 9007199254740993}`))
+		AssertNoError(t, err)
+
+		AssertNoPanic(t, func() {
+			Assert(w).JSONEq(`{"id": 9007199254740993}`)
+		})
+		AssertPanicContains(t, func() {
+			Assert(w).JSONEq(`{"id": 9007199254740992}`)
+		}, "expected JSON")
+	})
+
+	t.Run("trailing data is rejected", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		_, err := w.Write([]byte(`{"id": 1}`))
+		AssertNoError(t, err)
+
+		AssertPanicContains(t, func() {
+			Assert(w).JSONEq(`{"id": 1} {}`)
+		}, "unmarshal expected JSON")
+	})
+}
+
+func TestJSONPath_TypeStrict(t *testing.T) {
+	w := httptest.NewRecorder()
+	_, err := w.Write([]byte(`{"id": 1}`))
+	AssertNoError(t, err)
+
+	AssertNoPanic(t, func() {
+		Assert(w).JSONPathEqual("id", 1)
+	})
+	AssertPanicContains(t, func() {
+		Assert(w).JSONPathEqual("id", "1")
+	}, "expected JSON path")
+
+	// A string and a number are different, so NotEqual passes.
+	AssertNoPanic(t, func() {
+		Assert(w).JSONPathNotEqual("id", "1")
+	})
+}
+
+func TestAssertEqual_IntegerPrecision(t *testing.T) {
+	const large = uint64(1) << 53
+	AssertEqual(t, large, large)
+	AssertPanicContains(t, func() {
+		AssertEqual(nil, large, large+1)
+	}, "expected")
+
+	AssertEqual(t, uint64(math.MaxUint64), uint64(math.MaxUint64))
+	AssertPanicContains(t, func() {
+		AssertEqual(nil, int64(-1), uint64(math.MaxUint64))
+	}, "expected")
+}
+
+func TestAssertGreater_Uint64Precision(t *testing.T) {
+	AssertGreater(t, uint64(math.MaxUint64), int64(0))
+	AssertGreater(t, uint64(math.MaxUint64), int64(-1))
+	AssertGreater(t, uint64(math.MaxUint64), uint64(math.MaxUint64)-1)
+	AssertLess(t, int64(-1), uint64(math.MaxUint64))
+	AssertLess(t, uint64(0), uint64(math.MaxUint64))
+}
+
+func TestAssertGreater_Less_InvalidInputs(t *testing.T) {
+	AssertPanicContains(t, func() {
+		AssertGreater(nil, "1", 2)
+	}, "requires numeric types")
+	AssertPanicContains(t, func() {
+		AssertLess(nil, 1, "2")
+	}, "requires numeric types")
+	AssertPanicContains(t, func() {
+		AssertGreater(nil, math.NaN(), 1.0)
+	}, "NaN")
+	AssertPanicContains(t, func() {
+		AssertLess(nil, 1.0, math.NaN())
+	}, "NaN")
+}
+
+func TestAssertWithin_InvalidInputs(t *testing.T) {
+	AssertWithin(t, uint64(10), uint64(11), uint64(1))
+
+	AssertPanicContains(t, func() {
+		AssertWithin(nil, "10", 10.0, 1.0)
+	}, "requires numeric types")
+	AssertPanicContains(t, func() {
+		AssertWithin(nil, 10.0, "10", 1.0)
+	}, "requires numeric types")
+	AssertPanicContains(t, func() {
+		AssertWithin(nil, 10.0, 10.0, "1")
+	}, "requires numeric types")
+	AssertPanicContains(t, func() {
+		AssertWithin(nil, 10.0, 10.0, -1.0)
+	}, "delta must be non-negative")
+	AssertPanicContains(t, func() {
+		AssertWithin(nil, math.NaN(), 10.0, 1.0)
+	}, "NaN")
 }

@@ -55,6 +55,9 @@
 //	    JSONPathExists("id").
 //	    JSONPathNotExists("password")
 //
+// Use [Assert] when no *testing.T is available. A failed [Assert] panics with
+// a descriptive message instead of being silently ignored.
+//
 // # General Assertions
 //
 // Use standalone assertion functions for general test assertions:

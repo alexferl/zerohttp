@@ -63,7 +63,9 @@ zhtest.AssertWith(t, w).
     JSONPathNotExists("password")
 ```
 
-`AssertWith` returns chainable assertions. Problem Details responses have dedicated helpers:
+`AssertWith` returns chainable assertions and reports failures through `testing.T`. `Assert` returns the same chain without a `testing.T`; a failed assertion panics with a descriptive message instead of being silently ignored. JSON comparisons are type-strict (`"1"` is not the number `1`), and numbers are compared by exact value so large integers keep their precision. `AssertGreater`, `AssertLess`, and `AssertWithin` reject non-numeric and NaN inputs.
+
+Problem Details responses have dedicated helpers:
 
 ```go
 zhtest.AssertWith(t, w).
@@ -114,7 +116,7 @@ client := zhtest.NewTestClient(t, "testdata/api.json")
 resp, err := client.Get("https://api.example.com/users/1")
 ```
 
-The first run with `-zhtest.update` records the fixture; later runs replay it. `NewFixtureRecorder` gives direct control over the mode and transport. `AssertExchange` snapshots an inbound handler response to a fixture.
+The first run with `-zhtest.update` records the fixture; later runs replay it. `NewFixtureRecorder` gives direct control over the mode and transport. `AssertExchange` snapshots an inbound handler response to a fixture. Recorded `Authorization`, `Proxy-Authorization`, `Cookie`, and `Set-Cookie` header values are replaced with `zhtest.RedactedHeaderValue`, so credentials never reach the fixture file. Response comparison applies the same redaction to both sides.
 
 ## API reference
 

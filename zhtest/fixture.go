@@ -15,6 +15,32 @@ import (
 	"testing"
 )
 
+// RedactedHeaderValue replaces credential-bearing header values in recorded
+// fixtures and in response comparisons.
+const RedactedHeaderValue = "[REDACTED]"
+
+// sensitiveHeaders are stored as RedactedHeaderValue instead of their real
+// values when an exchange is recorded.
+var sensitiveHeaders = map[string]struct{}{
+	"Authorization":       {},
+	"Proxy-Authorization": {},
+	"Cookie":              {},
+	"Set-Cookie":          {},
+}
+
+// redactHeaders replaces the values of credential-bearing headers in place.
+func redactHeaders(h http.Header) http.Header {
+	for key := range h {
+		if _, ok := sensitiveHeaders[http.CanonicalHeaderKey(key)]; !ok {
+			continue
+		}
+		for i := range h[key] {
+			h[key][i] = RedactedHeaderValue
+		}
+	}
+	return h
+}
+
 // Fixture is a recorded sequence of HTTP exchanges.
 type Fixture struct {
 	Exchanges []Exchange `json:"exchanges"`
@@ -91,7 +117,8 @@ func (r RecordedRequest) Request() (*http.Request, error) {
 }
 
 // RecordExchange serves req through handler and captures the request and
-// response.
+// response. Authorization, Proxy-Authorization, Cookie, and Set-Cookie header
+// values are recorded as RedactedHeaderValue.
 func RecordExchange(handler http.Handler, req *http.Request) (*Exchange, error) {
 	body, err := readRequestBody(req)
 	if err != nil {
@@ -112,12 +139,12 @@ func RecordExchange(handler http.Handler, req *http.Request) (*Exchange, error) 
 		Request: RecordedRequest{
 			Method: req.Method,
 			URL:    req.URL.String(),
-			Header: req.Header.Clone(),
+			Header: redactHeaders(req.Header.Clone()),
 			Body:   body,
 		},
 		Response: RecordedResponse{
 			Status: resp.StatusCode,
-			Header: resp.Header.Clone(),
+			Header: redactHeaders(resp.Header.Clone()),
 			Body:   respBody,
 		},
 	}, nil
@@ -189,13 +216,14 @@ func compareResponse(want RecordedResponse, got *http.Response) error {
 	return nil
 }
 
-// cleanHeaders canonicalizes header keys and removes headers that vary
-// between otherwise identical responses.
+// cleanHeaders canonicalizes header keys, redacts credentials, and removes
+// headers that vary between otherwise identical responses.
 func cleanHeaders(h http.Header) http.Header {
 	c := make(http.Header, len(h))
 	for k, v := range h {
 		c[http.CanonicalHeaderKey(k)] = append([]string(nil), v...)
 	}
+	redactHeaders(c)
 	for _, k := range []string{
 		"Connection",
 		"Content-Length",
@@ -264,8 +292,10 @@ func WithMatcher(m MatchFunc) RecorderOption {
 // Recorder is an http.RoundTripper that records or replays HTTP exchanges.
 //
 // In RecordMode it delegates to an underlying transport, stores each request
-// and response, and writes them to a fixture on Save. In ReplayMode it serves
-// responses from a previously recorded fixture without making network calls.
+// and response, and writes them to a fixture on Save. Authorization,
+// Proxy-Authorization, Cookie, and Set-Cookie header values are stored as
+// RedactedHeaderValue. In ReplayMode it serves responses from a previously
+// recorded fixture without making network calls.
 type Recorder struct {
 	mu        sync.Mutex
 	path      string
@@ -398,7 +428,7 @@ func (r *Recorder) record(req *http.Request) (*http.Response, error) {
 			Request: RecordedRequest{
 				Method: req.Method,
 				URL:    req.URL.String(),
-				Header: req.Header.Clone(),
+				Header: redactHeaders(req.Header.Clone()),
 				Body:   body,
 			},
 			Response: RecordedResponse{Error: err.Error()},
@@ -420,12 +450,12 @@ func (r *Recorder) record(req *http.Request) (*http.Response, error) {
 		Request: RecordedRequest{
 			Method: req.Method,
 			URL:    req.URL.String(),
-			Header: req.Header.Clone(),
+			Header: redactHeaders(req.Header.Clone()),
 			Body:   body,
 		},
 		Response: RecordedResponse{
 			Status: resp.StatusCode,
-			Header: resp.Header.Clone(),
+			Header: redactHeaders(resp.Header.Clone()),
 			Body:   respBody,
 		},
 	})

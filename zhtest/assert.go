@@ -1,9 +1,13 @@
 package zhtest
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math"
+	"math/big"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -14,7 +18,8 @@ import (
 
 // Assert creates a new Assertions instance for the given ResponseRecorder.
 // This is a convenience function that doesn't require passing *testing.T.
-// For automatic test failures, use AssertWith.
+// A failed assertion panics with a descriptive message; use AssertWith to
+// report failures through testing.T instead.
 //
 // Example:
 //
@@ -42,11 +47,14 @@ type Assertions struct {
 	t    *testing.T
 }
 
-// fail reports a test failure if a testing.T is available.
+// fail reports a test failure. Without a *testing.T it panics so an assertion
+// can never fail silently.
 func (a *Assertions) fail(format string, args ...any) {
-	if a.t != nil {
-		a.t.Errorf(format, args...)
+	if a.t == nil {
+		panic("zhtest: assertion failed: " + fmt.Sprintf(format, args...))
 	}
+	a.t.Helper()
+	a.t.Errorf(format, args...)
 }
 
 // Status asserts that the response status code equals the expected value.
@@ -55,6 +63,9 @@ func (a *Assertions) fail(format string, args ...any) {
 //
 //	zhtest.AssertWith(t, w).Status(http.StatusOK)
 func (a *Assertions) Status(expected int) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if a.resp.Code != expected {
 		a.fail("expected status %d, got %d", expected, a.resp.Code)
 	}
@@ -67,6 +78,9 @@ func (a *Assertions) Status(expected int) *Assertions {
 //
 //	zhtest.AssertWith(t, w).StatusNot(http.StatusNotFound)
 func (a *Assertions) StatusNot(unexpected int) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if a.resp.Code == unexpected {
 		a.fail("expected status not to be %d, but it was", unexpected)
 	}
@@ -79,6 +93,9 @@ func (a *Assertions) StatusNot(unexpected int) *Assertions {
 //
 //	zhtest.AssertWith(t, w).StatusBetween(200, 299)
 func (a *Assertions) StatusBetween(min, max int) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if a.resp.Code < min || a.resp.Code > max {
 		a.fail("expected status between %d and %d, got %d", min, max, a.resp.Code)
 	}
@@ -92,6 +109,9 @@ func (a *Assertions) StatusBetween(min, max int) *Assertions {
 //
 //	zhtest.AssertWith(t, w).httpx.HeaderContentType, "application/json")
 func (a *Assertions) Header(key, expected string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	actual := a.resp.Header().Get(key)
 	if actual != expected {
 		a.fail("expected header %q to be %q, got %q", key, expected, actual)
@@ -105,6 +125,9 @@ func (a *Assertions) Header(key, expected string) *Assertions {
 //
 //	zhtest.AssertWith(t, w).HeaderContains(httpx.HeaderContentType, "json")
 func (a *Assertions) HeaderContains(key, substring string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	actual := a.resp.Header().Get(key)
 	if !strings.Contains(actual, substring) {
 		a.fail("expected header %q to contain %q, got %q", key, substring, actual)
@@ -118,6 +141,9 @@ func (a *Assertions) HeaderContains(key, substring string) *Assertions {
 //
 //	zhtest.AssertWith(t, w).HeaderExists("X-Request-ID")
 func (a *Assertions) HeaderExists(key string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if a.resp.Header().Get(key) == "" {
 		a.fail("expected header %q to exist, but it was missing or empty", key)
 	}
@@ -130,6 +156,9 @@ func (a *Assertions) HeaderExists(key string) *Assertions {
 //
 //	zhtest.AssertWith(t, w).HeaderNotExists("X-Powered-By")
 func (a *Assertions) HeaderNotExists(key string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if a.resp.Header().Get(key) != "" {
 		a.fail("expected header %q to not exist, but it was present", key)
 	}
@@ -142,6 +171,9 @@ func (a *Assertions) HeaderNotExists(key string) *Assertions {
 //
 //	zhtest.AssertWith(t, w).Body("Hello, World!")
 func (a *Assertions) Body(expected string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	actual := a.resp.Body.String()
 	if actual != expected {
 		a.fail("expected body %q, got %q", expected, actual)
@@ -155,6 +187,9 @@ func (a *Assertions) Body(expected string) *Assertions {
 //
 //	zhtest.AssertWith(t, w).BodyContains("success")
 func (a *Assertions) BodyContains(substring string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	actual := a.resp.Body.String()
 	if !strings.Contains(actual, substring) {
 		a.fail("expected body to contain %q, got %q", substring, actual)
@@ -168,6 +203,9 @@ func (a *Assertions) BodyContains(substring string) *Assertions {
 //
 //	zhtest.AssertWith(t, w).BodyNotContains("error")
 func (a *Assertions) BodyNotContains(substring string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	actual := a.resp.Body.String()
 	if strings.Contains(actual, substring) {
 		a.fail("expected body to not contain %q, but it did", substring)
@@ -177,6 +215,9 @@ func (a *Assertions) BodyNotContains(substring string) *Assertions {
 
 // BodyEmpty asserts that the response body is empty.
 func (a *Assertions) BodyEmpty() *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if a.resp.Body.Len() > 0 {
 		a.fail("expected body to be empty, got %q", a.resp.Body.String())
 	}
@@ -185,6 +226,9 @@ func (a *Assertions) BodyEmpty() *Assertions {
 
 // BodyNotEmpty asserts that the response body is not empty.
 func (a *Assertions) BodyNotEmpty() *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if a.resp.Body.Len() == 0 {
 		a.fail("expected body to not be empty")
 	}
@@ -199,6 +243,9 @@ func (a *Assertions) BodyNotEmpty() *Assertions {
 //	var user User
 //	zhtest.AssertWith(t, w).JSON(&user)
 func (a *Assertions) JSON(v any) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if err := json.Unmarshal(a.resp.Body.Bytes(), v); err != nil {
 		a.fail("failed to decode JSON: %v\nbody: %s", err, a.resp.Body.String())
 	}
@@ -206,18 +253,23 @@ func (a *Assertions) JSON(v any) *Assertions {
 }
 
 // JSONEq asserts that the response body JSON equals the expected JSON string.
-// Both are unmarshaled and compared semantically, ignoring whitespace/formatting.
+// Both are decoded with json.Number, compared by type, and numbers are
+// compared by exact decimal value so large integers keep their precision.
 //
 // Example:
 //
 //	zhtest.AssertWith(t, w).JSONEq(`{"name": "John"}`)
 func (a *Assertions) JSONEq(expected string) *Assertions {
-	var expectedVal, actualVal any
-	if err := json.Unmarshal([]byte(expected), &expectedVal); err != nil {
+	if a.t != nil {
+		a.t.Helper()
+	}
+	expectedVal, err := decodeJSONValue([]byte(expected))
+	if err != nil {
 		a.fail("failed to unmarshal expected JSON: %v", err)
 		return a
 	}
-	if err := json.Unmarshal(a.resp.Body.Bytes(), &actualVal); err != nil {
+	actualVal, err := decodeJSONValue(a.resp.Body.Bytes())
+	if err != nil {
 		a.fail("failed to decode response JSON: %v\nbody: %s", err, a.resp.Body.String())
 		return a
 	}
@@ -226,6 +278,50 @@ func (a *Assertions) JSONEq(expected string) *Assertions {
 		a.fail("expected JSON %s, got %s", expected, a.resp.Body.String())
 	}
 	return a
+}
+
+// decodeJSONValue decodes one JSON value, preserving numbers as json.Number,
+// and rejects trailing data the way json.Unmarshal does.
+func decodeJSONValue(data []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return nil, errors.New("unexpected trailing JSON value")
+		}
+		return nil, err
+	}
+	return v, nil
+}
+
+// jsonObject decodes the response body as a JSON object.
+func (a *Assertions) jsonObject() (map[string]any, error) {
+	v, err := decodeJSONValue(a.resp.Body.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("JSON body is %T, want object", v)
+	}
+	return obj, nil
+}
+
+// normalizeJSONValue round-trips v through JSON so it can be compared with
+// values decoded by decodeJSONValue.
+func normalizeJSONValue(v any) (any, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	return decodeJSONValue(data)
 }
 
 // jsonMapsEqual compares two maps for equality recursively.
@@ -245,21 +341,27 @@ func jsonMapsEqual(a, b map[string]any) bool {
 	return true
 }
 
-// jsonValuesEqual compares two JSON values for equality.
+// jsonValuesEqual compares two decoded JSON values. Types must match, so a
+// string "1" is not equal to the number 1.
 func jsonValuesEqual(a, b any) bool {
 	switch av := a.(type) {
+	case nil:
+		return b == nil
+	case bool:
+		bv, ok := b.(bool)
+		return ok && av == bv
+	case string:
+		bv, ok := b.(string)
+		return ok && av == bv
+	case json.Number:
+		bv, ok := b.(json.Number)
+		return ok && jsonNumbersEqual(av, bv)
 	case map[string]any:
 		bv, ok := b.(map[string]any)
-		if !ok {
-			return false
-		}
-		return jsonMapsEqual(av, bv)
+		return ok && jsonMapsEqual(av, bv)
 	case []any:
 		bv, ok := b.([]any)
-		if !ok {
-			return false
-		}
-		if len(av) != len(bv) {
+		if !ok || len(av) != len(bv) {
 			return false
 		}
 		for i := range av {
@@ -269,19 +371,35 @@ func jsonValuesEqual(a, b any) bool {
 		}
 		return true
 	default:
-		return fmt.Sprintf("%v", a) == fmt.Sprintf("%v", b)
+		return reflect.DeepEqual(a, b)
 	}
 }
 
+// jsonNumbersEqual compares two JSON numbers by exact value, so equal values
+// written differently (1 and 1.0) match while large integers do not collapse
+// into the same float64.
+func jsonNumbersEqual(a, b json.Number) bool {
+	ar, aok := new(big.Rat).SetString(a.String())
+	br, bok := new(big.Rat).SetString(b.String())
+	if aok && bok {
+		return ar.Cmp(br) == 0
+	}
+	return a.String() == b.String()
+}
+
 // JSONPathEqual asserts that the value at the given JSON path equals the expected value.
-// Uses simple dot notation (e.g., "user.name", "items.0.id").
+// Uses simple dot notation (e.g., "user.name", "items.0.id"). Types must match,
+// so a string "1" is not equal to the number 1.
 //
 // Example:
 //
 //	zhtest.AssertWith(t, w).JSONPathEqual("user.name", "John")
 func (a *Assertions) JSONPathEqual(path string, expected any) *Assertions {
-	var data map[string]any
-	if err := json.Unmarshal(a.resp.Body.Bytes(), &data); err != nil {
+	if a.t != nil {
+		a.t.Helper()
+	}
+	data, err := a.jsonObject()
+	if err != nil {
 		a.fail("failed to decode JSON: %v\nbody: %s", err, a.resp.Body.String())
 		return a
 	}
@@ -292,21 +410,30 @@ func (a *Assertions) JSONPathEqual(path string, expected any) *Assertions {
 		return a
 	}
 
-	if fmt.Sprintf("%v", value) != fmt.Sprintf("%v", expected) {
+	want, err := normalizeJSONValue(expected)
+	if err != nil {
+		a.fail("failed to normalize expected JSON value: %v", err)
+		return a
+	}
+	if !jsonValuesEqual(value, want) {
 		a.fail("expected JSON path %q to be %v, got %v", path, expected, value)
 	}
 	return a
 }
 
 // JSONPathNotEqual asserts that the value at the given JSON path is not equal to the unexpected value.
-// Uses simple dot notation (e.g., "user.name", "items.0.id").
+// Uses simple dot notation (e.g., "user.name", "items.0.id"). Types must match,
+// so a string "1" is not equal to the number 1.
 //
 // Example:
 //
 //	zhtest.AssertWith(t, w).JSONPathNotEqual("user.name", "Jane")
 func (a *Assertions) JSONPathNotEqual(path string, unexpected any) *Assertions {
-	var data map[string]any
-	if err := json.Unmarshal(a.resp.Body.Bytes(), &data); err != nil {
+	if a.t != nil {
+		a.t.Helper()
+	}
+	data, err := a.jsonObject()
+	if err != nil {
 		a.fail("failed to decode JSON: %v\nbody: %s", err, a.resp.Body.String())
 		return a
 	}
@@ -317,7 +444,12 @@ func (a *Assertions) JSONPathNotEqual(path string, unexpected any) *Assertions {
 		return a
 	}
 
-	if fmt.Sprintf("%v", value) == fmt.Sprintf("%v", unexpected) {
+	unexpectedVal, err := normalizeJSONValue(unexpected)
+	if err != nil {
+		a.fail("failed to normalize unexpected JSON value: %v", err)
+		return a
+	}
+	if jsonValuesEqual(value, unexpectedVal) {
 		a.fail("expected JSON path %q to not be %v", path, unexpected)
 	}
 	return a
@@ -330,14 +462,16 @@ func (a *Assertions) JSONPathNotEqual(path string, unexpected any) *Assertions {
 //
 //	zhtest.AssertWith(t, w).JSONPathExists("user.name")
 func (a *Assertions) JSONPathExists(path string) *Assertions {
-	var data map[string]any
-	if err := json.Unmarshal(a.resp.Body.Bytes(), &data); err != nil {
+	if a.t != nil {
+		a.t.Helper()
+	}
+	data, err := a.jsonObject()
+	if err != nil {
 		a.fail("failed to decode JSON: %v\nbody: %s", err, a.resp.Body.String())
 		return a
 	}
 
-	_, err := getJSONPath(data, path)
-	if err != nil {
+	if _, err := getJSONPath(data, path); err != nil {
 		a.fail("expected JSON path %q to exist, but it was not found", path)
 	}
 	return a
@@ -350,14 +484,16 @@ func (a *Assertions) JSONPathExists(path string) *Assertions {
 //
 //	zhtest.AssertWith(t, w).JSONPathNotExists("user.password")
 func (a *Assertions) JSONPathNotExists(path string) *Assertions {
-	var data map[string]any
-	if err := json.Unmarshal(a.resp.Body.Bytes(), &data); err != nil {
+	if a.t != nil {
+		a.t.Helper()
+	}
+	data, err := a.jsonObject()
+	if err != nil {
 		a.fail("failed to decode JSON: %v\nbody: %s", err, a.resp.Body.String())
 		return a
 	}
 
-	_, err := getJSONPath(data, path)
-	if err == nil {
+	if _, err := getJSONPath(data, path); err == nil {
 		a.fail("expected JSON path %q to not exist, but it was found", path)
 	}
 	return a
@@ -400,6 +536,9 @@ func getJSONPath(data map[string]any, path string) (any, error) {
 //
 //	zhtest.AssertWith(t, w).Cookie("session", "abc123")
 func (a *Assertions) Cookie(name, expected string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	cookie := a.resp.Cookie(name)
 	if cookie == nil {
 		a.fail("expected cookie %q to exist, but it was not found", name)
@@ -417,6 +556,9 @@ func (a *Assertions) Cookie(name, expected string) *Assertions {
 //
 //	zhtest.AssertWith(t, w).CookieExists("session")
 func (a *Assertions) CookieExists(name string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if a.resp.Cookie(name) == nil {
 		a.fail("expected cookie %q to exist, but it was not found", name)
 	}
@@ -429,6 +571,9 @@ func (a *Assertions) CookieExists(name string) *Assertions {
 //
 //	zhtest.AssertWith(t, w).CookieNotExists("session")
 func (a *Assertions) CookieNotExists(name string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if a.resp.Cookie(name) != nil {
 		a.fail("expected cookie %q to not exist, but it was found", name)
 	}
@@ -441,6 +586,9 @@ func (a *Assertions) CookieNotExists(name string) *Assertions {
 //
 //	zhtest.AssertWith(t, w).Redirect("/login")
 func (a *Assertions) Redirect(location string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if a.resp.Code < 300 || a.resp.Code >= 400 {
 		a.fail("expected redirect status (3xx), got %d", a.resp.Code)
 		return a
@@ -454,6 +602,9 @@ func (a *Assertions) Redirect(location string) *Assertions {
 
 // IsSuccess asserts that the response status is 2xx.
 func (a *Assertions) IsSuccess() *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if !a.resp.IsSuccess() {
 		a.fail("expected success status (2xx), got %d", a.resp.Code)
 	}
@@ -462,6 +613,9 @@ func (a *Assertions) IsSuccess() *Assertions {
 
 // IsClientError asserts that the response status is 4xx.
 func (a *Assertions) IsClientError() *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if !a.resp.IsClientError() {
 		a.fail("expected client error status (4xx), got %d", a.resp.Code)
 	}
@@ -470,6 +624,9 @@ func (a *Assertions) IsClientError() *Assertions {
 
 // IsServerError asserts that the response status is 5xx.
 func (a *Assertions) IsServerError() *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	if !a.resp.IsServerError() {
 		a.fail("expected server error status (5xx), got %d", a.resp.Code)
 	}
@@ -482,6 +639,9 @@ func (a *Assertions) IsServerError() *Assertions {
 //
 //	zhtest.AssertWith(t, w).IsProblemDetail()
 func (a *Assertions) IsProblemDetail() *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	contentType := a.resp.Header().Get(httpx.HeaderContentType)
 	if contentType != httpx.MIMEApplicationProblemJSON {
 		a.fail("expected Content-Type application/problem+json, got %s", contentType)
@@ -495,6 +655,9 @@ func (a *Assertions) IsProblemDetail() *Assertions {
 //
 //	zhtest.AssertWith(t, w).ProblemDetailStatus(400)
 func (a *Assertions) ProblemDetailStatus(expected int) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	a.IsProblemDetail()
 
 	var problem struct {
@@ -517,6 +680,9 @@ func (a *Assertions) ProblemDetailStatus(expected int) *Assertions {
 //
 //	zhtest.AssertWith(t, w).ProblemDetailTitle("Bad Request")
 func (a *Assertions) ProblemDetailTitle(expected string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	a.IsProblemDetail()
 
 	var problem struct {
@@ -539,6 +705,9 @@ func (a *Assertions) ProblemDetailTitle(expected string) *Assertions {
 //
 //	zhtest.AssertWith(t, w).ProblemDetailDetail("The request was invalid")
 func (a *Assertions) ProblemDetailDetail(expected string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	a.IsProblemDetail()
 
 	var problem struct {
@@ -561,6 +730,9 @@ func (a *Assertions) ProblemDetailDetail(expected string) *Assertions {
 //
 //	zhtest.AssertWith(t, w).ProblemDetailType("https://api.example.com/errors/invalid-request")
 func (a *Assertions) ProblemDetailType(expected string) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	a.IsProblemDetail()
 
 	var problem struct {
@@ -583,10 +755,13 @@ func (a *Assertions) ProblemDetailType(expected string) *Assertions {
 //
 //	zhtest.AssertWith(t, w).ProblemDetailExtension("errors", []any{"field required"})
 func (a *Assertions) ProblemDetailExtension(key string, expected any) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	a.IsProblemDetail()
 
-	var problem map[string]any
-	if err := a.resp.JSON(&problem); err != nil {
+	problem, err := a.jsonObject()
+	if err != nil {
 		a.fail("failed to decode Problem Detail JSON: %v", err)
 		return a
 	}
@@ -597,7 +772,12 @@ func (a *Assertions) ProblemDetailExtension(key string, expected any) *Assertion
 		return a
 	}
 
-	if fmt.Sprintf("%v", value) != fmt.Sprintf("%v", expected) {
+	want, err := normalizeJSONValue(expected)
+	if err != nil {
+		a.fail("failed to normalize expected extension value: %v", err)
+		return a
+	}
+	if !jsonValuesEqual(value, want) {
 		a.fail("expected Problem Detail extension %q to be %v, got %v", key, expected, value)
 	}
 	return a
@@ -610,6 +790,9 @@ func (a *Assertions) ProblemDetailExtension(key string, expected any) *Assertion
 //	var problem zerohttp.ProblemDetail
 //	zhtest.AssertWith(t, w).ProblemDetail(&problem)
 func (a *Assertions) ProblemDetail(v any) *Assertions {
+	if a.t != nil {
+		a.t.Helper()
+	}
 	a.IsProblemDetail()
 
 	if err := a.resp.JSON(v); err != nil {
@@ -620,12 +803,14 @@ func (a *Assertions) ProblemDetail(v any) *Assertions {
 
 // General Assertions
 
-// fail reports a test failure if a testing.TB is available.
+// fail reports a test failure. Without a testing.TB it panics so an assertion
+// can never fail silently.
 func fail(t testing.TB, format string, args ...any) {
-	if t != nil {
-		t.Helper()
-		t.Errorf(format, args...)
+	if t == nil {
+		panic("zhtest: assertion failed: " + fmt.Sprintf(format, args...))
 	}
+	t.Helper()
+	t.Errorf(format, args...)
 }
 
 // AssertFail fails the test immediately with the given message.
@@ -639,6 +824,9 @@ func fail(t testing.TB, format string, args ...any) {
 //		zhtest.AssertFail(t, "timeout waiting for operation")
 //	}
 func AssertFail(t testing.TB, msg string) {
+	if t != nil {
+		t.Helper()
+	}
 	t.Helper()
 	t.Fatal(msg)
 }
@@ -650,6 +838,9 @@ func AssertFail(t testing.TB, msg string) {
 //
 //	zhtest.AssertFailf(t, "timeout after %v waiting for %s", duration, name)
 func AssertFailf(t testing.TB, format string, args ...any) {
+	if t != nil {
+		t.Helper()
+	}
 	t.Helper()
 	t.Fatalf(format, args...)
 }
@@ -662,6 +853,9 @@ func AssertFailf(t testing.TB, format string, args ...any) {
 //	err := someFunction()
 //	zhtest.AssertNoError(t, err)
 func AssertNoError(t testing.TB, err error) {
+	if t != nil {
+		t.Helper()
+	}
 	if err != nil {
 		fail(t, "expected no error, got: %v", err)
 	}
@@ -675,6 +869,9 @@ func AssertNoError(t testing.TB, err error) {
 //	err := someFunctionThatShouldFail()
 //	zhtest.AssertError(t, err)
 func AssertError(t testing.TB, err error) {
+	if t != nil {
+		t.Helper()
+	}
 	if err == nil {
 		fail(t, "expected an error, got nil")
 	}
@@ -688,6 +885,9 @@ func AssertError(t testing.TB, err error) {
 //	err := os.Open("nonexistent")
 //	zhtest.AssertErrorIs(t, err, os.ErrNotExist)
 func AssertErrorIs(t testing.TB, err error, target error) {
+	if t != nil {
+		t.Helper()
+	}
 	if !errors.Is(err, target) {
 		fail(t, "expected error to be %v, got %v", target, err)
 	}
@@ -701,6 +901,9 @@ func AssertErrorIs(t testing.TB, err error, target error) {
 //	err := errors.New("connection refused")
 //	zhtest.AssertErrorContains(t, err, "refused")
 func AssertErrorContains(t testing.TB, err error, substring string) {
+	if t != nil {
+		t.Helper()
+	}
 	if err == nil {
 		fail(t, "expected an error containing %q, got nil", substring)
 		return
@@ -721,6 +924,9 @@ var AnError = errors.New("an error") //nolint:staticcheck // Named for fluent te
 //	var ptr *MyStruct
 //	zhtest.AssertNil(t, ptr)
 func AssertNil(t testing.TB, v any) {
+	if t != nil {
+		t.Helper()
+	}
 	if v != nil {
 		// Handle wrapped nil values (typed nil pointers, interfaces, etc.)
 		rv := reflect.ValueOf(v)
@@ -743,6 +949,9 @@ func AssertNil(t testing.TB, v any) {
 //	result := someFunction()
 //	zhtest.AssertNotNil(t, result)
 func AssertNotNil(t testing.TB, v any) {
+	if t != nil {
+		t.Helper()
+	}
 	if v == nil {
 		fail(t, "expected non-nil value, got nil")
 		return
@@ -759,7 +968,9 @@ func AssertNotNil(t testing.TB, v any) {
 
 // AssertEqual fails if expected and actual are not equal.
 // Uses reflect.DeepEqual for proper comparison of slices, maps, and structs.
-// For numeric types, performs value-based comparison allowing mixed int/float types.
+// For numeric types, compares exact values without converting to float64, so
+// large integers keep their precision while mixed int/uint/float values still
+// compare by value.
 // For automatic test failures, pass a non-nil testing.TB.
 //
 // Example:
@@ -767,6 +978,9 @@ func AssertNotNil(t testing.TB, v any) {
 //	zhtest.AssertEqual(t, 42, result)
 //	zhtest.AssertEqual(t, []int{1, 2, 3}, result)
 func AssertEqual(t testing.TB, expected, actual any) {
+	if t != nil {
+		t.Helper()
+	}
 	// Try numeric comparison first for mixed numeric types
 	if isNumeric(expected) && isNumeric(actual) {
 		if !numericEqual(expected, actual) {
@@ -791,43 +1005,110 @@ func isNumeric(v any) bool {
 	}
 }
 
-// numericEqual compares two numeric values for equality.
-// Converts both to float64 for comparison to handle mixed types.
+// numericEqual compares two numeric values exactly.
+// NaN is never equal to anything, including itself.
 func numericEqual(a, b any) bool {
-	aFloat := toFloat64Generic(a)
-	bFloat := toFloat64Generic(b)
-	return aFloat == bFloat
+	cmp, ok := compareNumeric(a, b)
+	return ok && cmp == 0
 }
 
-// toFloat64Generic converts any numeric value to float64.
-func toFloat64Generic(v any) float64 {
+// compareNumeric compares two numeric values, preserving integer precision.
+// The second result is false when a value is NaN, which has no ordering.
+func compareNumeric(a, b any) (int, bool) {
+	ar, aok := numericRat(a)
+	br, bok := numericRat(b)
+	if aok && bok {
+		return ar.Cmp(br), true
+	}
+
+	// Infinities cannot be represented as big.Rat; compare them as floats
+	// after ruling out NaN.
+	af, aok := numericFloat64(a)
+	bf, bok := numericFloat64(b)
+	if !aok || !bok || math.IsNaN(af) || math.IsNaN(bf) {
+		return 0, false
+	}
+	switch {
+	case af < bf:
+		return -1, true
+	case af > bf:
+		return 1, true
+	default:
+		return 0, true
+	}
+}
+
+// numericRat converts a numeric value to an exact rational, if finite.
+func numericRat(v any) (*big.Rat, bool) {
+	r := new(big.Rat)
 	switch val := v.(type) {
 	case int:
-		return float64(val)
+		r.SetInt64(int64(val))
 	case int8:
-		return float64(val)
+		r.SetInt64(int64(val))
 	case int16:
-		return float64(val)
+		r.SetInt64(int64(val))
 	case int32:
-		return float64(val)
+		r.SetInt64(int64(val))
 	case int64:
-		return float64(val)
+		r.SetInt64(val)
 	case uint:
-		return float64(val)
+		r.SetUint64(uint64(val))
 	case uint8:
-		return float64(val)
+		r.SetUint64(uint64(val))
 	case uint16:
-		return float64(val)
+		r.SetUint64(uint64(val))
 	case uint32:
-		return float64(val)
+		r.SetUint64(uint64(val))
 	case uint64:
-		return float64(val)
+		r.SetUint64(val)
 	case float32:
-		return float64(val)
+		f := float64(val)
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil, false
+		}
+		r.SetFloat64(f)
 	case float64:
-		return val
+		if math.IsNaN(val) || math.IsInf(val, 0) {
+			return nil, false
+		}
+		r.SetFloat64(val)
 	default:
-		return 0
+		return nil, false
+	}
+	return r, true
+}
+
+// numericFloat64 converts any numeric value to float64. It is used only for
+// values that cannot be represented exactly, such as infinities.
+func numericFloat64(v any) (float64, bool) {
+	switch val := v.(type) {
+	case int:
+		return float64(val), true
+	case int8:
+		return float64(val), true
+	case int16:
+		return float64(val), true
+	case int32:
+		return float64(val), true
+	case int64:
+		return float64(val), true
+	case uint:
+		return float64(val), true
+	case uint8:
+		return float64(val), true
+	case uint16:
+		return float64(val), true
+	case uint32:
+		return float64(val), true
+	case uint64:
+		return float64(val), true
+	case float32:
+		return float64(val), true
+	case float64:
+		return val, true
+	default:
+		return 0, false
 	}
 }
 
@@ -840,6 +1121,9 @@ func toFloat64Generic(v any) float64 {
 //
 //	zhtest.AssertNotEqual(t, "old", result)
 func AssertNotEqual(t testing.TB, unexpected, actual any) {
+	if t != nil {
+		t.Helper()
+	}
 	// Try numeric comparison first for mixed numeric types
 	if isNumeric(unexpected) && isNumeric(actual) {
 		if numericEqual(unexpected, actual) {
@@ -861,145 +1145,97 @@ func AssertNotEqual(t testing.TB, unexpected, actual any) {
 //	expected := []int{1, 2, 3}
 //	zhtest.AssertDeepEqual(t, expected, result)
 func AssertDeepEqual(t testing.TB, expected, actual any) {
+	if t != nil {
+		t.Helper()
+	}
 	if !reflect.DeepEqual(expected, actual) {
 		fail(t, "expected %v, got %v", expected, actual)
 	}
 }
 
 // AssertGreater fails if actual <= expected.
+// Large integers are compared exactly, including uint64 values above the int64
+// range. Non-numeric and NaN values fail the assertion.
 // For automatic test failures, pass a non-nil testing.TB.
 //
 // Example:
 //
 //	zhtest.AssertGreater(t, 10, 5)
 func AssertGreater(t testing.TB, actual, expected any) {
-	// Try to compare as int64
-	aInt, aIsInt := toInt64(actual)
-	bInt, bIsInt := toInt64(expected)
-	if aIsInt && bIsInt {
-		if aInt <= bInt {
-			fail(t, "expected %v to be greater than %v", actual, expected)
-		}
+	if t != nil {
+		t.Helper()
+	}
+	if !isNumeric(actual) || !isNumeric(expected) {
+		fail(t, "AssertGreater requires numeric types, got %T and %T", actual, expected)
 		return
 	}
-
-	// Try to compare as float64 (handles float/float and mixed int/float)
-	aFloat, aIsFloat := toFloat64(actual)
-	bFloat, bIsFloat := toFloat64(expected)
-
-	// Convert ints to floats for mixed comparisons
-	if aIsInt {
-		aFloat = float64(aInt)
-		aIsFloat = true
-	}
-	if bIsInt {
-		bFloat = float64(bInt)
-		bIsFloat = true
-	}
-
-	if aIsFloat && bIsFloat {
-		if aFloat <= bFloat {
-			fail(t, "expected %v to be greater than %v", actual, expected)
-		}
+	cmp, ok := compareNumeric(actual, expected)
+	if !ok {
+		fail(t, "AssertGreater cannot compare NaN values")
 		return
 	}
-
-	fail(t, "AssertGreater requires comparable numeric types, got %T and %T", actual, expected)
+	if cmp <= 0 {
+		fail(t, "expected %v to be greater than %v", actual, expected)
+	}
 }
 
 // AssertLess fails if actual >= expected.
+// Large integers are compared exactly, including uint64 values above the int64
+// range. Non-numeric and NaN values fail the assertion.
 // For automatic test failures, pass a non-nil testing.TB.
 //
 // Example:
 //
 //	zhtest.AssertLess(t, 5, 10)
 func AssertLess(t testing.TB, actual, expected any) {
-	// Try to compare as int64
-	aInt, aIsInt := toInt64(actual)
-	bInt, bIsInt := toInt64(expected)
-	if aIsInt && bIsInt {
-		if aInt >= bInt {
-			fail(t, "expected %v to be less than %v", actual, expected)
-		}
+	if t != nil {
+		t.Helper()
+	}
+	if !isNumeric(actual) || !isNumeric(expected) {
+		fail(t, "AssertLess requires numeric types, got %T and %T", actual, expected)
 		return
 	}
-
-	// Try to compare as float64 (handles float/float and mixed int/float)
-	aFloat, aIsFloat := toFloat64(actual)
-	bFloat, bIsFloat := toFloat64(expected)
-
-	// Convert ints to floats for mixed comparisons
-	if aIsInt {
-		aFloat = float64(aInt)
-		aIsFloat = true
-	}
-	if bIsInt {
-		bFloat = float64(bInt)
-		bIsFloat = true
-	}
-
-	if aIsFloat && bIsFloat {
-		if aFloat >= bFloat {
-			fail(t, "expected %v to be less than %v", actual, expected)
-		}
+	cmp, ok := compareNumeric(actual, expected)
+	if !ok {
+		fail(t, "AssertLess cannot compare NaN values")
 		return
 	}
-
-	fail(t, "AssertLess requires comparable numeric types, got %T and %T", actual, expected)
+	if cmp >= 0 {
+		fail(t, "expected %v to be less than %v", actual, expected)
+	}
 }
 
 // AssertWithin fails if actual is not within [expected-delta, expected+delta].
+// All three arguments must be numeric, delta must be non-negative, and NaN
+// values fail the assertion.
 // For automatic test failures, pass a non-nil testing.TB.
 //
 // Example:
 //
 //	zhtest.AssertWithin(t, 0.43, *resp.BatteryUsed, 0.01)
 func AssertWithin(t testing.TB, expected, actual, delta any) {
-	expFloat := toFloat64Generic(expected)
-	actFloat := toFloat64Generic(actual)
-	deltaFloat := toFloat64Generic(delta)
+	if t != nil {
+		t.Helper()
+	}
+	if !isNumeric(expected) || !isNumeric(actual) || !isNumeric(delta) {
+		fail(t, "AssertWithin requires numeric types, got %T, %T, and %T", expected, actual, delta)
+		return
+	}
+
+	expFloat, expOK := numericFloat64(expected)
+	actFloat, actOK := numericFloat64(actual)
+	deltaFloat, deltaOK := numericFloat64(delta)
+	if !expOK || !actOK || !deltaOK || math.IsNaN(expFloat) || math.IsNaN(actFloat) || math.IsNaN(deltaFloat) {
+		fail(t, "AssertWithin cannot compare NaN values")
+		return
+	}
+	if deltaFloat < 0 {
+		fail(t, "AssertWithin delta must be non-negative, got %v", delta)
+		return
+	}
+
 	if actFloat < expFloat-deltaFloat || actFloat > expFloat+deltaFloat {
 		fail(t, "expected %v to be within %v of %v", actual, delta, expected)
-	}
-}
-
-// toInt64 attempts to convert a value to int64.
-func toInt64(v any) (int64, bool) {
-	switch val := v.(type) {
-	case int:
-		return int64(val), true
-	case int8:
-		return int64(val), true
-	case int16:
-		return int64(val), true
-	case int32:
-		return int64(val), true
-	case int64:
-		return val, true
-	case uint:
-		return int64(val), true
-	case uint8:
-		return int64(val), true
-	case uint16:
-		return int64(val), true
-	case uint32:
-		return int64(val), true
-	case uint64:
-		return int64(val), true
-	default:
-		return 0, false
-	}
-}
-
-// toFloat64 attempts to convert a value to float64.
-func toFloat64(v any) (float64, bool) {
-	switch val := v.(type) {
-	case float32:
-		return float64(val), true
-	case float64:
-		return val, true
-	default:
-		return 0, false
 	}
 }
 
@@ -1010,6 +1246,9 @@ func toFloat64(v any) (float64, bool) {
 //
 //	zhtest.AssertTrue(t, len(items) > 0)
 func AssertTrue(t testing.TB, condition bool) {
+	if t != nil {
+		t.Helper()
+	}
 	if !condition {
 		fail(t, "expected condition to be true")
 	}
@@ -1022,6 +1261,9 @@ func AssertTrue(t testing.TB, condition bool) {
 //
 //	zhtest.AssertFalse(t, len(items) == 0)
 func AssertFalse(t testing.TB, condition bool) {
+	if t != nil {
+		t.Helper()
+	}
 	if condition {
 		fail(t, "expected condition to be false")
 	}
@@ -1036,6 +1278,9 @@ func AssertFalse(t testing.TB, condition bool) {
 //	zhtest.AssertEmpty(t, "")
 //	zhtest.AssertEmpty(t, []int{})
 func AssertEmpty(t testing.TB, s any) {
+	if t != nil {
+		t.Helper()
+	}
 	if !isEmpty(s) {
 		fail(t, "expected empty value, got %v", s)
 	}
@@ -1050,6 +1295,9 @@ func AssertEmpty(t testing.TB, s any) {
 //	zhtest.AssertNotEmpty(t, "hello")
 //	zhtest.AssertNotEmpty(t, []int{1, 2, 3})
 func AssertNotEmpty(t testing.TB, s any) {
+	if t != nil {
+		t.Helper()
+	}
 	if isEmpty(s) {
 		fail(t, "expected non-empty value")
 	}
@@ -1082,6 +1330,9 @@ func isEmpty(v any) bool {
 //
 //	zhtest.AssertLen(t, []int{1, 2, 3}, 3)
 func AssertLen(t testing.TB, collection any, expectedLen int) {
+	if t != nil {
+		t.Helper()
+	}
 	rv := reflect.ValueOf(collection)
 	switch rv.Kind() {
 	case reflect.String, reflect.Slice, reflect.Map, reflect.Array, reflect.Chan:
@@ -1104,6 +1355,9 @@ func AssertLen(t testing.TB, collection any, expectedLen int) {
 //	zhtest.AssertContains(t, []int{1, 2, 3}, 2)
 //	zhtest.AssertContains(t, "hello world", "world")
 func AssertContains(t testing.TB, s any, element any) {
+	if t != nil {
+		t.Helper()
+	}
 	// Handle string containment
 	str, isString := s.(string)
 	if isString {
@@ -1142,6 +1396,9 @@ func AssertContains(t testing.TB, s any, element any) {
 //	zhtest.AssertNotContains(t, []int{1, 2, 3}, 4)
 //	zhtest.AssertNotContains(t, "hello world", "goodbye")
 func AssertNotContains(t testing.TB, s any, element any) {
+	if t != nil {
+		t.Helper()
+	}
 	// Handle string containment
 	str, isString := s.(string)
 	if isString {
@@ -1177,6 +1434,9 @@ func AssertNotContains(t testing.TB, s any, element any) {
 //
 //	zhtest.AssertIsType(t, (*MyError)(nil), err)
 func AssertIsType(t testing.TB, expectedType any, actual any) {
+	if t != nil {
+		t.Helper()
+	}
 	expectedReflectType := reflect.TypeOf(expectedType)
 	actualReflectType := reflect.TypeOf(actual)
 
@@ -1207,6 +1467,9 @@ func AssertIsType(t testing.TB, expectedType any, actual any) {
 //
 //	zhtest.AssertImplements(t, (*io.Reader)(nil), myReader)
 func AssertImplements(t testing.TB, interfaceType any, actual any) {
+	if t != nil {
+		t.Helper()
+	}
 	interfaceReflectType := reflect.TypeOf(interfaceType)
 
 	if interfaceReflectType == nil || interfaceReflectType.Kind() != reflect.Pointer || interfaceReflectType.Elem().Kind() != reflect.Interface {
@@ -1236,6 +1499,9 @@ func AssertImplements(t testing.TB, interfaceType any, actual any) {
 //	    someFunctionThatPanics()
 //	})
 func AssertPanic(t testing.TB, f func()) {
+	if t != nil {
+		t.Helper()
+	}
 	panicked := false
 	func() {
 		defer func() {
@@ -1259,6 +1525,9 @@ func AssertPanic(t testing.TB, f func()) {
 //	    someFunctionThatShouldNotPanic()
 //	})
 func AssertNoPanic(t testing.TB, f func()) {
+	if t != nil {
+		t.Helper()
+	}
 	panicked := false
 	var panicValue any
 	func() {
@@ -1284,6 +1553,9 @@ func AssertNoPanic(t testing.TB, f func()) {
 //	    someFunctionThatPanicsWithMessage()
 //	}, "expected error message")
 func AssertPanicContains(t testing.TB, f func(), substring string) {
+	if t != nil {
+		t.Helper()
+	}
 	panicked := false
 	var panicValue any
 	func() {

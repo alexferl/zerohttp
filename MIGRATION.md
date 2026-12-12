@@ -525,6 +525,20 @@ own `Send`.
 `MemoryReplayer` enforces its TTL during `Replay` as well as `Store`, so
 expired events are no longer replayed when no new events have been stored.
 
+## Testing helpers
+
+`zhtest.Assert` without a `*testing.T` now panics on a failed assertion
+instead of silently doing nothing. Use `AssertWith` to report failures through
+`testing.T`.
+
+`AssertEqual` compares numeric values exactly instead of converting everything
+to float64, so integers above 2^53 no longer compare equal by accident.
+`JSONEq` and the JSON path assertions are type-strict (`"1"` is not the number
+`1`) and preserve exact number values.
+
+Recorded fixtures store `Authorization`, `Proxy-Authorization`, `Cookie`, and
+`Set-Cookie` values as `zhtest.RedactedHeaderValue`.
+
 ### Circuit breaking
 
 `circuitbreaker.NewBreaker` exports a breaker whose per-key state can be

@@ -195,6 +195,64 @@ func TestRecordExchange(t *testing.T) {
 	AssertEqual(t, "got:hello", string(ex.Response.Body))
 }
 
+func TestRecordExchange_RedactsCredentials(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "session", Value: "secret"})
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Authorization", "Bearer secret-token")
+	req.Header.Set("Proxy-Authorization", "Basic secret")
+	req.Header.Set("Cookie", "session=secret")
+
+	ex, err := RecordExchange(handler, req)
+	AssertNoError(t, err)
+	AssertEqual(t, RedactedHeaderValue, ex.Request.Header.Get("Authorization"))
+	AssertEqual(t, RedactedHeaderValue, ex.Request.Header.Get("Proxy-Authorization"))
+	AssertEqual(t, RedactedHeaderValue, ex.Request.Header.Get("Cookie"))
+	AssertEqual(t, RedactedHeaderValue, ex.Response.Header.Get("Set-Cookie"))
+}
+
+func TestRecorder_RedactsCredentials(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api.json")
+	rt := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Set-Cookie": {"session=secret"}},
+			Body:       io.NopCloser(strings.NewReader("ok")),
+		}, nil
+	})
+	rec, err := NewFixtureRecorder(path, RecordMode, WithTransport(rt))
+	AssertNoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "https://example.com/", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	req.Header.Set("Cookie", "session=secret")
+	_, err = rec.RoundTrip(req)
+	AssertNoError(t, err)
+	AssertNoError(t, rec.Save())
+
+	f, err := LoadFixture(path)
+	AssertNoError(t, err)
+	AssertEqual(t, RedactedHeaderValue, f.Exchanges[0].Request.Header.Get("Authorization"))
+	AssertEqual(t, RedactedHeaderValue, f.Exchanges[0].Request.Header.Get("Cookie"))
+	AssertEqual(t, RedactedHeaderValue, f.Exchanges[0].Response.Header.Get("Set-Cookie"))
+	AssertEqual(t, "ok", string(f.Exchanges[0].Response.Body))
+}
+
+func TestCompareResponse_RedactsSensitiveHeaders(t *testing.T) {
+	rec := httptest.NewRecorder()
+	http.SetCookie(rec, &http.Cookie{Name: "session", Value: "actual"})
+	rec.WriteHeader(http.StatusOK)
+
+	err := compareResponse(RecordedResponse{
+		Status: http.StatusOK,
+		Header: http.Header{"Set-Cookie": {RedactedHeaderValue}},
+	}, rec.Result())
+	AssertNoError(t, err)
+}
+
 func TestAssertExchange(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
