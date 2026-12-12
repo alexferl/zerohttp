@@ -12,6 +12,7 @@ import (
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestid"
 	"go.zerohttp.dev/zerohttp/v2/problem"
 )
 
@@ -26,6 +27,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("recover.New", cfg); ok {
 		c = user.WithDefaults()
+	}
+
+	if c.StackSize < 0 {
+		panic("recover: StackSize must not be negative")
 	}
 
 	logger := c.Logger
@@ -47,8 +52,13 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 					metrics.SafeRegistry(metrics.GetRegistry(r.Context())).Counter("recover_panics_total").Inc()
 
-					// Real panic - log as error with stack trace
-					reqID := redactRequestID(r.Header.Get(c.RequestIDHeader))
+					// Real panic - log as error with stack trace. The requestid
+					// middleware's context value is authoritative; the header is
+					// the fallback when that middleware is not installed.
+					reqID := redactRequestID(requestid.Get(r.Context()))
+					if reqID == "" {
+						reqID = redactRequestID(r.Header.Get(c.RequestIDHeader))
+					}
 					if reqID == "" {
 						reqID = fmt.Sprintf("recover-%d", time.Now().UnixNano())
 					}
@@ -66,7 +76,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 					logger.Error("Recovered from panic", attrs...)
 
-					if r.Header.Get(httpx.HeaderConnection) != httpx.ConnectionUpgrade {
+					if !isUpgradeRequest(r) {
 						// A committed response cannot be replaced: appending a
 						// 500 body would corrupt the response stream, and the
 						// headers have already been sent.
@@ -82,6 +92,22 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			next.ServeHTTP(rw, r)
 		})
 	}
+}
+
+// isUpgradeRequest reports whether the request asks to switch protocols. The
+// Connection header is a comma-separated, case-insensitive token list, so
+// values such as "keep-alive, Upgrade" must still be recognized. A valid
+// upgrade request also carries a non-empty Upgrade header.
+func isUpgradeRequest(r *http.Request) bool {
+	if r.Header.Get(httpx.HeaderUpgrade) == "" {
+		return false
+	}
+	for token := range strings.SplitSeq(r.Header.Get(httpx.HeaderConnection), ",") {
+		if strings.EqualFold(strings.TrimSpace(token), httpx.ConnectionUpgrade) {
+			return true
+		}
+	}
+	return false
 }
 
 // recoverResponseWriter tracks a flush, which commits the response even when

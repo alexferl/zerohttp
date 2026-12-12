@@ -17,6 +17,14 @@ app.Use(recover.New())
 | Field | Default | Description |
 |---|---|---|
 | `Logger` | `slog.Default()` | Logger used to report recovered panics. |
-| `StackSize` | 4KB | StackSize is the maximum size of the stack trace in bytes. |
+| `StackSize` | 4KB | StackSize is the maximum size of the stack trace in bytes. It must not be negative; `New` panics otherwise. |
 | `EnableStackTrace` | true | EnableStackTrace determines if stack traces should be included. Use a pointer to distinguish between "not set" and "explicitly false". |
-| `RequestIDHeader` | "X-Request-Id" | RequestIDHeader is the header name for the request ID. This should match the header configured in RequestIDConfig. |
+| `RequestIDHeader` | "X-Request-Id" | Fallback header name for the request ID. The `requestid` middleware's context value takes precedence when present. |
+
+## Behavior
+
+Panic logs include the request ID from the `requestid` middleware's context
+value, falling back to `RequestIDHeader` when that middleware is not installed.
+A response that has already been committed, including a flushed stream or an
+upgrade request (`Connection` containing the `upgrade` token and a non-empty
+`Upgrade` header), is not modified with a 500 response.
