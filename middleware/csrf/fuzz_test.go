@@ -22,7 +22,7 @@ func FuzzParseTokenLookup(f *testing.F) {
 		req.Header.Set(name, "value")
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-		_ = extractToken(req, source, name)
+		_ = extractToken(httptest.NewRecorder(), req, source, name, 1<<20)
 	})
 }
 

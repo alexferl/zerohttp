@@ -24,6 +24,9 @@ func TestCSRFConfig_DefaultValues(t *testing.T) {
 	zhtest.AssertEqual(t, 4, len(cfg.ExcludedMethods))
 	zhtest.AssertNil(t, cfg.HMACKey)
 	zhtest.AssertNil(t, cfg.TokenGenerator)
+	zhtest.AssertNil(t, cfg.TokenValidator)
+	zhtest.AssertEqual(t, int64(1<<20), cfg.MaxFormSize)
+	zhtest.AssertEmpty(t, cfg.TokenResponseHeader)
 }
 
 func TestCSRFConfig_CustomValues(t *testing.T) {

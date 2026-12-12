@@ -3,9 +3,11 @@ package csrf
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -517,7 +519,7 @@ func TestCSRF_CustomCookieOptions(t *testing.T) {
 	zhtest.AssertEqual(t, http.SameSiteLaxMode, csrfCookie.SameSite)
 }
 
-func TestCSRF_TokenRotation(t *testing.T) {
+func TestCSRF_TokenReusedOnMutation(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -529,37 +531,22 @@ func TestCSRF_TokenRotation(t *testing.T) {
 	rr1 := httptest.NewRecorder()
 	csrf.ServeHTTP(rr1, req1)
 
-	cookies := rr1.Result().Cookies()
-	var token1 string
-	for _, c := range cookies {
-		if c.Name == "csrf_token" {
-			token1 = c.Value
-			break
-		}
+	token1 := cookieValue(rr1, "csrf_token")
+	zhtest.AssertNotEmpty(t, token1)
+
+	// A validated mutation reuses the token instead of rotating it, so other
+	// tabs and in-flight forms that share the cookie jar stay valid.
+	for range 2 {
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.Header.Set(httpx.HeaderXCSRFToken, token1)
+		req.AddCookie(&http.Cookie{Name: "csrf_token", Value: token1})
+
+		rr := httptest.NewRecorder()
+		csrf.ServeHTTP(rr, req)
+
+		zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+		zhtest.AssertEqual(t, "", cookieValue(rr, "csrf_token"))
 	}
-
-	// POST with token should get new token
-	req2 := httptest.NewRequest(http.MethodPost, "/", nil)
-	req2.Header.Set(httpx.HeaderXCSRFToken, token1)
-	req2.AddCookie(&http.Cookie{Name: "csrf_token", Value: token1})
-
-	rr2 := httptest.NewRecorder()
-	csrf.ServeHTTP(rr2, req2)
-
-	zhtest.AssertWith(t, rr2).Status(http.StatusOK)
-
-	// Check that a new cookie was set
-	cookies2 := rr2.Result().Cookies()
-	var token2 string
-	for _, c := range cookies2 {
-		if c.Name == "csrf_token" {
-			token2 = c.Value
-			break
-		}
-	}
-
-	zhtest.AssertNotEmpty(t, token2)
-	zhtest.AssertNotEqual(t, token1, token2)
 }
 
 func TestCSRF_GetCSRFToken(t *testing.T) {
@@ -636,7 +623,7 @@ func TestCSRF_TokenWithWrongSignature(t *testing.T) {
 	}
 
 	// Create a different middleware with different key
-	hmacKey2 := []byte("different-key-for-testing-32!!")
+	hmacKey2 := []byte("different-key-for-testing-32-bytes!!")
 	csrf2 := New(Config{HMACKey: hmacKey2})(handler)
 
 	// Try to use token from first middleware with second middleware
@@ -929,60 +916,37 @@ func TestCSRF_TokenGenerationFailsClosed(t *testing.T) {
 	zhtest.AssertTrue(t, found)
 }
 
-// TestCSRF_TokenGenerationFailsClosed_POST verifies that when token generation fails
-// after successful token validation (POST request), the request is rejected
-func TestCSRF_TokenGenerationFailsClosed_POST(t *testing.T) {
-	reg := metrics.NewRegistry()
-
-	// First, generate a valid token
+// TestCSRF_ValidMutationDoesNotGenerateToken verifies that a validated mutation
+// reuses the existing token, so a failing generator cannot reject it.
+func TestCSRF_ValidMutationDoesNotGenerateToken(t *testing.T) {
 	validToken, err := generateToken(testHMACKey)
 	zhtest.AssertNoError(t, err)
 
-	// Inject a failing token generator
-	failCount := 0
-	failingGenerator := func(key []byte) (string, error) {
-		failCount++
-		return "", fmt.Errorf("simulated token generation failure")
-	}
-
+	generatorCalls := 0
 	mw := New(Config{
-		HMACKey:        testHMACKey,
-		TokenGenerator: failingGenerator,
+		HMACKey: testHMACKey,
+		TokenGenerator: func([]byte) (string, error) {
+			generatorCalls++
+			return "", fmt.Errorf("simulated token generation failure")
+		},
 	})
 
-	// Wrap with metrics middleware to provide registry in context
-	metricsMw := metrics.NewMiddleware(metrics.Config{
-		Registry:      reg,
-		Enabled:       new(true),
-		PathLabelFunc: func(p string) string { return p },
-	})
-	wrapped := metricsMw(mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		zhtest.AssertFail(t, "handler should not be called when token generation fails")
-	})))
+	called := false
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		zhtest.AssertEqual(t, validToken, Get(r))
+		w.WriteHeader(http.StatusOK)
+	}))
 
-	// Test POST request with valid token but failing token generation for new token
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set(httpx.HeaderXCSRFToken, validToken)
 	req.AddCookie(&http.Cookie{Name: "csrf_token", Value: validToken})
 	rr := httptest.NewRecorder()
-	wrapped.ServeHTTP(rr, req)
+	handler.ServeHTTP(rr, req)
 
-	zhtest.AssertEqual(t, http.StatusForbidden, rr.Code)
-
-	// Verify the metric was incremented
-	families := reg.Gather()
-	var found bool
-	for _, f := range families {
-		if f.Name == "csrf_rejected_total" {
-			for _, m := range f.Metrics {
-				if reason, ok := m.Labels["reason"]; ok && reason == "token_generation_failed" {
-					found = true
-					break
-				}
-			}
-		}
-	}
-	zhtest.AssertTrue(t, found)
+	zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+	zhtest.AssertTrue(t, called)
+	zhtest.AssertEqual(t, 0, generatorCalls)
 }
 
 // TestCSRF_DefaultTokenGenerator verifies that when TokenGenerator is not set (nil),
@@ -1102,7 +1066,7 @@ func TestCSRF_TokenResponseHeader(t *testing.T) {
 	zhtest.AssertNotEmpty(t, token)
 	zhtest.AssertEqual(t, token, cookieValue(rr, "csrf_token"))
 
-	// A validated mutation rotates the token and returns the new value.
+	// A validated mutation reuses the token and returns it in the header.
 	req = httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set(httpx.HeaderXCSRFToken, token)
 	req.AddCookie(&http.Cookie{Name: "csrf_token", Value: token})
@@ -1110,10 +1074,8 @@ func TestCSRF_TokenResponseHeader(t *testing.T) {
 	csrf.ServeHTTP(rr, req)
 
 	zhtest.AssertEqual(t, http.StatusOK, rr.Code)
-	rotated := rr.Header().Get(header)
-	zhtest.AssertNotEmpty(t, rotated)
-	zhtest.AssertNotEqual(t, token, rotated)
-	zhtest.AssertEqual(t, rotated, cookieValue(rr, "csrf_token"))
+	zhtest.AssertEqual(t, token, rr.Header().Get(header))
+	zhtest.AssertEqual(t, "", cookieValue(rr, "csrf_token"))
 }
 
 func TestCSRF_TokenResponseHeaderOnRejection(t *testing.T) {
@@ -1222,4 +1184,129 @@ func cookieValue(rr *httptest.ResponseRecorder, name string) string {
 		}
 	}
 	return ""
+}
+
+func TestCSRF_FormLookupIgnoresQuery(t *testing.T) {
+	token, err := generateToken(testHMACKey)
+	zhtest.AssertNoError(t, err)
+
+	mw := New(Config{
+		HMACKey:     testHMACKey,
+		TokenLookup: "form:_csrf",
+	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	// A token supplied only in the query string must not satisfy the form
+	// lookup.
+	req := httptest.NewRequest(http.MethodPost, "/?_csrf="+url.QueryEscape(token), strings.NewReader(""))
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationFormURLEncoded)
+	req.AddCookie(&http.Cookie{Name: "csrf_token", Value: token})
+	rr := httptest.NewRecorder()
+	mw.ServeHTTP(rr, req)
+	zhtest.AssertEqual(t, http.StatusForbidden, rr.Code)
+
+	// The same token in the request body is accepted.
+	body := url.Values{"_csrf": {token}}.Encode()
+	req = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationFormURLEncoded)
+	req.AddCookie(&http.Cookie{Name: "csrf_token", Value: token})
+	rr = httptest.NewRecorder()
+	mw.ServeHTTP(rr, req)
+	zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+}
+
+func TestCSRF_ShortHMACKeyPanics(t *testing.T) {
+	zhtest.AssertPanicContains(t, func() {
+		_ = New(Config{HMACKey: []byte("too-short")})
+	}, "at least 32 bytes")
+}
+
+func TestCSRF_NegativeMaxFormSizePanics(t *testing.T) {
+	zhtest.AssertPanicContains(t, func() {
+		_ = New(Config{HMACKey: testHMACKey, MaxFormSize: -1})
+	}, "MaxFormSize")
+}
+
+// countingReader tracks how many bytes the middleware reads from a form body.
+type countingReader struct {
+	remaining int64
+	read      int64
+}
+
+func (r *countingReader) Read(p []byte) (int, error) {
+	if r.remaining <= 0 {
+		return 0, io.EOF
+	}
+	n := min(int64(len(p)), r.remaining)
+	for i := range n {
+		p[i] = 'a'
+	}
+	r.remaining -= n
+	r.read += n
+	return int(n), nil
+}
+
+func TestCSRF_FormLookupBoundsBody(t *testing.T) {
+	const maxFormSize = 1024
+	body := &countingReader{remaining: 1 << 20}
+
+	mw := New(Config{
+		HMACKey:     testHMACKey,
+		TokenLookup: "form:_csrf",
+		MaxFormSize: maxFormSize,
+	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodPost, "/", body)
+	req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationFormURLEncoded)
+	rr := httptest.NewRecorder()
+	mw.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusForbidden, rr.Code)
+	// MaxBytesReader reads at most one byte past the limit to detect overflow.
+	zhtest.AssertTrue(t, body.read <= maxFormSize+1)
+}
+
+func TestCSRF_CustomTokenGeneratorAndValidator(t *testing.T) {
+	const customToken = "custom-token-value"
+	generator := func([]byte) (string, error) {
+		return customToken, nil
+	}
+	validator := func(cookieToken, requestToken string, _ []byte) bool {
+		return subtle.ConstantTimeCompare([]byte(cookieToken), []byte(requestToken)) == 1 &&
+			strings.HasPrefix(cookieToken, "custom-")
+	}
+
+	mw := New(Config{
+		HMACKey:        testHMACKey,
+		TokenGenerator: generator,
+		TokenValidator: validator,
+	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	// A safe request issues the custom token.
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rr := httptest.NewRecorder()
+	mw.ServeHTTP(rr, req)
+	zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+	zhtest.AssertEqual(t, customToken, cookieValue(rr, "csrf_token"))
+
+	// Matching cookie and request token pass the custom validator.
+	req = httptest.NewRequest(http.MethodPost, "/", nil)
+	req.Header.Set(httpx.HeaderXCSRFToken, customToken)
+	req.AddCookie(&http.Cookie{Name: "csrf_token", Value: customToken})
+	rr = httptest.NewRecorder()
+	mw.ServeHTTP(rr, req)
+	zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+
+	// A token the custom validator rejects is still rejected.
+	req = httptest.NewRequest(http.MethodPost, "/", nil)
+	req.Header.Set(httpx.HeaderXCSRFToken, "not-custom")
+	req.AddCookie(&http.Cookie{Name: "csrf_token", Value: customToken})
+	rr = httptest.NewRecorder()
+	mw.ServeHTTP(rr, req)
+	zhtest.AssertEqual(t, http.StatusForbidden, rr.Code)
 }
