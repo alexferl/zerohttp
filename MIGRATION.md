@@ -470,6 +470,25 @@ The new `storage/storagetest` package provides `Run`, `RunLocker`,
 reference, used a plain delete for `Unlock`, or shared mutable state without
 locking need to be updated to pass the suite.
 
+### Request logging
+
+`MaxBodySize` must be positive for body logging to run. Zero and negative values
+now disable body logging instead of capturing an unbounded response, and the
+body buffer never holds more than the configured limit.
+
+`client_ip` is now emitted, and configured fields are always present:
+`request_id` is logged as an empty string when the header is absent, and body
+fields are logged when body logging is active even if the body is empty.
+
+`uri` and `referer` redact the values of query parameters named in
+`SensitiveFields`. Body masking now preserves the rest of a JSON body, including
+formatting and number precision, handles nested objects and arrays, masks
+`key=value` bodies such as form data, and redacts truncated or malformed JSON
+entirely instead of logging it unmasked.
+
+Requests that panic are logged once with the request context before the panic
+continues. If no response was written, the logged status is 500.
+
 ### Server lifecycle
 
 `Start` now takes a context and is the only high-level entry point. It runs the

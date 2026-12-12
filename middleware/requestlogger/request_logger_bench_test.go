@@ -334,25 +334,17 @@ func BenchmarkRequestLogger_MaskSensitiveData(b *testing.B) {
 	}
 }
 
-// BenchmarkRequestLogger_MaskObject benchmarks the maskObject function directly
-func BenchmarkRequestLogger_MaskObject(b *testing.B) {
-	obj := map[string]any{
-		"username": "john",
-		"password": "secret123",
-		"email":    "john@example.com",
-		"nested": map[string]any{
-			"token": "abc123",
-			"data":  "value",
-		},
-	}
-
+// BenchmarkRequestLogger_MaskJSON benchmarks masking a JSON body directly.
+func BenchmarkRequestLogger_MaskJSON(b *testing.B) {
+	data := `{"username":"john","password":"secret123","email":"john@example.com",` +
+		`"nested":{"token":"abc123","data":"value"}}`
 	sensitiveFields := []string{"password", "token"}
 
 	b.ReportAllocs()
 	b.ResetTimer()
 
 	for b.Loop() {
-		maskObject(obj, sensitiveFields)
+		maskSensitiveData(data, sensitiveFields)
 	}
 }
 
