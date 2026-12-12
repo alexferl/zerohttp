@@ -25,7 +25,9 @@ type Config struct {
 	// Default: FNV
 	Algorithm Algorithm
 
-	// Weak determines if ETags should be prefixed with "W/".
+	// Weak determines if ETags should be prefixed with "W/". A HEAD response
+	// with no body always uses a weak ETag because its metadata cannot prove
+	// byte equality.
 	// Use a pointer to distinguish between "not set" and "explicitly set to false".
 	// Default: false
 	Weak *bool

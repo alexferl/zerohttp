@@ -40,28 +40,16 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
-			ifNoneMatch := r.Header.Get(httpx.HeaderIfNoneMatch)
-			ifMatch := r.Header.Get(httpx.HeaderIfMatch)
-			ifRange := r.Header.Get(httpx.HeaderIfRange)
-			rangeHeader := r.Header.Get(httpx.HeaderRange)
-
-			// Only generate ETags for GET and HEAD requests (for caching)
-			// But still check If-Match for state-changing methods
+			// Only GET and HEAD are buffered and validated here. A conditional
+			// write cannot be checked against the representation it is about to
+			// replace, so unsafe methods must enforce If-Match in the handler
+			// before mutating state.
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
-				// For PUT/PATCH/DELETE, check If-Match but don't generate/cache ETags
-				if ifMatch != "" {
-					// Pass through with a wrapper that checks If-Match
-					ew := newETagResponseWriter(w, c, "", ifMatch, "", "", reg)
-					defer ew.release()
-					next.ServeHTTP(ew, r)
-					ew.finalize()
-					return
-				}
 				next.ServeHTTP(w, r)
 				return
 			}
 
-			ew := newETagResponseWriter(w, c, ifNoneMatch, ifMatch, ifRange, rangeHeader, reg)
+			ew := newETagResponseWriter(w, c, r, reg)
 			defer ew.release()
 
 			next.ServeHTTP(ew, r)
@@ -162,7 +150,7 @@ func Matches(ifNoneMatch, etag string) bool {
 		return true
 	}
 
-	for et := range strings.SplitSeq(ifNoneMatch, ",") {
+	for _, et := range splitETags(ifNoneMatch) {
 		et = strings.TrimSpace(et)
 		// Compare weak ETags ignoring the W/ prefix
 		if strings.HasPrefix(et, "W/") && strings.HasPrefix(etag, "W/") {
@@ -186,4 +174,32 @@ func Matches(ifNoneMatch, etag string) bool {
 		}
 	}
 	return false
+}
+
+// splitETags splits a comma-separated entity-tag list, ignoring commas inside
+// quoted opaque tags.
+func splitETags(value string) []string {
+	var (
+		parts   []string
+		current strings.Builder
+		quoted  bool
+	)
+	for _, r := range value {
+		switch r {
+		case '"':
+			quoted = !quoted
+			current.WriteRune(r)
+		case ',':
+			if quoted {
+				current.WriteRune(r)
+				continue
+			}
+			parts = append(parts, current.String())
+			current.Reset()
+		default:
+			current.WriteRune(r)
+		}
+	}
+	parts = append(parts, current.String())
+	return parts
 }

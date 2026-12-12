@@ -424,6 +424,29 @@ parameters are ignored, and 205 responses are no longer compressed.
 `New` and `NewCompressor` panic when an encoder rejects the compression level
 instead of silently disabling compression.
 
+### ETag and conditional requests
+
+`etag` only buffers `GET` and `HEAD` responses. Unsafe methods with `If-Match`
+are passed through: the middleware cannot know the current validator before the
+handler mutates state, so conditional writes must be enforced by the handler.
+
+`If-Match` and `If-Range` now use strong comparison. Weak validators never
+match, and an `If-Match` that fails produces `412 Precondition Failed` without
+the handler's `Content-Length` or body. `If-None-Match` keeps the weak
+comparison used for cache validation.
+
+Range requests are applied to buffered `GET` and `HEAD` responses even without
+`If-Range`. `If-Range` accepts a strong ETag or a date compared with
+`Last-Modified`. Suffix ranges work, ranges ending past the content are clamped,
+and unsatisfiable ranges produce `416` with `Content-Range: bytes */N`. Multiple
+ranges fall back to the full response. Full responses advertise
+`Accept-Ranges: bytes`.
+
+A flushed response no longer receives an ETag for only the flushed prefix; the
+response is committed without an ETag and streamed. A bodyless `HEAD` response
+gets a weak ETag derived from its metadata; handlers that write the GET body
+receive the same content ETag as `GET`.
+
 ### OpenAPI generation
 
 `SchemaSet` now follows the actual `encoding/json` encoding. Types that
