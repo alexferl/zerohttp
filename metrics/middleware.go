@@ -99,8 +99,7 @@ type Middleware struct {
 	RoutePattern    func(r *http.Request) (string, bool)
 	CustomLabels    func(r *http.Request) map[string]string
 	customLabelKeys []string
-	mu              sync.Mutex
-	initialized     bool
+	initOnce        sync.Once
 }
 
 // NewMiddleware creates a new metrics middleware.
@@ -131,11 +130,13 @@ func NewMiddleware(cfg ...Config) func(http.Handler) http.Handler {
 		CustomLabels:    c.CustomLabels,
 	}
 
-	// Only initialize metrics immediately if CustomLabels is not set
-	// If CustomLabels is set, we'll initialize on first request when we know the label keys
+	// Only initialize metrics immediately if CustomLabels is not set.
+	// If CustomLabels is set, initialize on first request when the label keys
+	// are known.
 	if c.CustomLabels == nil {
-		mm.initMetrics(reg, nil)
-		mm.initialized = true
+		mm.initOnce.Do(func() {
+			mm.initMetrics(reg, nil)
+		})
 	}
 
 	return func(next http.Handler) http.Handler {
@@ -358,27 +359,19 @@ func (mm *Middleware) initMetrics(reg Registry, customLabelKeys []string) {
 }
 
 // ensureInitialized ensures metrics are initialized with custom label keys.
+// sync.Once provides the happens-before edge that makes the metrics fields and
+// customLabelKeys visible to every request goroutine.
 func (mm *Middleware) ensureInitialized(reg Registry, customLabels map[string]string) {
-	if mm.initialized {
-		return
-	}
+	mm.initOnce.Do(func() {
+		// Extract and sort custom label keys for consistent ordering
+		keys := make([]string, 0, len(customLabels))
+		for k := range customLabels {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
 
-	mm.mu.Lock()
-	defer mm.mu.Unlock()
-
-	if mm.initialized {
-		return
-	}
-
-	// Extract and sort custom label keys for consistent ordering
-	keys := make([]string, 0, len(customLabels))
-	for k := range customLabels {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	mm.initMetrics(reg, keys)
-	mm.initialized = true
+		mm.initMetrics(reg, keys)
+	})
 }
 
 // getCustomLabelValues returns custom label values in the same order as the keys.

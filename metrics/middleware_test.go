@@ -1,10 +1,12 @@
 package metrics
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -802,6 +804,57 @@ func TestMiddleware_CustomLabels(t *testing.T) {
 	// Check custom labels
 	zhtest.AssertEqual(t, "tenant-123", m.Labels["tenant"])
 	zhtest.AssertEqual(t, "us-east", m.Labels["region"])
+}
+
+func TestMiddleware_CustomLabels_ConcurrentFirstRequests(t *testing.T) {
+	reg := NewRegistry()
+	cfg := Config{
+		DurationBuckets: []float64{0.001},
+		SizeBuckets:     []float64{100},
+		PathLabelFunc:   func(p string) string { return p },
+		CustomLabels: func(r *http.Request) map[string]string {
+			return map[string]string{
+				"tenant": r.Header.Get("X-Tenant-ID"),
+				"region": "us-east",
+			}
+		},
+	}
+
+	middleware := newTestMiddleware(reg, cfg)
+	wrapped := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	// All requests race to perform the one-time metric initialization.
+	const requests = 64
+	var wg sync.WaitGroup
+	wg.Add(requests)
+	for i := range requests {
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest(http.MethodGet, "/test", nil)
+			req.Header.Set("X-Tenant-ID", fmt.Sprintf("tenant-%d", i%4))
+			rec := httptest.NewRecorder()
+			wrapped.ServeHTTP(rec, req)
+		}()
+	}
+	wg.Wait()
+
+	var found bool
+	for _, f := range reg.Gather() {
+		if f.Name != "http_requests_total" {
+			continue
+		}
+		found = true
+		zhtest.AssertEqual(t, 4, len(f.Metrics))
+		var total uint64
+		for _, m := range f.Metrics {
+			zhtest.AssertEqual(t, "us-east", m.Labels["region"])
+			total += m.Counter
+		}
+		zhtest.AssertEqual(t, uint64(requests), total)
+	}
+	zhtest.AssertTrue(t, found)
 }
 
 func TestMiddleware_PanicRecords500(t *testing.T) {

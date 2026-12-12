@@ -40,6 +40,27 @@
 //	    "endpoint")
 //	hist.WithLabelValues("/api/users").Observe(0.045)
 //
+// # Registration
+//
+// The first registration of a name fixes its type, label names, histogram
+// buckets, and HELP text. Later calls with the same schema return the existing
+// series. A name used by another type or registered with different labels or
+// buckets panics.
+//
+// Use [Registry.RegisterCounter], [Registry.RegisterGauge], or
+// [Registry.RegisterHistogram] to supply HELP text and report conflicts as
+// errors instead of panicking. They return [ErrDuplicateMetric],
+// [ErrMetricTypeConflict], [ErrLabelMismatch], or [ErrBucketMismatch].
+// [MetricFamily] values returned by [Registry.Gather] carry the registered HELP
+// text and label names.
+//
+// # Cardinality
+//
+// [RegistryConfig.MaxCardinality] bounds the unique label combinations per
+// metric. Once a metric reaches the limit, new combinations are dropped and
+// their handles are no-ops. Existing series are never evicted, so handles
+// returned earlier remain valid.
+//
 // # Configuration
 //
 // Customize metrics behavior:
