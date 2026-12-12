@@ -192,6 +192,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			next.ServeHTTP(recorder, r)
 
+			if recorder.Hijacked {
+				return
+			}
+
 			if recorder.cacheable && recorder.HasWritten && recorder.Status >= 200 && recorder.Status < 300 {
 				record := Record{
 					StatusCode: recorder.Status,
@@ -204,6 +208,12 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				if err := store.Set(storeCtx, cacheKey, record, c.TTL); err != nil {
 					log.FromContext(storeCtx).Error("Idempotency store set failed", "error", err)
 				}
+			}
+
+			// Persist before the client sees a success response. Responses that
+			// streamed because they exceeded MaxResponseSize were already sent.
+			if recorder.HasWritten {
+				recorder.Commit()
 			}
 		})
 	}
@@ -254,15 +264,12 @@ func (i *idempotencyResponseRecorder) WriteHeader(statusCode int) {
 			i.headers = append(i.headers, k, val)
 		}
 	}
-
-	i.ResponseWriter.WriteHeader(statusCode)
-	i.HeaderWritten = true
 }
 
-// Write captures the response body and forwards to the underlying ResponseWriter.
-// ReadFrom implements io.ReaderFrom through Write so the response size limit
-// and cacheability rules apply to io.Copy-based handlers too. The promoted
-// ResponseBuffer.ReadFrom would bypass them.
+// Write buffers the response so the record can be persisted before the client
+// sees it. ReadFrom implements io.ReaderFrom through Write so the response size
+// limit and cacheability rules apply to io.Copy-based handlers too. The
+// promoted ResponseBuffer.ReadFrom would bypass them.
 func (i *idempotencyResponseRecorder) ReadFrom(r io.Reader) (int64, error) {
 	return io.Copy(struct{ io.Writer }{i}, r)
 }
@@ -271,17 +278,34 @@ func (i *idempotencyResponseRecorder) Write(p []byte) (int, error) {
 	if !i.HasWritten {
 		i.WriteHeader(http.StatusOK)
 	}
-	// Buffer for caching and write through to client. Once the response
-	// exceeds MaxResponseSize, stop buffering and stream it without caching.
-	if i.cacheable {
-		if i.maxResponseSize > 0 && int64(i.Buf.Len()+len(p)) > i.maxResponseSize {
-			i.cacheable = false
-			i.Buf.Reset()
-		} else {
-			_, _ = i.Buf.Write(p)
-		}
+	if i.Hijacked || !i.Buffering {
+		return i.ResponseWriter.Write(p)
 	}
-	return i.ResponseWriter.Write(p)
+	// Once the response exceeds MaxResponseSize, stop buffering and stream it
+	// without caching.
+	if i.maxResponseSize > 0 && int64(i.Buf.Len()+len(p)) > i.maxResponseSize {
+		i.cacheable = false
+		i.Buffering = false
+		i.CommitHeader()
+		if i.Buf.Len() > 0 {
+			_, _ = i.ResponseWriter.Write(i.Buf.Bytes())
+			i.Buf.Reset()
+		}
+		return i.ResponseWriter.Write(p)
+	}
+	return i.Buf.Write(p)
+}
+
+// Flush commits the buffered response and flushes the underlying writer. A
+// flushed response is streamed and is not recorded for replay.
+func (i *idempotencyResponseRecorder) Flush() {
+	if i.Buffering {
+		i.cacheable = false
+		i.Commit()
+	}
+	if f, ok := i.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 // idempotencyCacheKey builds a length-prefixed digest of the request identity.

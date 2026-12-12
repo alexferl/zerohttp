@@ -583,7 +583,12 @@ func TestTimeout_EarlyHintsDoNotCommitFinalStatus(t *testing.T) {
 
 func newCaptureLogger() (*slogtest.Handler, *slog.Logger) {
 	handler := slogtest.New()
-	return handler, handler.Logger()
+	logger := handler.Logger()
+	// The middleware reads the request-scoped logger, falling back to
+	// slog.Default when the request carries none. Tests set the default so
+	// they can assert log output without wrapping every request.
+	slog.SetDefault(logger)
+	return handler, logger
 }
 
 func TestTimeout_FlushThenTimeoutDoesNotAppend(t *testing.T) {
@@ -647,7 +652,7 @@ func TestTimeout_CallerCancellationCommitsCompletedResponse(t *testing.T) {
 }
 
 func TestTimeout_LatePanicIsLogged(t *testing.T) {
-	capture, logger := newCaptureLogger()
+	capture, _ := newCaptureLogger()
 	panicked := make(chan struct{})
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
@@ -655,7 +660,7 @@ func TestTimeout_LatePanicIsLogged(t *testing.T) {
 		panic("late panic")
 	})
 
-	rec := zhtest.Serve(New(Config{Duration: 10 * time.Millisecond, Logger: logger})(handler),
+	rec := zhtest.Serve(New(Config{Duration: 10 * time.Millisecond})(handler),
 		zhtest.NewRequest(http.MethodGet, "/late").Build())
 	zhtest.AssertWith(t, rec).Status(http.StatusGatewayTimeout)
 

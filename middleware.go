@@ -1,8 +1,6 @@
 package zerohttp
 
 import (
-	"log/slog"
-
 	"go.zerohttp.dev/zerohttp/v2/middleware/recover"
 	"go.zerohttp.dev/zerohttp/v2/middleware/requestbodysize"
 	"go.zerohttp.dev/zerohttp/v2/middleware/requestid"
@@ -22,23 +20,15 @@ import (
 // body as the handler reads it. Placing the body limit inside body-capturing
 // middleware keeps http.MaxBytesReader authoritative: the handler reads through
 // it, so oversized bodies still fail with *http.MaxBytesError.
-func BuiltinMiddlewares(cfg Config, logger *slog.Logger) []MiddlewareFunc {
+func BuiltinMiddlewares(cfg Config) []MiddlewareFunc {
 	// Sync RequestID header configuration with Recover config
 	recoverConfig := cfg.Recover
 	recoverConfig.RequestIDHeader = cfg.RequestID.Header
-	if recoverConfig.Logger == nil {
-		recoverConfig.Logger = logger
-	}
-
-	requestLoggerConfig := cfg.RequestLogger
-	if requestLoggerConfig.Logger == nil {
-		requestLoggerConfig.Logger = logger
-	}
 
 	return []MiddlewareFunc{
 		requestid.New(cfg.RequestID),
 		recover.New(recoverConfig),
-		requestlogger.New(requestLoggerConfig),
+		requestlogger.New(cfg.RequestLogger),
 		securityheaders.New(cfg.SecurityHeaders),
 		requestbodysize.New(cfg.RequestBodySize),
 	}

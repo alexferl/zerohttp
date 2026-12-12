@@ -1,6 +1,7 @@
 package contenttype
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -289,7 +290,7 @@ func TestContentTypeIncludedPaths(t *testing.T) {
 	}
 }
 
-func TestContentType_AcceptPostListsAllTypes(t *testing.T) {
+func TestContentType_RejectionListsAllTypes(t *testing.T) {
 	middleware := New()
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -301,9 +302,15 @@ func TestContentType_AcceptPostListsAllTypes(t *testing.T) {
 	handler.ServeHTTP(rr, req)
 
 	zhtest.AssertEqual(t, http.StatusUnsupportedMediaType, rr.Code)
-	zhtest.AssertEqual(t,
-		"application/json, application/x-www-form-urlencoded, multipart/form-data",
-		rr.Header().Get(httpx.HeaderAcceptPost))
+	zhtest.AssertWith(t, rr).HeaderNotExists(httpx.HeaderAcceptPost)
+
+	var body map[string]any
+	zhtest.AssertNoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	zhtest.AssertEqual(t, []any{
+		"application/json",
+		"application/x-www-form-urlencoded",
+		"multipart/form-data",
+	}, body["supportedTypes"])
 }
 
 func TestContentTypeBothExcludedAndIncludedPathsPanics(t *testing.T) {

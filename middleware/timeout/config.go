@@ -1,7 +1,6 @@
 package timeout
 
 import (
-	"log/slog"
 	"net/http"
 	"slices"
 	"time"
@@ -27,11 +26,6 @@ type Config struct {
 	// response with a 504. Set to a negative value to buffer without limit.
 	// Default: 1MB
 	MaxBufferSize int64
-
-	// Logger receives panics that occur after the timeout response was
-	// returned. Before the timeout, panics propagate to the caller as usual.
-	// Default: nil (slog.Default() is used)
-	Logger *slog.Logger
 
 	// ExcludedPaths contains paths that skip timeout enforcement.
 	// Supports exact matches, prefixes (ending with /), and wildcards (ending with *).
@@ -80,9 +74,6 @@ func (c Config) withDefaults() Config {
 	}
 	if c.MaxBufferSize != 0 {
 		d.MaxBufferSize = c.MaxBufferSize
-	}
-	if c.Logger != nil {
-		d.Logger = c.Logger
 	}
 	if c.ExcludedPaths != nil {
 		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)

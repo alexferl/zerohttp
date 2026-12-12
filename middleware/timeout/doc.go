@@ -24,7 +24,8 @@
 //
 // A panic before the timeout propagates to the caller, so the recover
 // middleware can handle it. A panic after the timeout response is logged with
-// Config.Logger (default slog.Default) instead of being silently swallowed.
+// the request-scoped logger (default slog.Default) instead of being silently
+// swallowed.
 //
 // # Validation
 //

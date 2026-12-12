@@ -778,25 +778,15 @@ func TestRateLimitStandardHeadersDisabled(t *testing.T) {
 	}
 }
 
-func TestRateLimitUnknownHeaderStyleFallsBackToStandard(t *testing.T) {
-	middleware := New(Config{
-		Rate:           5,
-		Window:         time.Minute,
-		IncludeHeaders: new(true),
-		HeaderStyle:    "unknown",
+func TestRateLimitUnknownHeaderStylePanics(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		_ = New(Config{
+			Rate:           5,
+			Window:         time.Minute,
+			IncludeHeaders: new(true),
+			HeaderStyle:    "unknown",
+		})
 	})
-	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	req := zhtest.NewRequest(http.MethodGet, "/test").Build()
-	req.RemoteAddr = "127.0.0.1:12345"
-	w := zhtest.Serve(handler, req)
-
-	zhtest.AssertWith(t, w).
-		HeaderExists(httpx.HeaderRateLimitPolicy).
-		HeaderExists(httpx.HeaderRateLimit).
-		HeaderNotExists(httpx.HeaderRateLimitLimit).
-		HeaderNotExists(httpx.HeaderXRateLimitLimit)
 }
 
 func TestPolicyValue(t *testing.T) {

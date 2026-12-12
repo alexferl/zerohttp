@@ -1557,7 +1557,7 @@ func setupMiddleware(s *Server, c Config, registry metrics.Registry) {
 	}
 
 	if !c.DisableBuiltinMiddlewares {
-		middlewares = append(middlewares, BuiltinMiddlewares(c, s.logger)...)
+		middlewares = append(middlewares, BuiltinMiddlewares(c)...)
 	}
 
 	s.mu.Lock()

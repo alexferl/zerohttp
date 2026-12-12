@@ -43,7 +43,6 @@ func main() {
 	// Example with custom recover configuration
 	customApp := zh.New()
 	customApp.Use(recover.New(recover.Config{
-		Logger:           customApp.Logger(),
 		EnableStackTrace: new(false), // Disable stack traces
 		StackSize:        1024,       // Smaller stack buffer
 	}))

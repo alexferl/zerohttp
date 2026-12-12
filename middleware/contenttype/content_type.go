@@ -52,9 +52,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				!matchesAny(contentType, allowedPatterns) {
 				detail := problem.NewDetail(http.StatusUnsupportedMediaType, "Unsupported content type")
 				if len(allowedPatterns) > 0 {
-					// Accept-Post carries the full list of supported media
-					// ranges, not just the first configured type.
-					w.Header().Set(httpx.HeaderAcceptPost, strings.Join(allowedPatterns, ", "))
+					detail.Set("supportedTypes", allowedPatterns)
 				}
 				_ = detail.RenderAuto(w, r)
 				return

@@ -19,7 +19,6 @@ Use it standalone when you are not using `zh.New`:
 
 ```go
 app.Use(requestlogger.New(requestlogger.Config{
-    Logger: slog.Default(),
     Fields: []requestlogger.LogField{
         requestlogger.FieldMethod,
         requestlogger.FieldPath,
@@ -87,9 +86,12 @@ Cache background refreshes have no client request and are not logged.
 
 ## Configuration
 
+Logs use the request-scoped logger from `log.FromContext`, falling back to
+`slog.Default()`. The server populates the request context from
+`Config.Logger`.
+
 | Field | Default | Description |
 |---|---|---|
-| `Logger` | `slog.Default()` | Logger used to write request logs. |
 | `Enabled` | `true` | Turn logging off entirely |
 | `LogErrors` | `true` | Log handler errors. Pointer field; set `new(false)` to disable. |
 | `Fields` | all except bodies | Fields to include |

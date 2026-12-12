@@ -17,24 +17,19 @@ import (
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
+	"go.zerohttp.dev/zerohttp/v2/log"
 )
 
 // New creates a request logging middleware with the provided configuration.
-// The logger comes from [Config.Logger] and defaults to [slog.Default].
+// The logger comes from the request context ([log.FromContext]) and defaults
+// to [slog.Default].
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("requestlogger.New", cfg); ok {
 		c = user.WithDefaults()
 	}
 
-	logger := c.Logger
-	if logger == nil {
-		logger = slog.Default()
-	}
-
-	if len(c.ExcludedPaths) > 0 && len(c.IncludedPaths) > 0 {
-		panic("RequestLogger: cannot set both ExcludedPaths and IncludedPaths")
-	}
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "RequestLogger")
 
 	if c.Enabled != nil && !*c.Enabled {
 		return func(next http.Handler) http.Handler {
@@ -60,11 +55,9 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			for _, excludedPath := range c.ExcludedPaths {
-				if mwutil.PathMatches(mwutil.EscapedPath(r), excludedPath) {
-					next.ServeHTTP(w, r)
-					return
-				}
+			if !mwutil.ShouldProcessRequest(r, nil, c.ExcludedPaths) {
+				next.ServeHTTP(w, r)
+				return
 			}
 
 			// Cache background refreshes have no client request to log.
@@ -119,7 +112,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				logRequestConfig.LogRequestBody = requestBodyEnabled
 				logRequestConfig.LogResponseBody = responseBodyEnabled
 
-				Log(logger, logRequestConfig, fieldMap, r, statusCode, time.Since(start), requestBody, responseBody)
+				Log(log.FromContext(r.Context()), logRequestConfig, fieldMap, r, statusCode, time.Since(start), requestBody, responseBody)
 			}
 
 			// Log panic paths too. The deferred call is a no-op after a normal

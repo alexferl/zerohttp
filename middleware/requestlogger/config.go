@@ -1,7 +1,6 @@
 package requestlogger
 
 import (
-	"log/slog"
 	"net/http"
 	"slices"
 
@@ -31,10 +30,6 @@ const (
 
 // Config allows customization of request logging.
 type Config struct {
-	// Logger is the logger used to write request logs.
-	// Default: nil (slog.Default() is used)
-	Logger *slog.Logger
-
 	// Enabled determines if request logging is enabled at all.
 	// When false, no request logging occurs.
 	// Use a pointer to distinguish between "not set" and "explicitly set to false".
@@ -157,9 +152,6 @@ func DefaultConfig() Config {
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) WithDefaults() Config {
 	d := DefaultConfig()
-	if c.Logger != nil {
-		d.Logger = c.Logger
-	}
 	if c.Enabled != nil {
 		d.Enabled = zconfig.ClonePtr(c.Enabled)
 	}

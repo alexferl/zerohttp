@@ -47,7 +47,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	switch headerStyle {
 	case HeaderStyleLegacy, HeaderStyleStandard, HeaderStyleBoth:
 	default:
-		headerStyle = HeaderStyleStandard
+		panic("cache: unknown header style " + string(headerStyle))
 	}
 
 	// Resolve the status header name(s). An empty primary name disables cache

@@ -134,8 +134,7 @@ type Config struct {
 	IncludeHeaders *bool
 
 	// HeaderStyle selects which rate limit headers are sent when
-	// IncludeHeaders is true. Unknown values fall back to
-	// HeaderStyleStandard.
+	// IncludeHeaders is true. Unknown values panic.
 	// Default: HeaderStyleStandard
 	HeaderStyle HeaderStyle
 

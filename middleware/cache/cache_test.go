@@ -572,13 +572,10 @@ func TestCache_CacheStatusHeader(t *testing.T) {
 		zhtest.AssertEmpty(t, w.Header().Get(httpx.HeaderCacheStatus))
 	})
 
-	t.Run("unknown style falls back to standard", func(t *testing.T) {
-		cacheMiddleware := New(Config{DefaultTTL: time.Minute, HeaderStyle: "bogus"})
-
-		w := httptest.NewRecorder()
-		cacheMiddleware(handler).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/test", nil))
-		assertCacheStatus(t, w.Header(), "fwd=miss")
-		zhtest.AssertEmpty(t, w.Header().Get(httpx.HeaderXCache))
+	t.Run("unknown style panics", func(t *testing.T) {
+		zhtest.AssertPanic(t, func() {
+			_ = New(Config{DefaultTTL: time.Minute, HeaderStyle: "bogus"})
+		})
 	})
 
 	t.Run("disabled header", func(t *testing.T) {

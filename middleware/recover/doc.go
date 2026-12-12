@@ -10,10 +10,8 @@
 //	// Use defaults
 //	app.Use(recover.New())
 //
-//	// Custom logger
-//	app.Use(recover.New(recover.Config{
-//	    Logger: myLogger,
-//	}))
+// Panics are logged through the request-scoped logger from [log.FromContext],
+// which the server populates from its own Logger configuration.
 //
 // # Disable Stack Traces
 //
