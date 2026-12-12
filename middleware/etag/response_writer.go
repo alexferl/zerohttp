@@ -453,7 +453,7 @@ func (ew *etagResponseWriter) applyRange(etag string) bool {
 		return false
 	}
 
-	size := int64(ew.Buf.Len())
+	size := ew.Buf.Len()
 	start, end, valid, satisfiable := parseByteRange(spec, size)
 	if !valid {
 		// Malformed ranges are ignored and the full representation is sent.
@@ -471,13 +471,13 @@ func (ew *etagResponseWriter) applyRange(etag string) bool {
 	}
 
 	ew.ResponseWriter.Header().Set(httpx.HeaderContentRange, fmt.Sprintf("bytes %d-%d/%d", start, end, size))
-	ew.ResponseWriter.Header().Set(httpx.HeaderContentLength, strconv.FormatInt(end-start+1, 10))
+	ew.ResponseWriter.Header().Set(httpx.HeaderContentLength, strconv.Itoa(end-start+1))
 	if !ew.HeaderWritten {
 		ew.ResponseWriter.WriteHeader(http.StatusPartialContent)
 		ew.HeaderWritten = true
 	}
 	if !ew.isHeadRequest {
-		_, _ = ew.ResponseWriter.Write(ew.Buf.Bytes()[int(start) : int(end)+1])
+		_, _ = ew.ResponseWriter.Write(ew.Buf.Bytes()[start : end+1])
 	}
 	ew.recordMetrics(http.StatusPartialContent)
 	return true
@@ -486,7 +486,7 @@ func (ew *etagResponseWriter) applyRange(etag string) bool {
 // parseByteRange parses one byte-range-spec. valid is false when the syntax is
 // malformed and the range should be ignored. satisfiable is false when the
 // range is syntactically valid but cannot be served.
-func parseByteRange(spec string, size int64) (start, end int64, valid, satisfiable bool) {
+func parseByteRange(spec string, size int) (start, end int, valid, satisfiable bool) {
 	first, last, ok := strings.Cut(spec, "-")
 	if !ok {
 		return 0, 0, false, false
@@ -495,7 +495,7 @@ func parseByteRange(spec string, size int64) (start, end int64, valid, satisfiab
 	last = strings.TrimSpace(last)
 
 	if first == "" {
-		suffix, err := strconv.ParseInt(last, 10, 64)
+		suffix, err := strconv.Atoi(last)
 		if err != nil || suffix < 0 {
 			return 0, 0, false, false
 		}
@@ -508,7 +508,7 @@ func parseByteRange(spec string, size int64) (start, end int64, valid, satisfiab
 		return size - suffix, size - 1, true, true
 	}
 
-	firstPos, err := strconv.ParseInt(first, 10, 64)
+	firstPos, err := strconv.Atoi(first)
 	if err != nil || firstPos < 0 {
 		return 0, 0, false, false
 	}
@@ -519,7 +519,7 @@ func parseByteRange(spec string, size int64) (start, end int64, valid, satisfiab
 		return firstPos, size - 1, true, true
 	}
 
-	lastPos, err := strconv.ParseInt(last, 10, 64)
+	lastPos, err := strconv.Atoi(last)
 	if err != nil || lastPos < 0 {
 		return 0, 0, false, false
 	}
