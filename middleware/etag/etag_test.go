@@ -603,17 +603,159 @@ func TestETag_Range_InvalidRange(t *testing.T) {
 	handler.ServeHTTP(rec1, req1)
 	etag := rec1.Header().Get(httpx.HeaderETag)
 
-	// Range request with invalid range (start > end)
+	// Range request with an unsatisfiable range (beyond content length)
 	req2 := httptest.NewRequest(http.MethodGet, "/", nil)
 	req2.Header.Set(httpx.HeaderIfRange, etag)
 	req2.Header.Set("Range", "bytes=20-30") // Beyond content length
 	rec2 := httptest.NewRecorder()
 	handler.ServeHTTP(rec2, req2)
 
-	// Should fall back to 200 with full content
 	zhtest.AssertWith(t, rec2).
-		Status(http.StatusOK).
-		Body("0123456789")
+		Status(http.StatusRequestedRangeNotSatisfiable).
+		Header(httpx.HeaderContentRange, "bytes */10").
+		Body("")
+}
+
+func TestETag_Range_WithoutIfRange(t *testing.T) {
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("0123456789"))
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(httpx.HeaderRange, "bytes=0-4")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertWith(t, rec).
+		Status(http.StatusPartialContent).
+		Body("01234").
+		Header(httpx.HeaderContentRange, "bytes 0-4/10")
+}
+
+func TestETag_Range_WeakIfRangeFallsBackToFull(t *testing.T) {
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("0123456789"))
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(httpx.HeaderRange, "bytes=0-4")
+	req.Header.Set(httpx.HeaderIfRange, `W/"something"`)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("0123456789")
+}
+
+func TestETag_Range_DateIfRange(t *testing.T) {
+	modTime := time.Date(2015, 10, 21, 7, 28, 0, 0, time.UTC)
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderLastModified, modTime.Format(http.TimeFormat))
+		_, _ = w.Write([]byte("0123456789"))
+	}))
+
+	tests := []struct {
+		name         string
+		ifRange      time.Time
+		expectStatus int
+	}{
+		{"equal date serves range", modTime, http.StatusPartialContent},
+		{"later date serves range", modTime.Add(time.Hour), http.StatusPartialContent},
+		{"earlier date serves full", modTime.Add(-time.Hour), http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set(httpx.HeaderRange, "bytes=0-4")
+			req.Header.Set(httpx.HeaderIfRange, tt.ifRange.Format(http.TimeFormat))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			zhtest.AssertWith(t, rec).Status(tt.expectStatus)
+		})
+	}
+}
+
+func TestETag_Range_SuffixAndClamping(t *testing.T) {
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("0123456789"))
+	}))
+
+	tests := []struct {
+		name        string
+		rangeHeader string
+		body        string
+		contentRng  string
+	}{
+		{"suffix range", "bytes=-4", "6789", "bytes 6-9/10"},
+		{"end clamped to size", "bytes=5-999", "56789", "bytes 5-9/10"},
+		{"whole representation", "bytes=0-", "0123456789", "bytes 0-9/10"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set(httpx.HeaderRange, tt.rangeHeader)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			zhtest.AssertWith(t, rec).
+				Status(http.StatusPartialContent).
+				Body(tt.body).
+				Header(httpx.HeaderContentRange, tt.contentRng)
+		})
+	}
+}
+
+func TestETag_Range_MultipleRangesServeFull(t *testing.T) {
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("0123456789"))
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(httpx.HeaderRange, "bytes=0-1,4-5")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("0123456789")
+}
+
+func TestETag_Range_HEAD(t *testing.T) {
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("0123456789"))
+	}))
+
+	req := httptest.NewRequest(http.MethodHead, "/", nil)
+	req.Header.Set(httpx.HeaderRange, "bytes=2-5")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertWith(t, rec).
+		Status(http.StatusPartialContent).
+		Header(httpx.HeaderContentRange, "bytes 2-5/10").
+		Header(httpx.HeaderContentLength, "4").
+		Body("")
+}
+
+func TestETag_HEAD_NoBodyStillGetsWeakETag(t *testing.T) {
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodHead, "/", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	etag := rec.Header().Get(httpx.HeaderETag)
+	zhtest.AssertTrue(t, strings.HasPrefix(etag, "W/"))
+
+	// Revalidation uses the weak validator.
+	req2 := httptest.NewRequest(http.MethodHead, "/", nil)
+	req2.Header.Set(httpx.HeaderIfNoneMatch, etag)
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, req2)
+	zhtest.AssertWith(t, rec2).Status(http.StatusNotModified)
 }
 
 // If-Match tests (412 Precondition Failed)
@@ -629,13 +771,13 @@ func TestETag_IfMatch_Matches(t *testing.T) {
 	handler.ServeHTTP(rec1, req1)
 	etag := rec1.Header().Get(httpx.HeaderETag)
 
-	// Request with matching If-Match should succeed
-	req2 := httptest.NewRequest(http.MethodPut, "/", nil)
-	req2.Header.Set("If-Match", etag)
+	// A conditional GET with a matching If-Match should succeed.
+	req2 := httptest.NewRequest(http.MethodGet, "/", nil)
+	req2.Header.Set(httpx.HeaderIfMatch, etag)
 	rec2 := httptest.NewRecorder()
 	handler.ServeHTTP(rec2, req2)
 
-	zhtest.AssertWith(t, rec2).Status(http.StatusOK)
+	zhtest.AssertWith(t, rec2).Status(http.StatusOK).Body("hello world")
 }
 
 func TestETag_IfMatch_DoesNotMatch(t *testing.T) {
@@ -643,13 +785,52 @@ func TestETag_IfMatch_DoesNotMatch(t *testing.T) {
 		_, _ = w.Write([]byte("hello world"))
 	}))
 
-	// Request with non-matching If-Match should return 412
-	req := httptest.NewRequest(http.MethodPut, "/", nil)
+	// Request with non-matching If-Match should return 412.
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set(httpx.HeaderIfMatch, `"old-etag"`)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
 	zhtest.AssertWith(t, rec).Status(http.StatusPreconditionFailed)
+}
+
+func TestETag_IfMatch_412DropsContentLength(t *testing.T) {
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentLength, "11")
+		_, _ = w.Write([]byte("hello world"))
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(httpx.HeaderIfMatch, `"old-etag"`)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertWith(t, rec).
+		Status(http.StatusPreconditionFailed).
+		HeaderNotExists(httpx.HeaderContentLength).
+		Body("")
+}
+
+func TestETag_IfMatch_WeakNeverMatches(t *testing.T) {
+	handler := New(Config{Weak: new(true)})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("hello world"))
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(httpx.HeaderIfMatch, "*")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	etag := rec.Header().Get(httpx.HeaderETag)
+	zhtest.AssertTrue(t, strings.HasPrefix(etag, "W/"))
+
+	// The same weak validator cannot satisfy If-Match.
+	req2 := httptest.NewRequest(http.MethodGet, "/", nil)
+	req2.Header.Set(httpx.HeaderIfMatch, etag)
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, req2)
+
+	zhtest.AssertWith(t, rec2).Status(http.StatusPreconditionFailed)
 }
 
 func TestETag_IfMatch_Wildcard(t *testing.T) {
@@ -658,7 +839,7 @@ func TestETag_IfMatch_Wildcard(t *testing.T) {
 	}))
 
 	// Request with If-Match: * should succeed if resource exists
-	req := httptest.NewRequest(http.MethodPut, "/", nil)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set(httpx.HeaderIfMatch, "*")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -707,17 +888,16 @@ func TestETag_Flush(t *testing.T) {
 
 // TestETag_FlushPreventsDoubleWrite verifies that calling Flush() during request
 // handling doesn't cause the response body to be written twice when finalize()
-// is called after next.ServeHTTP(). This was a bug where templ components
-// triggering Flush() would result in duplicate output.
+// is called after next.ServeHTTP(). A flushed response is streaming, so it
+// cannot carry an ETag for the complete representation.
 func TestETag_FlushPreventsDoubleWrite(t *testing.T) {
 	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("hello world"))
-		// Flush triggers finalize() when there's buffered data
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
-		// After handler returns, middleware calls finalize() again
-		// This should not write the body a second time
+		// After handler returns, middleware calls finalize() again.
+		// This should not write the body a second time.
 	}))
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -729,8 +909,27 @@ func TestETag_FlushPreventsDoubleWrite(t *testing.T) {
 	expected := "hello world"
 	zhtest.AssertEqual(t, expected, body)
 
-	// Also verify the ETag was generated correctly
-	zhtest.AssertNotEmpty(t, rec.Header().Get(httpx.HeaderETag))
+	// The flushed prefix is not the complete representation, so no ETag.
+	zhtest.AssertEmpty(t, rec.Header().Get(httpx.HeaderETag))
+}
+
+// TestETag_FlushDoesNotHashPrefix verifies that a flush after a partial write
+// does not commit an ETag describing only the prefix.
+func TestETag_FlushDoesNotHashPrefix(t *testing.T) {
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("hello"))
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		_, _ = w.Write([]byte(" world"))
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertEqual(t, "hello world", rec.Body.String())
+	zhtest.AssertEmpty(t, rec.Header().Get(httpx.HeaderETag))
 }
 
 // Range parsing edge cases
@@ -829,7 +1028,7 @@ func TestETag_NilSkipStatusCodes(t *testing.T) {
 	// Manually create middleware with nil maps
 	handler := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ew := newETagResponseWriter(w, cfg, "", "", "", "", nil)
+			ew := newETagResponseWriter(w, cfg, r, nil)
 			defer ew.release()
 			next.ServeHTTP(ew, r)
 			ew.finalize()
@@ -953,6 +1152,10 @@ func TestETagMatches_ExactMatches(t *testing.T) {
 		{"no match", `"abc"`, `"def"`, false},
 		{"weak no match", `W/"abc"`, `W/"def"`, false},
 		{"wildcard", `*`, `"anything"`, true},
+		{"list match", `"def", "abc"`, `"abc"`, true},
+		{"comma inside tag", `"a,b"`, `"a,b"`, true},
+		{"comma inside tag in list", `"x", "a,b"`, `"a,b"`, true},
+		{"comma inside tag does not split", `"a,b"`, `"a"`, false},
 	}
 
 	for _, tt := range tests {
@@ -976,21 +1179,23 @@ func TestETag_ExcludedPaths_PrefixMatch(t *testing.T) {
 	zhtest.AssertEmpty(t, rec.Header().Get(httpx.HeaderETag))
 }
 
-func TestETag_POSTWithIfMatch(t *testing.T) {
-	// POST requests with non-matching If-Match should return 412
+func TestETag_UNSAFEWithIfMatchIsNotEvaluated(t *testing.T) {
+	// A middleware cannot know the current validator before an unsafe method
+	// runs, so it must not check If-Match after the handler mutated state.
+	handlerRan := false
 	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlerRan = true
 		_, _ = w.Write([]byte("result"))
 	}))
 
-	// POST with non-matching If-Match should fail with 412
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set(httpx.HeaderIfMatch, `"some-etag"`)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	// The ETag is generated, then compared against If-Match
-	// Since they don't match, we get 412
-	zhtest.AssertWith(t, rec).Status(http.StatusPreconditionFailed)
+	zhtest.AssertTrue(t, handlerRan)
+	zhtest.AssertWith(t, rec).Status(http.StatusOK).Body("result")
+	zhtest.AssertEmpty(t, rec.Header().Get(httpx.HeaderETag))
 }
 
 func TestETag_NilConfigMaps(t *testing.T) {
@@ -1005,7 +1210,7 @@ func TestETag_NilConfigMaps(t *testing.T) {
 
 	handler := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ew := newETagResponseWriter(w, cfg, "", "", "", "", nil)
+			ew := newETagResponseWriter(w, cfg, r, nil)
 			defer ew.release()
 			next.ServeHTTP(ew, r)
 			ew.finalize()
@@ -1088,8 +1293,8 @@ func TestETag_DELETEWithoutIfMatch(t *testing.T) {
 	zhtest.AssertWith(t, rec).Status(http.StatusNoContent)
 }
 
-func TestETag_IfMatchWildcard(t *testing.T) {
-	// If-Match: * should succeed for any existing resource
+func TestETag_IfMatchWildcard_UnsafePassThrough(t *testing.T) {
+	// Unsafe methods are not buffered, so If-Match is left to the handler.
 	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("resource exists"))
 	}))
@@ -1099,7 +1304,6 @@ func TestETag_IfMatchWildcard(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	// Should succeed since resource exists (handler writes content)
 	zhtest.AssertWith(t, rec).Status(http.StatusOK)
 }
 
@@ -1116,7 +1320,7 @@ func TestETag_NilSkipContentTypes(t *testing.T) {
 
 	handler := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ew := newETagResponseWriter(w, cfg, "", "", "", "", nil)
+			ew := newETagResponseWriter(w, cfg, r, nil)
 			defer ew.release()
 			next.ServeHTTP(ew, r)
 			ew.finalize()
