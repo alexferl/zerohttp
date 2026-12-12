@@ -1,35 +1,49 @@
 package mtls
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+// crlState is an immutable snapshot of a parsed revocation list. Requests read
+// the current snapshot atomically, so a reload never blocks certificate checks.
+type crlState struct {
+	revoked    map[string]struct{}
+	nextUpdate time.Time
+}
 
 // crlChecker holds the parsed revocation list and reloads it from disk when
 // the file changes.
 type crlChecker struct {
-	path         string
-	interval     time.Duration
-	allowExpired bool
+	path            string
+	interval        time.Duration
+	allowExpired    bool
+	issuers         []*x509.Certificate
+	allowUnverified bool
 
-	mu         sync.Mutex
-	revoked    map[string]struct{}
-	nextUpdate time.Time
-	modTime    time.Time
-	size       int64
-	lastCheck  time.Time
+	state     atomic.Pointer[crlState]
+	lastCheck atomic.Int64
+
+	reloadMu sync.Mutex
+	hash     [sha256.Size]byte
 }
 
 func newCRLChecker(c Config) *crlChecker {
 	checker := &crlChecker{
-		path:         c.CRLFile,
-		interval:     c.CRLReloadInterval,
-		allowExpired: c.AllowExpiredCRL,
+		path:            c.CRLFile,
+		interval:        c.CRLReloadInterval,
+		allowExpired:    c.AllowExpiredCRL,
+		issuers:         c.CRLIssuers,
+		allowUnverified: c.AllowUnverifiedCRL,
 	}
 
 	var data []byte
@@ -39,25 +53,30 @@ func newCRLChecker(c Config) *crlChecker {
 		if err != nil {
 			panic(fmt.Sprintf("mtls: read CRL file: %v", err))
 		}
-		if info, err := os.Stat(c.CRLFile); err == nil {
-			checker.modTime = info.ModTime()
-			checker.size = info.Size()
-		}
 	} else {
 		data = c.CRL
 	}
 
-	if err := checker.load(data); err != nil {
+	state, err := checker.load(data)
+	if err != nil {
 		panic(fmt.Sprintf("mtls: parse CRL: %v", err))
 	}
+	checker.state.Store(state)
+	checker.hash = sha256.Sum256(data)
 
 	return checker
 }
 
-func (c *crlChecker) load(data []byte) error {
+func (c *crlChecker) load(data []byte) (*crlState, error) {
 	crl, err := parseCRL(data)
 	if err != nil {
-		return err
+		return nil, err
+	}
+
+	if !c.allowUnverified {
+		if err := verifyCRLIssuer(crl, c.issuers); err != nil {
+			return nil, err
+		}
 	}
 
 	revoked := make(map[string]struct{}, len(crl.RevokedCertificateEntries))
@@ -67,62 +86,93 @@ func (c *crlChecker) load(data []byte) error {
 		}
 	}
 
-	c.revoked = revoked
-	c.nextUpdate = crl.NextUpdate
-	return nil
+	return &crlState{
+		revoked:    revoked,
+		nextUpdate: crl.NextUpdate,
+	}, nil
+}
+
+// verifyCRLIssuer checks that the CRL issuer name matches a configured issuer
+// and that the CRL signature verifies against that issuer's public key.
+func verifyCRLIssuer(crl *x509.RevocationList, issuers []*x509.Certificate) error {
+	for _, issuer := range issuers {
+		if issuer == nil {
+			continue
+		}
+		if !bytes.Equal(crl.RawIssuer, issuer.RawSubject) {
+			continue
+		}
+		if err := crl.CheckSignatureFrom(issuer); err != nil {
+			continue
+		}
+		return nil
+	}
+	return errors.New("CRL issuer or signature does not match a configured issuer")
 }
 
 // check reports whether serial is revoked or the CRL has expired. It reloads
 // the CRL from disk when the configured interval has elapsed and the file
-// changed.
+// contents changed.
 func (c *crlChecker) check(now time.Time, serial *big.Int) (revoked, expired bool) {
 	c.refresh(now)
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	state := c.state.Load()
+	if state == nil {
+		return false, false
+	}
 
-	if !c.allowExpired && !c.nextUpdate.IsZero() && now.After(c.nextUpdate) {
+	if !c.allowExpired && !state.nextUpdate.IsZero() && now.After(state.nextUpdate) {
 		return false, true
 	}
 
 	if serial == nil {
 		return false, false
 	}
-	_, revoked = c.revoked[serial.String()]
+	_, revoked = state.revoked[serial.String()]
 	return revoked, false
 }
 
+// refresh reloads the CRL when the interval has elapsed and the file contents
+// changed. Requests read the published snapshot without taking reloadMu, and a
+// reload already in progress is skipped instead of blocking the request.
 func (c *crlChecker) refresh(now time.Time) {
 	if c.path == "" || c.interval < 0 {
 		return
 	}
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	last := c.lastCheck.Load()
+	if last != 0 && now.Sub(time.Unix(0, last)) < c.interval {
+		return
+	}
+	if !c.reloadMu.TryLock() {
+		return
+	}
+	defer c.reloadMu.Unlock()
 
-	if !c.lastCheck.IsZero() && now.Sub(c.lastCheck) < c.interval {
+	last = c.lastCheck.Load()
+	if last != 0 && now.Sub(time.Unix(0, last)) < c.interval {
 		return
 	}
-	c.lastCheck = now
-
-	info, err := os.Stat(c.path)
-	if err != nil {
-		return
-	}
-	if info.ModTime().Equal(c.modTime) && info.Size() == c.size {
-		return
-	}
+	c.lastCheck.Store(now.UnixNano())
 
 	data, err := os.ReadFile(c.path)
 	if err != nil {
 		return
 	}
-	if err := c.load(data); err != nil {
+
+	// Compare contents instead of modtime and size so a same-size rewrite
+	// within the filesystem timestamp granularity is still detected.
+	sum := sha256.Sum256(data)
+	if sum == c.hash {
 		return
 	}
 
-	c.modTime = info.ModTime()
-	c.size = info.Size()
+	state, err := c.load(data)
+	if err != nil {
+		return
+	}
+	c.hash = sum
+	c.state.Store(state)
 }
 
 func parseCRL(data []byte) (*x509.RevocationList, error) {

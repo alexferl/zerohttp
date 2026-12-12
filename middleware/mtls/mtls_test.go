@@ -2,7 +2,9 @@ package mtls
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
@@ -11,8 +13,10 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,9 +24,14 @@ import (
 )
 
 func testClientCert(serial int64) *x509.Certificate {
+	now := time.Now()
 	return &x509.Certificate{
 		SerialNumber: big.NewInt(serial),
 		Subject:      pkix.Name{CommonName: "client"},
+		NotBefore:    now.Add(-time.Hour),
+		NotAfter:     now.Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	}
 }
 
@@ -37,13 +46,23 @@ func testRequest(cert *x509.Certificate, verified bool) *http.Request {
 	return req
 }
 
-func testCRL(t *testing.T, nextUpdate time.Time, revoked ...int64) []byte {
+type testCA struct {
+	cert *x509.Certificate
+	key  crypto.Signer
+}
+
+func newTestCA(t *testing.T) *testCA {
 	t.Helper()
 
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	zhtest.AssertNoError(t, err)
+	return newTestCAWithKey(t, key)
+}
 
-	caTemplate := &x509.Certificate{
+func newTestCAWithKey(t *testing.T, key crypto.Signer) *testCA {
+	t.Helper()
+
+	template := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
 		Subject:               pkix.Name{CommonName: "Test CA"},
 		NotBefore:             time.Now().Add(-time.Hour),
@@ -53,11 +72,21 @@ func testCRL(t *testing.T, nextUpdate time.Time, revoked ...int64) []byte {
 		IsCA:                  true,
 	}
 
-	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &key.PublicKey, key)
+	caDER, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
 	zhtest.AssertNoError(t, err)
 
 	ca, err := x509.ParseCertificate(caDER)
 	zhtest.AssertNoError(t, err)
+
+	return &testCA{cert: ca, key: key}
+}
+
+func (ca *testCA) issuers() []*x509.Certificate {
+	return []*x509.Certificate{ca.cert}
+}
+
+func (ca *testCA) crl(t *testing.T, nextUpdate time.Time, revoked ...int64) []byte {
+	t.Helper()
 
 	entries := make([]x509.RevocationListEntry, 0, len(revoked))
 	for _, serial := range revoked {
@@ -72,7 +101,7 @@ func testCRL(t *testing.T, nextUpdate time.Time, revoked ...int64) []byte {
 		ThisUpdate:                nextUpdate.Add(-time.Hour),
 		NextUpdate:                nextUpdate,
 		RevokedCertificateEntries: entries,
-	}, ca, key)
+	}, ca.cert, ca.key)
 	zhtest.AssertNoError(t, err)
 
 	return pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: crlDER})
@@ -147,11 +176,12 @@ func TestMTLS_AllowUnverified(t *testing.T) {
 }
 
 func TestMTLS_RevokedCertificate(t *testing.T) {
-	crl := testCRL(t, time.Now().Add(time.Hour), 7)
+	ca := newTestCA(t)
+	crl := ca.crl(t, time.Now().Add(time.Hour), 7)
 
 	handler := &certHandler{}
 	req := testRequest(testClientCert(7), true)
-	w := zhtest.TestMiddlewareWithHandler(New(Config{CRL: crl}), handler, req)
+	w := zhtest.TestMiddlewareWithHandler(New(Config{CRL: crl, CRLIssuers: ca.issuers()}), handler, req)
 
 	zhtest.AssertWith(t, w).Status(http.StatusForbidden)
 	zhtest.AssertWith(t, w).ProblemDetailDetail("client certificate revoked")
@@ -159,29 +189,31 @@ func TestMTLS_RevokedCertificate(t *testing.T) {
 
 	handler = &certHandler{}
 	req = testRequest(testClientCert(8), true)
-	w = zhtest.TestMiddlewareWithHandler(New(Config{CRL: crl}), handler, req)
+	w = zhtest.TestMiddlewareWithHandler(New(Config{CRL: crl, CRLIssuers: ca.issuers()}), handler, req)
 
 	zhtest.AssertWith(t, w).Status(http.StatusOK)
 	zhtest.AssertTrue(t, handler.called)
 }
 
 func TestMTLS_DERCRL(t *testing.T) {
-	pemCRL := testCRL(t, time.Now().Add(time.Hour), 7)
+	ca := newTestCA(t)
+	pemCRL := ca.crl(t, time.Now().Add(time.Hour), 7)
 	block, _ := pem.Decode(pemCRL)
 
 	handler := &certHandler{}
 	req := testRequest(testClientCert(7), true)
-	w := zhtest.TestMiddlewareWithHandler(New(Config{CRL: block.Bytes}), handler, req)
+	w := zhtest.TestMiddlewareWithHandler(New(Config{CRL: block.Bytes, CRLIssuers: ca.issuers()}), handler, req)
 
 	zhtest.AssertWith(t, w).Status(http.StatusForbidden)
 }
 
 func TestMTLS_ExpiredCRL(t *testing.T) {
-	crl := testCRL(t, time.Now().Add(-time.Hour), 7)
+	ca := newTestCA(t)
+	crl := ca.crl(t, time.Now().Add(-time.Hour), 7)
 
 	handler := &certHandler{}
 	req := testRequest(testClientCert(8), true)
-	w := zhtest.TestMiddlewareWithHandler(New(Config{CRL: crl}), handler, req)
+	w := zhtest.TestMiddlewareWithHandler(New(Config{CRL: crl, CRLIssuers: ca.issuers()}), handler, req)
 
 	zhtest.AssertWith(t, w).Status(http.StatusForbidden)
 	zhtest.AssertWith(t, w).ProblemDetailDetail("client certificate revocation list expired")
@@ -191,6 +223,7 @@ func TestMTLS_ExpiredCRL(t *testing.T) {
 	req = testRequest(testClientCert(8), true)
 	w = zhtest.TestMiddlewareWithHandler(New(Config{
 		CRL:             crl,
+		CRLIssuers:      ca.issuers(),
 		AllowExpiredCRL: true,
 	}), handler, req)
 
@@ -209,10 +242,12 @@ func TestMTLS_CRLFileReload(t *testing.T) {
 	}
 
 	base := time.Now().Add(-time.Hour)
-	writeCRL(testCRL(t, time.Now().Add(time.Hour), 7), base)
+	ca := newTestCA(t)
+	writeCRL(ca.crl(t, time.Now().Add(time.Hour), 7), base)
 
 	middleware := New(Config{
 		CRLFile:           path,
+		CRLIssuers:        ca.issuers(),
 		CRLReloadInterval: time.Nanosecond,
 	})
 
@@ -222,7 +257,7 @@ func TestMTLS_CRLFileReload(t *testing.T) {
 	zhtest.AssertFalse(t, handler.called)
 
 	// Replace the CRL: serial 7 is no longer revoked, serial 8 is.
-	writeCRL(testCRL(t, time.Now().Add(time.Hour), 8), base.Add(time.Minute))
+	writeCRL(ca.crl(t, time.Now().Add(time.Hour), 8), base.Add(time.Minute))
 
 	handler = &certHandler{}
 	w = zhtest.TestMiddlewareWithHandler(middleware, handler, testRequest(testClientCert(7), true))
@@ -237,11 +272,11 @@ func TestMTLS_CRLFileReload(t *testing.T) {
 
 func TestMTLS_InvalidCRLPanics(t *testing.T) {
 	zhtest.AssertPanic(t, func() {
-		New(Config{CRL: []byte("not a crl")})
+		New(Config{CRL: []byte("not a crl"), AllowUnverifiedCRL: true})
 	})
 
 	zhtest.AssertPanic(t, func() {
-		New(Config{CRLFile: filepath.Join(t.TempDir(), "missing.pem")})
+		New(Config{CRLFile: filepath.Join(t.TempDir(), "missing.pem"), AllowUnverifiedCRL: true})
 	})
 }
 
@@ -323,11 +358,17 @@ func TestCertificateFromContext(t *testing.T) {
 }
 
 func TestMTLS_NilSerialNumber(t *testing.T) {
-	crl := testCRL(t, time.Now().Add(time.Hour), 7)
+	ca := newTestCA(t)
+	crl := ca.crl(t, time.Now().Add(time.Hour), 7)
 
+	now := time.Now()
 	handler := &certHandler{}
-	req := testRequest(&x509.Certificate{Subject: pkix.Name{CommonName: "client"}}, true)
-	w := zhtest.TestMiddlewareWithHandler(New(Config{CRL: crl}), handler, req)
+	req := testRequest(&x509.Certificate{
+		Subject:   pkix.Name{CommonName: "client"},
+		NotBefore: now.Add(-time.Hour),
+		NotAfter:  now.Add(time.Hour),
+	}, true)
+	w := zhtest.TestMiddlewareWithHandler(New(Config{CRL: crl, CRLIssuers: ca.issuers()}), handler, req)
 
 	zhtest.AssertWith(t, w).Status(http.StatusOK)
 	zhtest.AssertTrue(t, handler.called)
@@ -337,15 +378,17 @@ func TestMTLS_CRLFileReloadDisabled(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "crl.pem")
 
-	zhtest.AssertNoError(t, os.WriteFile(path, testCRL(t, time.Now().Add(time.Hour), 7), 0o600))
+	ca := newTestCA(t)
+	zhtest.AssertNoError(t, os.WriteFile(path, ca.crl(t, time.Now().Add(time.Hour), 7), 0o600))
 
 	middleware := New(Config{
 		CRLFile:           path,
+		CRLIssuers:        ca.issuers(),
 		CRLReloadInterval: -1,
 	})
 
 	// This replacement must not be picked up.
-	zhtest.AssertNoError(t, os.WriteFile(path, testCRL(t, time.Now().Add(time.Hour), 8), 0o600))
+	zhtest.AssertNoError(t, os.WriteFile(path, ca.crl(t, time.Now().Add(time.Hour), 8), 0o600))
 	newTime := time.Now().Add(time.Hour)
 	zhtest.AssertNoError(t, os.Chtimes(path, newTime, newTime))
 
@@ -362,10 +405,12 @@ func TestMTLS_CRLFileReloadThrottled(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "crl.pem")
 
-	zhtest.AssertNoError(t, os.WriteFile(path, testCRL(t, time.Now().Add(time.Hour), 7), 0o600))
+	ca := newTestCA(t)
+	zhtest.AssertNoError(t, os.WriteFile(path, ca.crl(t, time.Now().Add(time.Hour), 7), 0o600))
 
 	middleware := New(Config{
 		CRLFile:           path,
+		CRLIssuers:        ca.issuers(),
 		CRLReloadInterval: time.Hour,
 	})
 
@@ -375,7 +420,7 @@ func TestMTLS_CRLFileReloadThrottled(t *testing.T) {
 	w := zhtest.TestMiddlewareWithHandler(middleware, handler, testRequest(testClientCert(8), true))
 	zhtest.AssertWith(t, w).Status(http.StatusOK)
 
-	zhtest.AssertNoError(t, os.WriteFile(path, testCRL(t, time.Now().Add(time.Hour), 8), 0o600))
+	zhtest.AssertNoError(t, os.WriteFile(path, ca.crl(t, time.Now().Add(time.Hour), 8), 0o600))
 	newTime := time.Now().Add(time.Hour)
 	zhtest.AssertNoError(t, os.Chtimes(path, newTime, newTime))
 
@@ -388,10 +433,12 @@ func TestMTLS_CRLFileMissingAfterStartup(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "crl.pem")
 
-	zhtest.AssertNoError(t, os.WriteFile(path, testCRL(t, time.Now().Add(time.Hour), 7), 0o600))
+	ca := newTestCA(t)
+	zhtest.AssertNoError(t, os.WriteFile(path, ca.crl(t, time.Now().Add(time.Hour), 7), 0o600))
 
 	middleware := New(Config{
 		CRLFile:           path,
+		CRLIssuers:        ca.issuers(),
 		CRLReloadInterval: time.Nanosecond,
 	})
 
@@ -406,10 +453,12 @@ func TestMTLS_CRLFileInvalidReload(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "crl.pem")
 
-	zhtest.AssertNoError(t, os.WriteFile(path, testCRL(t, time.Now().Add(time.Hour), 7), 0o600))
+	ca := newTestCA(t)
+	zhtest.AssertNoError(t, os.WriteFile(path, ca.crl(t, time.Now().Add(time.Hour), 7), 0o600))
 
 	middleware := New(Config{
 		CRLFile:           path,
+		CRLIssuers:        ca.issuers(),
 		CRLReloadInterval: time.Nanosecond,
 	})
 
@@ -425,4 +474,172 @@ func TestMTLS_CRLFileInvalidReload(t *testing.T) {
 	handler = &certHandler{}
 	w = zhtest.TestMiddlewareWithHandler(middleware, handler, testRequest(testClientCert(8), true))
 	zhtest.AssertWith(t, w).Status(http.StatusOK)
+}
+
+func TestMTLS_CRLIssuerRequired(t *testing.T) {
+	ca := newTestCA(t)
+	crl := ca.crl(t, time.Now().Add(time.Hour), 7)
+
+	zhtest.AssertPanicContains(t, func() {
+		New(Config{CRL: crl})
+	}, "CRLIssuers is required")
+}
+
+func TestMTLS_CRLSignatureVerified(t *testing.T) {
+	ca := newTestCA(t)
+	other := newTestCA(t)
+	crl := ca.crl(t, time.Now().Add(time.Hour), 7)
+
+	zhtest.AssertPanicContains(t, func() {
+		New(Config{CRL: crl, CRLIssuers: other.issuers()})
+	}, "does not match a configured issuer")
+}
+
+func TestMTLS_AllowUnverifiedCRLAcceptsUnsigned(t *testing.T) {
+	ca := newTestCA(t)
+	crl := ca.crl(t, time.Now().Add(time.Hour), 7)
+
+	handler := &certHandler{}
+	req := testRequest(testClientCert(7), true)
+	w := zhtest.TestMiddlewareWithHandler(New(Config{
+		CRL:                crl,
+		AllowUnverifiedCRL: true,
+	}), handler, req)
+
+	zhtest.AssertWith(t, w).Status(http.StatusForbidden)
+	zhtest.AssertWith(t, w).ProblemDetailDetail("client certificate revoked")
+}
+
+func TestMTLS_CRLFileSameSizeRewriteReloads(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "crl.pem")
+
+	// Ed25519 signatures are fixed length, so the two CRLs differ only in the
+	// revoked serial and have identical sizes.
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	zhtest.AssertNoError(t, err)
+	ca := newTestCAWithKey(t, key)
+
+	crl1 := ca.crl(t, time.Now().Add(time.Hour), 7)
+	crl2 := ca.crl(t, time.Now().Add(time.Hour), 8)
+	zhtest.AssertEqual(t, len(crl1), len(crl2))
+
+	zhtest.AssertNoError(t, os.WriteFile(path, crl1, 0o600))
+	info, err := os.Stat(path)
+	zhtest.AssertNoError(t, err)
+
+	middleware := New(Config{
+		CRLFile:           path,
+		CRLIssuers:        ca.issuers(),
+		CRLReloadInterval: time.Nanosecond,
+	})
+
+	handler := &certHandler{}
+	w := zhtest.TestMiddlewareWithHandler(middleware, handler, testRequest(testClientCert(7), true))
+	zhtest.AssertWith(t, w).Status(http.StatusForbidden)
+
+	// Rewrite with the same size and restore the original modtime. Only a
+	// content comparison can detect this change.
+	zhtest.AssertNoError(t, os.WriteFile(path, crl2, 0o600))
+	zhtest.AssertNoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
+
+	handler = &certHandler{}
+	w = zhtest.TestMiddlewareWithHandler(middleware, handler, testRequest(testClientCert(8), true))
+	zhtest.AssertWith(t, w).Status(http.StatusForbidden)
+	zhtest.AssertFalse(t, handler.called)
+
+	handler = &certHandler{}
+	w = zhtest.TestMiddlewareWithHandler(middleware, handler, testRequest(testClientCert(7), true))
+	zhtest.AssertWith(t, w).Status(http.StatusOK)
+	zhtest.AssertTrue(t, handler.called)
+}
+
+func TestMTLS_CRLConcurrentChecks(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "crl.pem")
+
+	ca := newTestCA(t)
+	zhtest.AssertNoError(t, os.WriteFile(path, ca.crl(t, time.Now().Add(time.Hour), 7), 0o600))
+
+	middleware := New(Config{
+		CRLFile:           path,
+		CRLIssuers:        ca.issuers(),
+		CRLReloadInterval: time.Nanosecond,
+	})
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 20 {
+				req := testRequest(testClientCert(8), true)
+				rr := httptest.NewRecorder()
+				handler.ServeHTTP(rr, req)
+				zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func TestMTLS_AllowUnverifiedRejectsExpiredCertificate(t *testing.T) {
+	now := time.Now()
+	cert := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "client"},
+		NotBefore:    now.Add(-2 * time.Hour),
+		NotAfter:     now.Add(-time.Hour),
+	}
+
+	handler := &certHandler{}
+	req := testRequest(cert, false)
+	w := zhtest.TestMiddlewareWithHandler(New(Config{AllowUnverified: true}), handler, req)
+
+	zhtest.AssertWith(t, w).Status(http.StatusForbidden)
+	zhtest.AssertWith(t, w).ProblemDetailDetail("client certificate is expired or not yet valid")
+	zhtest.AssertFalse(t, handler.called)
+}
+
+func TestMTLS_AllowUnverifiedRejectsWrongKeyUsage(t *testing.T) {
+	now := time.Now()
+	cert := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "client"},
+		NotBefore:    now.Add(-time.Hour),
+		NotAfter:     now.Add(time.Hour),
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+
+	handler := &certHandler{}
+	req := testRequest(cert, false)
+	w := zhtest.TestMiddlewareWithHandler(New(Config{AllowUnverified: true}), handler, req)
+
+	zhtest.AssertWith(t, w).Status(http.StatusForbidden)
+	zhtest.AssertWith(t, w).ProblemDetailDetail("client certificate is not valid for client authentication")
+	zhtest.AssertFalse(t, handler.called)
+}
+
+func TestMTLS_ErrorHandler(t *testing.T) {
+	var gotErr error
+	mw := New(Config{
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request) {
+			gotErr = GetError(r)
+			w.WriteHeader(http.StatusTeapot)
+		},
+	})
+
+	handler := &certHandler{}
+	req := zhtest.NewRequest(http.MethodGet, "/").Build()
+	w := zhtest.TestMiddlewareWithHandler(mw, handler, req)
+
+	zhtest.AssertEqual(t, http.StatusTeapot, w.Code)
+	zhtest.AssertEqual(t, ErrCertificateRequired, gotErr)
+	zhtest.AssertFalse(t, handler.called)
+}
+
+func TestMTLS_GetErrorWithoutMiddleware(t *testing.T) {
+	req := zhtest.NewRequest(http.MethodGet, "/").Build()
+	zhtest.AssertNil(t, GetError(req))
 }

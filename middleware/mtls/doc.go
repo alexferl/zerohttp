@@ -42,14 +42,23 @@
 // # Revocation
 //
 // Set CRLFile to check client certificates against a revocation list. The file
-// is reloaded when it changes, at most once per CRLReloadInterval:
+// is reloaded when its contents change, at most once per CRLReloadInterval:
+//
+//	ca, _ := x509.ParseCertificate(caDER)
 //
 //	app.Use(mtls.New(mtls.Config{
 //	    CRLFile:           "crl.pem",
+//	    CRLIssuers:        []*x509.Certificate{ca},
 //	    CRLReloadInterval: time.Minute,
 //	}))
 //
-// Both PEM and DER encoded CRLs are accepted. An expired CRL rejects requests
-// unless AllowExpiredCRL is enabled. The CRL signature is not verified;
-// protect the file with filesystem permissions and serve only trusted CRLs.
+// Both PEM and DER encoded CRLs are accepted. The CRL signature and issuer are
+// verified against CRLIssuers at load time and after every reload. Set
+// AllowUnverifiedCRL only when the file is protected by filesystem permissions
+// and cannot be replaced by an attacker.
+//
+// An expired CRL rejects requests unless AllowExpiredCRL is enabled. Reloads
+// compare file contents, so a same-size rewrite within the filesystem
+// timestamp granularity is still detected. Requests read an immutable
+// snapshot, so a reload does not block certificate checks.
 package mtls

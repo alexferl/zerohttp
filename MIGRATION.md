@@ -809,6 +809,27 @@ lookups (default 1 MiB).
 built-in validator still requires the HMAC-signed format, so existing custom
 generators that produce that format continue to work.
 
+### Mutual TLS
+
+`mtls` now verifies a configured CRL's issuer name and signature. Set
+`CRLIssuers` to the certificates whose public keys may sign the CRL; the
+middleware panics when a CRL is configured without an issuer unless
+`AllowUnverifiedCRL` is enabled. The escape hatch keeps the old unverified
+behavior for a CRL file that is protected by filesystem permissions.
+
+`AllowUnverified` still accepts peer certificates without a verified chain,
+but the middleware now checks their validity period and client-auth key usage.
+Expired certificates and certificates without the client-auth extended key
+usage are rejected.
+
+CRL reloads compare file contents instead of modtime and size, so a same-size
+rewrite within the filesystem timestamp granularity is detected. Requests read
+an immutable snapshot, and a reload in progress no longer blocks certificate
+checks.
+
+`Config.ErrorHandler` is available for custom rejection responses, and
+`GetError` returns the rejection reason.
+
 ### Security headers, host, and request IDs
 
 `securityheaders.StrictTransportSecurity.ExcludeSubdomains` is replaced by
