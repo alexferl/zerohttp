@@ -15,10 +15,11 @@ type Config struct {
 	// Default: true
 	IncludeTotal *bool
 
-	// MaxBufferSize is the maximum response body size to buffer so the
-	// Server-Timing header can be written after the handler returns.
-	// Responses larger than this are sent without a Server-Timing header.
-	// A negative value buffers without limit.
+	// MaxBufferSize is the maximum number of response body bytes buffered so
+	// the Server-Timing header can include metrics recorded during the
+	// handler. When a response exceeds this size, the header is finalized with
+	// the metrics collected so far and the remaining body passes through.
+	// A negative value buffers without limit. Zero uses the default.
 	// Default: 1MB
 	MaxBufferSize int64
 

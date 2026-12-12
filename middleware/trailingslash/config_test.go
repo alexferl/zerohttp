@@ -11,11 +11,11 @@ func TestTrailingSlashConfig_DefaultValues(t *testing.T) {
 	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, RedirectAction, cfg.Action)
 	zhtest.AssertFalse(t, cfg.PreferTrailingSlash)
-	zhtest.AssertEqual(t, http.StatusMovedPermanently, cfg.RedirectCode)
+	zhtest.AssertEqual(t, http.StatusPermanentRedirect, cfg.RedirectCode)
 
 	// Test default redirect code specifically
-	zhtest.AssertEqual(t, 301, cfg.RedirectCode)
-	zhtest.AssertEqual(t, http.StatusMovedPermanently, cfg.RedirectCode)
+	zhtest.AssertEqual(t, 308, cfg.RedirectCode)
+	zhtest.AssertEqual(t, http.StatusPermanentRedirect, cfg.RedirectCode)
 }
 
 func TestTrailingSlashConfig_ActionConstants(t *testing.T) {
@@ -158,7 +158,7 @@ func TestTrailingSlashConfig_EdgeCases(t *testing.T) {
 		// Should prefer no trailing slash (API style)
 		zhtest.AssertFalse(t, cfg.PreferTrailingSlash)
 		// Should use permanent redirect
-		zhtest.AssertEqual(t, http.StatusMovedPermanently, cfg.RedirectCode)
+		zhtest.AssertEqual(t, http.StatusPermanentRedirect, cfg.RedirectCode)
 	})
 
 	t.Run("zero values", func(t *testing.T) {

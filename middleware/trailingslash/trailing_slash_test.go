@@ -142,25 +142,24 @@ func TestTrailingSlash_ConfigEdgeCases(t *testing.T) {
 		req := zhtest.NewRequest(http.MethodGet, "/api/users/").Build()
 		w := zhtest.Serve(middleware, req)
 
-		zhtest.AssertWith(t, w).Status(http.StatusMovedPermanently)
+		zhtest.AssertWith(t, w).Status(http.StatusPermanentRedirect)
 	})
 	t.Run("Zero redirect code uses default", func(t *testing.T) {
 		middleware := New(Config{Action: RedirectAction, PreferTrailingSlash: false, RedirectCode: 0})(handler)
 		req := zhtest.NewRequest(http.MethodGet, "/api/users/").Build()
 		w := zhtest.Serve(middleware, req)
 
-		zhtest.AssertWith(t, w).Status(http.StatusMovedPermanently)
+		zhtest.AssertWith(t, w).Status(http.StatusPermanentRedirect)
 	})
-	t.Run("Invalid action is pass-through", func(t *testing.T) {
-		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("path: " + r.URL.Path))
+	t.Run("Invalid action panics", func(t *testing.T) {
+		zhtest.AssertPanic(t, func() {
+			New(Config{Action: "invalid", PreferTrailingSlash: false})
 		})
-		middleware := New(Config{Action: "invalid", PreferTrailingSlash: false})(handler)
-		req := zhtest.NewRequest(http.MethodGet, "/api/users/").Build()
-		w := zhtest.Serve(middleware, req)
-
-		zhtest.AssertWith(t, w).Status(http.StatusOK).Body("path: /api/users/")
+	})
+	t.Run("Invalid redirect code panics", func(t *testing.T) {
+		zhtest.AssertPanic(t, func() {
+			New(Config{Action: RedirectAction, RedirectCode: http.StatusNotFound})
+		})
 	})
 }
 
@@ -191,7 +190,7 @@ func TestTrailingSlash_DifferentHTTPMethods(t *testing.T) {
 			req := zhtest.NewRequest(method, "/api/users/").Build()
 			w := zhtest.Serve(middleware, req)
 
-			zhtest.AssertWith(t, w).Status(http.StatusMovedPermanently).Header("Location", "/api/users")
+			zhtest.AssertWith(t, w).Status(http.StatusPermanentRedirect).Header("Location", "/api/users")
 		})
 	}
 }
@@ -226,7 +225,7 @@ func TestDefaultTrailingSlashConfig(t *testing.T) {
 	cfg := DefaultConfig()
 	zhtest.AssertEqual(t, RedirectAction, cfg.Action)
 	zhtest.AssertFalse(t, cfg.PreferTrailingSlash)
-	zhtest.AssertEqual(t, http.StatusMovedPermanently, cfg.RedirectCode)
+	zhtest.AssertEqual(t, http.StatusPermanentRedirect, cfg.RedirectCode)
 }
 
 func TestTrailingSlash_PreserveRequestData(t *testing.T) {
@@ -249,4 +248,84 @@ func TestTrailingSlash_PreserveRequestData(t *testing.T) {
 	zhtest.AssertEqual(t, http.MethodPost, capturedMethod)
 	zhtest.AssertEqual(t, "application/json", capturedHeaders.Get(httpx.HeaderContentType))
 	zhtest.AssertEqual(t, "Bearer token123", capturedHeaders.Get(httpx.HeaderAuthorization))
+}
+
+func TestTrailingSlash_MaintainsRawPath(t *testing.T) {
+	var gotPath, gotRawPath string
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotRawPath = r.URL.RawPath
+		w.WriteHeader(http.StatusOK)
+	})
+
+	target, err := url.Parse("/api/users%2F42/")
+	zhtest.AssertNoError(t, err)
+	req := &http.Request{Method: http.MethodGet, URL: target, Header: make(http.Header)}
+	zhtest.Serve(New(Config{Action: StripAction})(handler), req)
+
+	zhtest.AssertEqual(t, "/api/users/42", gotPath)
+	zhtest.AssertEqual(t, "/api/users%2F42", gotRawPath)
+}
+
+func TestTrailingSlash_RedirectMaintainsRawPath(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+
+	target, err := url.Parse("/api/users%2F42/")
+	zhtest.AssertNoError(t, err)
+	req := &http.Request{Method: http.MethodGet, URL: target, Header: make(http.Header)}
+	w := zhtest.Serve(New()(handler), req)
+
+	zhtest.AssertWith(t, w).
+		Status(http.StatusPermanentRedirect).
+		Header("Location", "/api/users%2F42")
+}
+
+func TestTrailingSlash_PathFilters(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("path: " + r.URL.Path))
+	})
+
+	t.Run("excluded paths are unchanged", func(t *testing.T) {
+		mw := New(Config{
+			Action:        StripAction,
+			ExcludedPaths: []string{"/api/*"},
+		})
+		req := zhtest.NewRequest(http.MethodGet, "/api/users/").Build()
+		w := zhtest.Serve(mw(handler), req)
+		zhtest.AssertWith(t, w).Status(http.StatusOK).Body("path: /api/users/")
+	})
+
+	t.Run("included paths only", func(t *testing.T) {
+		mw := New(Config{
+			Action:        StripAction,
+			IncludedPaths: []string{"/api/*"},
+		})
+		req := zhtest.NewRequest(http.MethodGet, "/api/users/").Build()
+		w := zhtest.Serve(mw(handler), req)
+		zhtest.AssertWith(t, w).Status(http.StatusOK).Body("path: /api/users")
+
+		req = zhtest.NewRequest(http.MethodGet, "/other/").Build()
+		w = zhtest.Serve(mw(handler), req)
+		zhtest.AssertWith(t, w).Status(http.StatusOK).Body("path: /other/")
+	})
+
+	t.Run("both path lists panic", func(t *testing.T) {
+		zhtest.AssertPanic(t, func() {
+			New(Config{
+				ExcludedPaths: []string{"/api"},
+				IncludedPaths: []string{"/admin"},
+			})
+		})
+	})
+}
+
+func TestTrailingSlash_ValidRedirectCodes(t *testing.T) {
+	for _, code := range []int{301, 302, 303, 307, 308} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			mw := New(Config{RedirectCode: code})
+			req := zhtest.NewRequest(http.MethodGet, "/api/users/").Build()
+			w := zhtest.Serve(mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})), req)
+			zhtest.AssertWith(t, w).Status(code)
+		})
+	}
 }

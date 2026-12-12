@@ -11,19 +11,27 @@
 //
 //	// Add trailing slashes
 //	app.Use(trailingslash.New(trailingslash.Config{
-//	    Mode: trailingslash.Add,
+//	    Action:              trailingslash.AppendAction,
+//	    PreferTrailingSlash: true,
 //	}))
 //
 // # Skip Specific Paths
 //
 //	app.Use(trailingslash.New(trailingslash.Config{
-//	    Mode:          trailingslash.Remove,
+//	    Action:        trailingslash.StripAction,
 //	    ExcludedPaths: []string{"/api/*"},
 //	}))
 //
-// # Modes
+// # Actions
 //
-//   - Remove: Redirect /path/ to /path (default)
-//   - Add: Redirect /path to /path/
-//   - Strict: Return 404 for non-canonical paths
+//   - RedirectAction: redirect to the canonical URL (default, 308)
+//   - StripAction: remove the trailing slash and continue processing
+//   - AppendAction: add the trailing slash and continue processing
+//
+// The default redirect code is 308 Permanent Redirect, which preserves the
+// request method for non-GET requests. RedirectCode accepts 301, 302, 303, 307,
+// or 308. Unknown actions and other redirect codes panic at construction.
+//
+// Path changes update both URL.Path and URL.RawPath, so encoded characters
+// keep their spelling.
 package trailingslash
