@@ -15,7 +15,7 @@ func BenchmarkReverseProxy_Baseline(b *testing.B) {
 	}))
 	defer upstream.Close()
 
-	mw, cleanup := New(Config{
+	mw, cleanup := newTestMiddleware(Config{
 		Target: upstream.URL,
 	})
 	defer cleanup()
@@ -59,7 +59,7 @@ func BenchmarkReverseProxy_LoadBalancers(b *testing.B) {
 				{Target: upstreams[2].URL, Weight: 1, Healthy: new(true)},
 			}
 
-			mw, cleanup := New(Config{
+			mw, cleanup := newTestMiddleware(Config{
 				Targets:      targets,
 				LoadBalancer: tc.algo,
 			})
@@ -96,7 +96,7 @@ func BenchmarkReverseProxy_BackendCount(b *testing.B) {
 				targets[i] = Backend{Target: upstreams[i].URL, Weight: 1, Healthy: new(true)}
 			}
 
-			mw, cleanup := New(Config{
+			mw, cleanup := newTestMiddleware(Config{
 				Targets:      targets,
 				LoadBalancer: RoundRobin,
 			})
@@ -123,7 +123,7 @@ func BenchmarkReverseProxy_StripPrefix(b *testing.B) {
 	defer upstream.Close()
 
 	b.Run("WithoutStrip", func(b *testing.B) {
-		mw, cleanup := New(Config{
+		mw, cleanup := newTestMiddleware(Config{
 			Target: upstream.URL,
 		})
 		defer cleanup()
@@ -139,7 +139,7 @@ func BenchmarkReverseProxy_StripPrefix(b *testing.B) {
 	})
 
 	b.Run("WithStrip", func(b *testing.B) {
-		mw, cleanup := New(Config{
+		mw, cleanup := newTestMiddleware(Config{
 			Target:      upstream.URL,
 			StripPrefix: "/api",
 		})
@@ -164,7 +164,7 @@ func BenchmarkReverseProxy_AddPrefix(b *testing.B) {
 	defer upstream.Close()
 
 	b.Run("WithoutPrefix", func(b *testing.B) {
-		mw, cleanup := New(Config{
+		mw, cleanup := newTestMiddleware(Config{
 			Target: upstream.URL,
 		})
 		defer cleanup()
@@ -180,7 +180,7 @@ func BenchmarkReverseProxy_AddPrefix(b *testing.B) {
 	})
 
 	b.Run("WithPrefix", func(b *testing.B) {
-		mw, cleanup := New(Config{
+		mw, cleanup := newTestMiddleware(Config{
 			Target:    upstream.URL,
 			AddPrefix: "/v1",
 		})
@@ -205,7 +205,7 @@ func BenchmarkReverseProxy_Rewrites(b *testing.B) {
 	defer upstream.Close()
 
 	b.Run("WithoutRewrites", func(b *testing.B) {
-		mw, cleanup := New(Config{
+		mw, cleanup := newTestMiddleware(Config{
 			Target: upstream.URL,
 		})
 		defer cleanup()
@@ -221,7 +221,7 @@ func BenchmarkReverseProxy_Rewrites(b *testing.B) {
 	})
 
 	b.Run("WithRewrites", func(b *testing.B) {
-		mw, cleanup := New(Config{
+		mw, cleanup := newTestMiddleware(Config{
 			Target: upstream.URL,
 			Rewrites: []RewriteRule{
 				{Pattern: "/old/*", Replacement: "/new/path"},
@@ -264,7 +264,7 @@ func BenchmarkReverseProxy_ExcludedPaths(b *testing.B) {
 
 	for _, tc := range testCases {
 		b.Run(tc.name, func(b *testing.B) {
-			mw, cleanup := New(Config{
+			mw, cleanup := newTestMiddleware(Config{
 				Target:        upstream.URL,
 				ExcludedPaths: tc.excludedPaths,
 			})
@@ -290,7 +290,7 @@ func BenchmarkReverseProxy_ForwardHeaders(b *testing.B) {
 	defer upstream.Close()
 
 	b.Run("WithoutForwardHeaders", func(b *testing.B) {
-		mw, cleanup := New(Config{
+		mw, cleanup := newTestMiddleware(Config{
 			Target:         upstream.URL,
 			ForwardHeaders: new(false),
 		})
@@ -308,7 +308,7 @@ func BenchmarkReverseProxy_ForwardHeaders(b *testing.B) {
 	})
 
 	b.Run("WithForwardHeaders", func(b *testing.B) {
-		mw, cleanup := New(Config{
+		mw, cleanup := newTestMiddleware(Config{
 			Target:         upstream.URL,
 			ForwardHeaders: new(true),
 		})
@@ -334,7 +334,7 @@ func BenchmarkReverseProxy_SetHeaders(b *testing.B) {
 	defer upstream.Close()
 
 	b.Run("NoHeaders", func(b *testing.B) {
-		mw, cleanup := New(Config{
+		mw, cleanup := newTestMiddleware(Config{
 			Target: upstream.URL,
 		})
 		defer cleanup()
@@ -350,7 +350,7 @@ func BenchmarkReverseProxy_SetHeaders(b *testing.B) {
 	})
 
 	b.Run("SetHeaders", func(b *testing.B) {
-		mw, cleanup := New(Config{
+		mw, cleanup := newTestMiddleware(Config{
 			Target: upstream.URL,
 			SetHeaders: map[string]string{
 				"X-Custom-Header": "value",
@@ -370,7 +370,7 @@ func BenchmarkReverseProxy_SetHeaders(b *testing.B) {
 	})
 
 	b.Run("RemoveHeaders", func(b *testing.B) {
-		mw, cleanup := New(Config{
+		mw, cleanup := newTestMiddleware(Config{
 			Target:        upstream.URL,
 			RemoveHeaders: []string{"X-Internal-Token", "X-Secret"},
 		})
@@ -421,7 +421,7 @@ func BenchmarkReverseProxy_UnhealthyBackends(b *testing.B) {
 				}
 			}
 
-			mw, cleanup := New(Config{
+			mw, cleanup := newTestMiddleware(Config{
 				Targets:      targets,
 				LoadBalancer: RoundRobin,
 			})
@@ -452,7 +452,7 @@ func BenchmarkReverseProxy_Concurrent(b *testing.B) {
 		{Target: upstream.URL, Weight: 1, Healthy: new(true)},
 	}
 
-	mw, cleanup := New(Config{
+	mw, cleanup := newTestMiddleware(Config{
 		Targets:      targets,
 		LoadBalancer: RoundRobin,
 	})
@@ -493,7 +493,7 @@ func BenchmarkReverseProxy_BackendSelection(b *testing.B) {
 		}
 	}
 
-	mw, cleanup := New(Config{
+	mw, cleanup := newTestMiddleware(Config{
 		Targets:      targets,
 		LoadBalancer: RoundRobin,
 	})

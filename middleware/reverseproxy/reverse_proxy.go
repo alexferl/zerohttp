@@ -3,6 +3,7 @@ package reverseproxy
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -17,16 +18,28 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
+	"go.zerohttp.dev/zerohttp/v2/problem"
 )
 
-// reverseProxy manages the proxy state including load balancing
-type reverseProxy struct {
-	cfg        Config
-	backends   []*backend
-	current    atomic.Uint64 // for round-robin
-	transport  http.RoundTripper
-	cancelFunc context.CancelFunc // For stopping health checks on shutdown
-	rewrites   []compiledRewrite
+// ErrNoHealthyBackend is passed to the error handler when no backend is
+// currently healthy.
+var ErrNoHealthyBackend = errors.New("reverse proxy: no healthy backend")
+
+// Proxy is a reverse proxy middleware with load balancing and optional
+// background health checking.
+type Proxy struct {
+	cfg          Config
+	backends     []*backend
+	transport    http.RoundTripper
+	healthClient *http.Client
+	cancelFunc   context.CancelFunc
+	rewrites     []compiledRewrite
+
+	selectMu sync.Mutex
+	randIntN func(int) int
+
+	healthWG  sync.WaitGroup
+	closeOnce sync.Once
 }
 
 // compiledRewrite is a RewriteRule with its glob pattern compiled once.
@@ -46,115 +59,144 @@ type proxyResponseRecorder struct {
 }
 
 func (rec *proxyResponseRecorder) WriteHeader(code int) {
-	rec.statusCode = code
+	if !rwutil.IsInformational(code) {
+		rec.statusCode = code
+	}
 	rec.ResponseWriter.WriteHeader(code)
 }
 
 // backend represents a single upstream with health tracking
 type backend struct {
 	Backend
-	targetURL   *url.URL
-	activeConns atomic.Int64
-	healthy     atomic.Int32
-	proxy       *httputil.ReverseProxy
+	targetURL     *url.URL
+	metricTarget  string
+	currentWeight int // protected by Proxy.selectMu
+	activeConns   atomic.Int64
+	healthy       atomic.Int32
+	proxy         *httputil.ReverseProxy
 }
 
-// New creates a reverse proxy middleware with the provided configuration
-// It returns the middleware handler and a cleanup function to stop health checks.
-// The cleanup function should be called on server shutdown to prevent goroutine leaks.
-func New(cfg Config) (func(http.Handler) http.Handler, func()) {
-	cfg = cfg.clone()
-	rp := &reverseProxy{
-		cfg:       cfg,
-		transport: cfg.Transport,
-	}
+// New creates reverse proxy middleware with the provided configuration.
+//
+// Use [NewProxy] when background health checks are enabled so that they can be
+// stopped on shutdown. New starts health checks for the lifetime of the
+// process.
+func New(cfg ...Config) func(http.Handler) http.Handler {
+	return NewProxy(cfg...).Handler
+}
 
-	if rp.transport == nil {
-		rp.transport = http.DefaultTransport
+// NewProxy creates a reverse proxy and starts background health checks when
+// Config.HealthCheckInterval is positive. Call Close on shutdown to stop them.
+// NewProxy panics when the configuration or target URLs are invalid.
+func NewProxy(cfg ...Config) *Proxy {
+	c := DefaultConfig()
+	if user, ok := zconfig.SingleConfig("reverseproxy.New", cfg); ok {
+		c = user.withDefaults()
 	}
+	validateConfig(c)
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "ReverseProxy")
 
-	if cfg.Target != "" {
+	p := &Proxy{
+		cfg:       c,
+		transport: c.Transport,
+		randIntN:  rand.IntN,
+	}
+	if p.transport == nil {
+		p.transport = http.DefaultTransport
+	}
+	p.healthClient = &http.Client{Transport: p.transport}
+
+	if c.Target != "" {
 		// Single target mode
-		rp.initBackend(cfg.Target, 1, true)
-	} else if len(cfg.Targets) > 0 {
+		p.initBackend(c.Target, 1, true)
+	} else {
 		// Load balancer mode
-		for _, b := range cfg.Targets {
+		for _, b := range c.Targets {
 			weight := b.Weight
 			if weight <= 0 {
 				weight = 1
 			}
-			rp.initBackend(b.Target, weight, zconfig.OrDefault(b.Healthy, true))
+			p.initBackend(b.Target, weight, zconfig.OrDefault(b.Healthy, true))
 		}
-	} else {
-		panic("reverse proxy: Target or Targets is required")
 	}
 
-	for _, rule := range cfg.Rewrites {
+	for _, rule := range c.Rewrites {
 		re, err := compileRewritePattern(rule.Pattern)
 		if err != nil {
 			panic("reverse proxy: invalid rewrite pattern: " + err.Error())
 		}
-		rp.rewrites = append(rp.rewrites, compiledRewrite{
+		p.rewrites = append(p.rewrites, compiledRewrite{
 			re:          re,
 			replacement: rule.Replacement,
 		})
 	}
 
-	if cfg.HealthCheckInterval > 0 {
+	// Start health checks last, after every operation that can panic.
+	if c.HealthCheckInterval > 0 {
 		ctx, cancel := context.WithCancel(context.Background())
-		rp.cancelFunc = cancel
-		go rp.healthCheckLoop(ctx)
-	}
-
-	cleanup := func() {
-		if rp.cancelFunc != nil {
-			rp.cancelFunc()
-		}
-	}
-
-	mwutil.ValidatePathConfig(cfg.ExcludedPaths, cfg.IncludedPaths, "ReverseProxy")
-
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			reg := metrics.SafeRegistry(metrics.GetRegistry(r.Context()))
-
-			if !mwutil.ShouldProcessRequest(r, cfg.IncludedPaths, cfg.ExcludedPaths) {
-				next.ServeHTTP(w, r)
-				return
-			}
-
-			b := rp.selectBackend()
-			if b == nil {
-				if cfg.FallbackHandler != nil {
-					cfg.FallbackHandler.ServeHTTP(w, r)
-				} else {
-					rp.handleError(w, r, http.ErrHandlerTimeout)
-				}
-				return
-			}
-
-			if cfg.LoadBalancer == LeastConnections {
-				b.activeConns.Add(1)
-				defer b.activeConns.Add(-1)
-			}
-
-			rec := &proxyResponseRecorder{
-				ResponseWriter: rwutil.NewResponseWriter(w),
-				statusCode:     http.StatusOK,
-			}
-			start := time.Now()
-
-			b.proxy.ServeHTTP(rec, r)
-
-			duration := time.Since(start).Seconds()
-			reg.Counter("proxy_requests_total", "target", "status").WithLabelValues(b.Target, strconv.Itoa(rec.statusCode)).Inc()
-			reg.Histogram("proxy_request_duration_seconds", []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}, "target").WithLabelValues(b.Target).Observe(duration)
+		p.cancelFunc = cancel
+		p.healthWG.Go(func() {
+			p.healthCheckLoop(ctx)
 		})
-	}, cleanup
+	}
+
+	return p
+}
+
+// Close stops background health checks and waits for in-flight checks to
+// finish. It is safe to call multiple times.
+func (p *Proxy) Close() error {
+	p.closeOnce.Do(func() {
+		if p.cancelFunc != nil {
+			p.cancelFunc()
+		}
+		p.healthWG.Wait()
+	})
+	return nil
+}
+
+// Handler returns the reverse proxy middleware.
+func (p *Proxy) Handler(next http.Handler) http.Handler {
+	cfg := p.cfg
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reg := metrics.SafeRegistry(metrics.GetRegistry(r.Context()))
+
+		if !mwutil.ShouldProcessRequest(r, cfg.IncludedPaths, cfg.ExcludedPaths) {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		b := p.selectBackend()
+		if b == nil {
+			if cfg.FallbackHandler != nil {
+				cfg.FallbackHandler.ServeHTTP(w, r)
+			} else {
+				p.handleError(w, r, ErrNoHealthyBackend)
+			}
+			return
+		}
+
+		if cfg.LoadBalancer == LeastConnections {
+			b.activeConns.Add(1)
+			defer b.activeConns.Add(-1)
+		}
+
+		rec := &proxyResponseRecorder{
+			ResponseWriter: rwutil.NewResponseWriter(w),
+			statusCode:     http.StatusOK,
+		}
+		start := time.Now()
+
+		b.proxy.ServeHTTP(rec, r)
+
+		duration := time.Since(start).Seconds()
+		reg.Counter("proxy_requests_total", "target", "status").WithLabelValues(b.metricTarget, strconv.Itoa(rec.statusCode)).Inc()
+		reg.Histogram("proxy_request_duration_seconds", []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}, "target").WithLabelValues(b.metricTarget).Observe(duration)
+	})
 }
 
 // initBackend initializes a single backend
-func (rp *reverseProxy) initBackend(target string, weight int, healthy bool) {
+func (p *Proxy) initBackend(target string, weight int, healthy bool) {
 	targetURL, err := url.Parse(target)
 	if err != nil {
 		panic("reverse proxy: invalid target URL: " + err.Error())
@@ -164,110 +206,138 @@ func (rp *reverseProxy) initBackend(target string, weight int, healthy bool) {
 	// httputil.NewSingleHostReverseProxy, which sets the now-deprecated
 	// Director function and would have to be cleared again.
 	proxy := &httputil.ReverseProxy{}
-	proxy.Transport = rp.transport
-	proxy.FlushInterval = rp.cfg.FlushInterval
+	proxy.Transport = p.transport
+	proxy.FlushInterval = p.cfg.FlushInterval
 
-	if rp.cfg.ErrorHandler != nil {
-		proxy.ErrorHandler = rp.cfg.ErrorHandler
+	if p.cfg.ErrorHandler != nil {
+		proxy.ErrorHandler = p.cfg.ErrorHandler
 	} else {
-		proxy.ErrorHandler = rp.defaultErrorHandler
+		proxy.ErrorHandler = p.defaultErrorHandler
 	}
 
-	if rp.cfg.ModifyResponse != nil {
-		proxy.ModifyResponse = rp.cfg.ModifyResponse
+	if p.cfg.ModifyResponse != nil {
+		proxy.ModifyResponse = p.cfg.ModifyResponse
 	}
 
 	proxy.Rewrite = func(r *httputil.ProxyRequest) {
 		r.SetURL(targetURL)
-		if zconfig.OrDefault(rp.cfg.ForwardHeaders, true) {
+		if zconfig.OrDefault(p.cfg.ForwardHeaders, true) {
 			r.SetXForwarded()
 		}
 		// Preserve query parameters from original request
 		if r.In.URL.RawQuery != "" {
 			r.Out.URL.RawQuery = r.In.URL.RawQuery
 		}
-		rp.applyModifications(r.Out)
+		p.applyModifications(r.Out)
 	}
 
 	b := &backend{
-		Target:    target,
-		Weight:    weight,
-		targetURL: targetURL,
-		proxy:     proxy,
+		Target:       target,
+		Weight:       weight,
+		targetURL:    targetURL,
+		metricTarget: metricTarget(targetURL),
+		proxy:        proxy,
 	}
 	if healthy {
 		b.healthy.Store(1)
 	}
-	rp.backends = append(rp.backends, b)
+	p.backends = append(p.backends, b)
 }
 
 // selectBackend chooses a backend based on the load balancer algorithm
-func (rp *reverseProxy) selectBackend() *backend {
-	switch rp.cfg.LoadBalancer {
-	case RoundRobin:
-		return rp.roundRobin()
+func (p *Proxy) selectBackend() *backend {
+	switch p.cfg.LoadBalancer {
 	case Random:
-		return rp.random()
+		return p.weightedRandom()
 	case LeastConnections:
-		return rp.leastConnections()
+		return p.leastConnections()
 	default:
-		return rp.roundRobin()
+		return p.weightedRoundRobin()
 	}
 }
 
-// roundRobin selects backends in order
-func (rp *reverseProxy) roundRobin() *backend {
-	healthy := rp.healthyBackends()
-	if len(healthy) == 0 {
-		return nil
-	}
-	next := rp.current.Add(1) - 1
-	return healthy[int(next)%len(healthy)]
-}
+// weightedRoundRobin selects a healthy backend in proportion to its weight.
+// It uses smooth weighted round-robin, so the sequence is spread out instead
+// of sending all of a heavy backend's requests consecutively.
+func (p *Proxy) weightedRoundRobin() *backend {
+	p.selectMu.Lock()
+	defer p.selectMu.Unlock()
 
-// random selects a random healthy backend
-func (rp *reverseProxy) random() *backend {
-	healthy := rp.healthyBackends()
-	if len(healthy) == 0 {
-		return nil
-	}
-	// Simple pseudo-random: use current timestamp nanos
-	idx := time.Now().UnixNano() % int64(len(healthy))
-	return healthy[idx]
-}
-
-// leastConnections selects backend with fewest active connections
-func (rp *reverseProxy) leastConnections() *backend {
-	healthy := rp.healthyBackends()
-	if len(healthy) == 0 {
-		return nil
-	}
+	total := 0
 	var selected *backend
-	var minConns int64 = -1
-	for _, b := range healthy {
-		conns := b.activeConns.Load()
-		if minConns == -1 || conns < minConns {
+	for _, b := range p.backends {
+		if b.healthy.Load() != 1 {
+			continue
+		}
+		b.currentWeight += b.Weight
+		total += b.Weight
+		if selected == nil || b.currentWeight > selected.currentWeight {
 			selected = b
-			minConns = conns
+		}
+	}
+	if selected == nil {
+		return nil
+	}
+	selected.currentWeight -= total
+	return selected
+}
+
+// weightedRandom selects a healthy backend with probability proportional to
+// its weight.
+func (p *Proxy) weightedRandom() *backend {
+	total := 0
+	for _, b := range p.backends {
+		if b.healthy.Load() == 1 {
+			total += b.Weight
+		}
+	}
+	if total <= 0 {
+		return nil
+	}
+
+	n := p.randIntN(total)
+	for _, b := range p.backends {
+		if b.healthy.Load() != 1 {
+			continue
+		}
+		if n < b.Weight {
+			return b
+		}
+		n -= b.Weight
+	}
+	return nil
+}
+
+// leastConnections selects the healthy backend with the fewest active
+// connections relative to its weight.
+func (p *Proxy) leastConnections() *backend {
+	var selected *backend
+	var bestScore float64
+	for _, b := range p.backends {
+		if b.healthy.Load() != 1 {
+			continue
+		}
+		score := float64(b.activeConns.Load()) / float64(b.Weight)
+		if selected == nil || score < bestScore {
+			selected = b
+			bestScore = score
 		}
 	}
 	return selected
 }
 
-// healthyBackends returns only healthy backends
-func (rp *reverseProxy) healthyBackends() []*backend {
-	var healthy []*backend
-	for _, b := range rp.backends {
-		if b.healthy.Load() == 1 {
-			healthy = append(healthy, b)
-		}
-	}
-	return healthy
+// metricTarget returns the target URL without userinfo so credentials do not
+// reach metric labels.
+func metricTarget(target *url.URL) string {
+	sanitized := *target
+	sanitized.User = nil
+	sanitized.Fragment = ""
+	return sanitized.String()
 }
 
 // applyModifications applies all configured modifications to the request
-func (rp *reverseProxy) applyModifications(r *http.Request) {
-	cfg := rp.cfg
+func (p *Proxy) applyModifications(r *http.Request) {
+	cfg := p.cfg
 
 	if cfg.StripPrefix != "" {
 		r.URL.Path = strings.TrimPrefix(r.URL.Path, cfg.StripPrefix)
@@ -286,7 +356,7 @@ func (rp *reverseProxy) applyModifications(r *http.Request) {
 		}
 	}
 
-	for _, rule := range rp.rewrites {
+	for _, rule := range p.rewrites {
 		if rule.re.MatchString(r.URL.Path) {
 			r.URL.Path = rule.replace(r.URL.Path)
 			if r.URL.RawPath != "" {
@@ -435,14 +505,14 @@ func healthCheckURL(target *url.URL, healthPath string) (string, error) {
 }
 
 // healthCheckLoop periodically checks backend health
-func (rp *reverseProxy) healthCheckLoop(ctx context.Context) {
-	ticker := time.NewTicker(rp.cfg.HealthCheckInterval)
+func (p *Proxy) healthCheckLoop(ctx context.Context) {
+	ticker := time.NewTicker(p.cfg.HealthCheckInterval)
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-ticker.C:
-			rp.checkHealth(ctx)
+			p.checkHealth(ctx)
 		case <-ctx.Done():
 			return
 		}
@@ -450,13 +520,13 @@ func (rp *reverseProxy) healthCheckLoop(ctx context.Context) {
 }
 
 // checkHealth performs health checks on all backends
-func (rp *reverseProxy) checkHealth(ctx context.Context) {
+func (p *Proxy) checkHealth(ctx context.Context) {
 	var wg sync.WaitGroup
-	for _, b := range rp.backends {
+	for _, b := range p.backends {
 		wg.Add(1)
 		go func(be *backend) {
 			defer wg.Done()
-			healthy := rp.checkBackendHealth(ctx, be)
+			healthy := p.checkBackendHealth(ctx, be)
 			// Don't update health status if context was cancelled (e.g., during shutdown)
 			if ctx.Err() != nil {
 				return
@@ -472,17 +542,12 @@ func (rp *reverseProxy) checkHealth(ctx context.Context) {
 }
 
 // checkBackendHealth checks a single backend
-func (rp *reverseProxy) checkBackendHealth(ctx context.Context, b *backend) bool {
-	client := &http.Client{
-		Timeout:   rp.cfg.HealthCheckTimeout,
-		Transport: rp.transport,
-	}
-
-	healthURL, err := healthCheckURL(b.targetURL, rp.cfg.HealthCheckPath)
+func (p *Proxy) checkBackendHealth(ctx context.Context, b *backend) bool {
+	healthURL, err := healthCheckURL(b.targetURL, p.cfg.HealthCheckPath)
 	if err != nil {
 		return false
 	}
-	reqCtx, cancel := healthCheckContext(ctx, rp.cfg.HealthCheckTimeout)
+	reqCtx, cancel := healthCheckContext(ctx, p.cfg.HealthCheckTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, healthURL, nil)
@@ -490,7 +555,7 @@ func (rp *reverseProxy) checkBackendHealth(ctx context.Context, b *backend) bool
 		return false
 	}
 
-	resp, err := client.Do(req)
+	resp, err := p.healthClient.Do(req)
 	if err != nil {
 		return false
 	}
@@ -511,16 +576,21 @@ func healthCheckContext(ctx context.Context, timeout time.Duration) (context.Con
 }
 
 // handleError handles proxy errors
-func (rp *reverseProxy) handleError(w http.ResponseWriter, r *http.Request, err error) {
-	if rp.cfg.ErrorHandler != nil {
-		rp.cfg.ErrorHandler(w, r, err)
+func (p *Proxy) handleError(w http.ResponseWriter, r *http.Request, err error) {
+	if p.cfg.ErrorHandler != nil {
+		p.cfg.ErrorHandler(w, r, err)
 	} else {
-		rp.defaultErrorHandler(w, r, err)
+		p.defaultErrorHandler(w, r, err)
 	}
 }
 
-// defaultErrorHandler handles proxy errors
-func (rp *reverseProxy) defaultErrorHandler(w http.ResponseWriter, r *http.Request, err error) {
-	w.WriteHeader(http.StatusBadGateway)
-	_, _ = w.Write([]byte("Bad Gateway"))
+// defaultErrorHandler handles proxy errors with a Problem Details response.
+func (p *Proxy) defaultErrorHandler(w http.ResponseWriter, r *http.Request, err error) {
+	status := http.StatusBadGateway
+	detail := "Bad Gateway"
+	if errors.Is(err, ErrNoHealthyBackend) {
+		status = http.StatusServiceUnavailable
+		detail = "Service Unavailable"
+	}
+	_ = problem.NewDetail(status, detail).RenderAuto(w, r) // Best effort
 }

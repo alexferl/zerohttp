@@ -1,8 +1,10 @@
 package reverseproxy
 
 import (
+	"errors"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"time"
 
@@ -27,6 +29,7 @@ type Backend struct {
 	Target string
 
 	// Weight is used for weighted load balancing.
+	// A zero or unset weight uses 1. Must not be negative.
 	// Default: 1
 	Weight int
 
@@ -52,19 +55,23 @@ type RewriteRule struct {
 // Config allows customization of reverse proxy behavior
 type Config struct {
 	// Target is a single upstream URL (use this OR Targets, not both).
+	// It must be an absolute http or https URL.
 	// Example: "http://localhost:8081"
 	// Default: ""
 	Target string
 
 	// Targets is a list of backends for load balancing (use this OR Target, not both).
+	// Each backend target must be an absolute http or https URL.
 	// Default: []
 	Targets []Backend
 
 	// LoadBalancer specifies the algorithm for multiple targets.
+	// Must be RoundRobin, Random, or LeastConnections.
 	// Default: RoundRobin
 	LoadBalancer LoadBalancerAlgorithm
 
 	// HealthCheckInterval is how often to check backend health (0 = disabled).
+	// Must not be negative.
 	// Default: 0 (disabled)
 	HealthCheckInterval time.Duration
 
@@ -157,23 +164,6 @@ type Config struct {
 	IncludedPaths []string
 }
 
-// clone returns a copy of c that does not share the caller's slices, maps, or
-// pointer targets. Interface and function fields are dependencies and stay
-// shared.
-func (c Config) clone() Config {
-	c.Targets = slices.Clone(c.Targets)
-	for i := range c.Targets {
-		c.Targets[i].Healthy = zconfig.ClonePtr(c.Targets[i].Healthy)
-	}
-	c.Rewrites = slices.Clone(c.Rewrites)
-	c.SetHeaders = maps.Clone(c.SetHeaders)
-	c.RemoveHeaders = slices.Clone(c.RemoveHeaders)
-	c.ForwardHeaders = zconfig.ClonePtr(c.ForwardHeaders)
-	c.ExcludedPaths = slices.Clone(c.ExcludedPaths)
-	c.IncludedPaths = slices.Clone(c.IncludedPaths)
-	return c
-}
-
 // DefaultConfig returns sensible defaults
 func DefaultConfig() Config {
 	return Config{
@@ -188,4 +178,132 @@ func DefaultConfig() Config {
 		ExcludedPaths:   []string{},
 		IncludedPaths:   []string{},
 	}
+}
+
+// withDefaults returns c with unset fields filled from the package defaults.
+// Non-nil slices and maps, including empty ones, are kept so they can clear a default.
+// Pointer fields keep an explicit zero value; nil pointers keep the default.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig()
+	if c.Target != "" {
+		d.Target = c.Target
+	}
+	if c.Targets != nil {
+		d.Targets = slices.Clone(c.Targets)
+		for i := range d.Targets {
+			d.Targets[i].Healthy = zconfig.ClonePtr(d.Targets[i].Healthy)
+			if d.Targets[i].Weight == 0 {
+				d.Targets[i].Weight = 1
+			}
+		}
+	}
+	if c.LoadBalancer != "" {
+		d.LoadBalancer = c.LoadBalancer
+	}
+	if c.HealthCheckInterval != 0 {
+		d.HealthCheckInterval = c.HealthCheckInterval
+	}
+	if c.HealthCheckTimeout != 0 {
+		d.HealthCheckTimeout = c.HealthCheckTimeout
+	}
+	if c.HealthCheckPath != "" {
+		d.HealthCheckPath = c.HealthCheckPath
+	}
+	if c.StripPrefix != "" {
+		d.StripPrefix = c.StripPrefix
+	}
+	if c.AddPrefix != "" {
+		d.AddPrefix = c.AddPrefix
+	}
+	if c.Rewrites != nil {
+		d.Rewrites = slices.Clone(c.Rewrites)
+	}
+	if c.SetHeaders != nil {
+		d.SetHeaders = maps.Clone(c.SetHeaders)
+	}
+	if c.RemoveHeaders != nil {
+		d.RemoveHeaders = slices.Clone(c.RemoveHeaders)
+	}
+	if c.ForwardHeaders != nil {
+		d.ForwardHeaders = zconfig.ClonePtr(c.ForwardHeaders)
+	}
+	if c.ErrorHandler != nil {
+		d.ErrorHandler = c.ErrorHandler
+	}
+	if c.FallbackHandler != nil {
+		d.FallbackHandler = c.FallbackHandler
+	}
+	if c.Transport != nil {
+		d.Transport = c.Transport
+	}
+	if c.FlushInterval != 0 {
+		d.FlushInterval = c.FlushInterval
+	}
+	if c.ModifyRequest != nil {
+		d.ModifyRequest = c.ModifyRequest
+	}
+	if c.ModifyResponse != nil {
+		d.ModifyResponse = c.ModifyResponse
+	}
+	if c.ExcludedPaths != nil {
+		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
+	}
+	if c.IncludedPaths != nil {
+		d.IncludedPaths = slices.Clone(c.IncludedPaths)
+	}
+	return d
+}
+
+// validateConfig rejects targets and options that cannot be proxied.
+func validateConfig(c Config) {
+	if c.Target != "" && len(c.Targets) > 0 {
+		panic("reverse proxy: set either Target or Targets, not both")
+	}
+	if c.Target == "" && len(c.Targets) == 0 {
+		panic("reverse proxy: Target or Targets is required")
+	}
+
+	switch c.LoadBalancer {
+	case RoundRobin, Random, LeastConnections:
+	default:
+		panic("reverse proxy: unknown load balancer algorithm " + string(c.LoadBalancer))
+	}
+	if c.HealthCheckInterval < 0 {
+		panic("reverse proxy: health check interval must not be negative")
+	}
+	if _, err := url.Parse(c.HealthCheckPath); err != nil {
+		panic("reverse proxy: invalid health check path: " + err.Error())
+	}
+
+	if c.Target != "" {
+		if err := validateTargetURL(c.Target); err != nil {
+			panic("reverse proxy: invalid target URL: " + err.Error())
+		}
+	}
+	for _, b := range c.Targets {
+		if b.Weight < 0 {
+			panic("reverse proxy: backend weight must not be negative")
+		}
+		if err := validateTargetURL(b.Target); err != nil {
+			panic("reverse proxy: invalid target URL: " + err.Error())
+		}
+	}
+}
+
+// validateTargetURL checks that a backend target is an absolute HTTP(S) URL.
+func validateTargetURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return err
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return errors.New("target must use http or https")
+	}
+	if u.Host == "" {
+		return errors.New("target must include a host")
+	}
+	if u.Fragment != "" {
+		return errors.New("target must not include a fragment")
+	}
+	return nil
 }
