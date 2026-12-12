@@ -29,6 +29,10 @@ type webtransportAutocertServer struct {
 	server *webtransport.Server
 }
 
+func (w *webtransportAutocertServer) ListenAndServe() error {
+	return w.server.ListenAndServe()
+}
+
 func (w *webtransportAutocertServer) ListenAndServeTLS(certFile, keyFile string) error {
 	return w.server.ListenAndServeTLS(certFile, keyFile)
 }

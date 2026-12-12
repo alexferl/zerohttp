@@ -7,8 +7,13 @@ import (
 
 	"github.com/quic-go/quic-go/http3"
 	zh "go.zerohttp.dev/zerohttp/v2"
+	zhttp3 "go.zerohttp.dev/zerohttp/v2/extensions/http3"
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
+
+// quic-go's server satisfies the base interface; AutoTLS and managed TLS
+// options require an adapter that implements the optional interfaces.
+var _ zhttp3.Server = (*http3.Server)(nil)
 
 func main() {
 	certFile, keyFile := "localhost+2.pem", "localhost+2-key.pem"

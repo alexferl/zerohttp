@@ -28,12 +28,14 @@
 //	    "go.zerohttp.dev/zerohttp/v2/extensions/http3"
 //	)
 //
-//	// HTTP/3 with autocert
+//	// HTTP/3 with autocert. The injected server must implement the optional
+//	// http3.ServerWithAutocert interface; quic-go's http3.Server needs an
+//	// adapter for this.
 //	mgr := &autocert.Manager{...}
 //	app := zh.New(zh.Config{
 //	    Extensions: zh.ExtensionsConfig{
 //	        AutocertManager: mgr,
-//	        HTTP3Server:     &http3.Server{...},
+//	        HTTP3Server:     myHTTP3Adapter{server: quicServer},
 //	    },
 //	})
 //

@@ -2,7 +2,6 @@ package http3
 
 import (
 	"context"
-	"crypto/tls"
 
 	"go.zerohttp.dev/zerohttp/v2/extensions/autocert"
 )
@@ -10,6 +9,11 @@ import (
 // Server is the interface that HTTP/3 servers must implement to be used with zerohttp.
 // Users can inject their own HTTP/3 implementation (e.g., github.com/quic-go/quic-go/http3).
 type Server interface {
+	// ListenAndServe starts the HTTP/3 server using its TLS config.
+	// Use this instead of ListenAndServeTLS when the certificate is loaded in
+	// memory, for example from a secret manager.
+	ListenAndServe() error
+
 	// ListenAndServeTLS starts the HTTP/3 server with the provided certificate and key.
 	// Certificate files are in PEM format.
 	ListenAndServeTLS(certFile, keyFile string) error
@@ -26,8 +30,8 @@ type Server interface {
 // implements this interface, it will be used by Start to configure
 // HTTP/3 with Let's Encrypt certificates.
 //
-// quic-go's http3.Server implements this interface when configured with a TLSConfig
-// containing the autocert GetCertificate function.
+// quic-go's http3.Server has no ListenAndServeTLSWithAutocert method, so use
+// an adapter that implements this interface for AutoTLS.
 type ServerWithAutocert interface {
 	Server
 
@@ -47,10 +51,5 @@ type ServerWithAutocert interface {
 // configuration; HTTP/3 traffic will then not inherit TLSConfig options.
 type ServerWithTLSConfig interface {
 	Server
-
-	// GetTLSConfig returns the server's TLS config, or nil if it has none yet.
-	GetTLSConfig() *tls.Config
-
-	// SetTLSConfig sets the server's TLS config.
-	SetTLSConfig(cfg *tls.Config)
+	autocert.TLSConfigServer
 }

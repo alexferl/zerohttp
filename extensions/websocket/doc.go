@@ -21,8 +21,15 @@
 //
 //	func (u *GorillaUpgrader) Upgrade(w http.ResponseWriter, r *http.Request) (websocket.Connection, error) {
 //	    conn, err := u.upgrader.Upgrade(w, r, nil)
-//	    // Wrap conn in a type that implements websocket.Connection...
+//	    if err != nil {
+//	        return nil, err
+//	    }
+//	    return &GorillaConn{conn: conn}, nil
 //	}
+//
+// The connection adapter converts gorilla's int message types to
+// websocket.MessageType and maps the context deadline or cancellation to the
+// underlying connection's read and write deadlines.
 //
 //	app := zh.New(zh.Config{
 //	    WebSocketUpgrader: &GorillaUpgrader{},
@@ -37,7 +44,7 @@
 //
 //	    // Handle WebSocket connection
 //	    for {
-//	        mt, msg, err := conn.ReadMessage()
+//	        mt, msg, err := conn.ReadMessage(r.Context())
 //	        if err != nil {
 //	            return err
 //	        }

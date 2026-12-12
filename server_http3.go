@@ -4,8 +4,6 @@ package zerohttp
 
 import (
 	"go.zerohttp.dev/zerohttp/v2/extensions/autocert"
-	"go.zerohttp.dev/zerohttp/v2/extensions/http3"
-	"go.zerohttp.dev/zerohttp/v2/extensions/webtransport"
 )
 
 // applyHTTP3TLSConfig copies the TLS options from the server's TLSConfig to
@@ -19,12 +17,12 @@ import (
 // applyQUICTLSConfig).
 func (s *Server) applyHTTP3TLSConfig(manager autocert.Manager) {
 	if s.http3Server != nil {
-		if applier, ok := s.http3Server.(http3.ServerWithTLSConfig); ok {
+		if applier, ok := s.http3Server.(autocert.TLSConfigServer); ok {
 			applyQUICTLSConfig(s.tlsOptions, applier, manager)
 		}
 	}
 	if s.webTransportServer != nil {
-		if applier, ok := s.webTransportServer.(webtransport.ServerWithTLSConfig); ok {
+		if applier, ok := s.webTransportServer.(autocert.TLSConfigServer); ok {
 			applyQUICTLSConfig(s.tlsOptions, applier, manager)
 		}
 	}

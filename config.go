@@ -389,7 +389,9 @@ type ExtensionsConfig struct { // AutocertManager is an optional autocert manage
 
 	// HTTP3Server is an optional HTTP/3 server instance for handling HTTP/3 traffic over QUIC.
 	// Users can inject their own HTTP/3 implementation (e.g., quic-go/http3).
-	// The server must implement the HTTP3Server interface.
+	// The server must implement the http3.Server interface.
+	// When TLS.CertFile and TLS.KeyFile are empty, zerohttp calls the server's
+	// ListenAndServe method and its own TLS config supplies the certificate.
 	//
 	// HTTP/3 0-RTT is enabled by the underlying QUIC server (quic-go enables
 	// it by default) and is inherently replayable: early requests can be
@@ -419,7 +421,13 @@ type ExtensionsConfig struct { // AutocertManager is an optional autocert manage
 
 	// WebTransportServer is an optional WebTransport server for handling WebTransport sessions.
 	// Users can inject their own implementation (e.g., quic-go/webtransport-go).
-	// The server must implement the WebTransportServer interface.
+	// The server must implement the webtransport.Server interface.
+	// When TLS.CertFile and TLS.KeyFile are empty, zerohttp calls the server's
+	// ListenAndServe method and its own TLS config supplies the certificate.
+	// If the server implements webtransport.ServerWithShutdown, a graceful
+	// shutdown drains open sessions before closing.
+	// Do not set both HTTP3Server and WebTransportServer when they wrap the
+	// same underlying HTTP/3 server; configure only the WebTransport extension.
 	// If nil, WebTransport support will not be enabled.
 	// The server starts automatically when Start is called.
 	// Default: nil

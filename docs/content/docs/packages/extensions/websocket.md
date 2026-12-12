@@ -13,14 +13,16 @@ type Upgrader interface {
 }
 
 type Connection interface {
-    ReadMessage() (int, []byte, error)
-    WriteMessage(messageType int, data []byte) error
+    ReadMessage(ctx context.Context) (MessageType, []byte, error)
+    WriteMessage(ctx context.Context, messageType MessageType, data []byte) error
     Close() error
     RemoteAddr() net.Addr
 }
 ```
 
-Message types are `1` for text and `2` for binary, matching RFC 6455. `RemoteAddr` returns the peer address for logging and rate limiting.
+Message types are typed `MessageType` constants: `TextMessage`, `BinaryMessage`, `CloseMessage`, `PingMessage`, and `PongMessage`. Close codes are typed `CloseCode` values, so `IsCloseError(err, websocket.CloseNormalClosure)` compiles without conversions. `RemoteAddr` returns the peer address for logging and rate limiting.
+
+Implementations must honor the context passed to `ReadMessage` and `WriteMessage`: return promptly when it is canceled and map its deadline to the underlying connection's read or write deadline.
 
 ## Adapter
 
@@ -40,7 +42,7 @@ func (u *GorillaUpgrader) Upgrade(w http.ResponseWriter, r *http.Request) (webso
 }
 ```
 
-`gorillaConn` implements `websocket.Connection` by forwarding `ReadMessage`, `WriteMessage`, `Close`, and `RemoteAddr`.
+`gorillaConn` implements `websocket.Connection` by converting gorilla's `int` message types to `websocket.MessageType` and mapping the context deadline or cancellation to gorilla's `SetReadDeadline` and `SetWriteDeadline`.
 
 ## Usage
 
@@ -59,11 +61,11 @@ app.GET("/ws", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error
     defer func() { _ = conn.Close() }()
 
     for {
-        messageType, msg, err := conn.ReadMessage()
+        messageType, msg, err := conn.ReadMessage(r.Context())
         if err != nil {
             return nil
         }
-        if err := conn.WriteMessage(messageType, msg); err != nil {
+        if err := conn.WriteMessage(r.Context(), messageType, msg); err != nil {
             return nil
         }
     }

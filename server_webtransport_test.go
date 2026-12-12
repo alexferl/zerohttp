@@ -3,6 +3,7 @@ package zerohttp
 import (
 	"context"
 	"crypto/tls"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -159,10 +160,18 @@ func TestServer_Start_WithWebTransport(t *testing.T) {
 // mockWebTransportServer is a mock implementation of WebTransportServer for testing
 type mockWebTransportServer struct {
 	mu                      sync.Mutex
+	listenAndServeCalled    bool
 	listenAndServeTLSCalled bool
 	closeCalled             bool
 	certFile                string
 	keyFile                 string
+}
+
+func (m *mockWebTransportServer) ListenAndServe() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.listenAndServeCalled = true
+	return nil
 }
 
 func (m *mockWebTransportServer) ListenAndServeTLS(certFile, keyFile string) error {
@@ -172,6 +181,12 @@ func (m *mockWebTransportServer) ListenAndServeTLS(certFile, keyFile string) err
 	m.certFile = certFile
 	m.keyFile = keyFile
 	return nil
+}
+
+func (m *mockWebTransportServer) wasListenAndServeCalled() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.listenAndServeCalled
 }
 
 func (m *mockWebTransportServer) wasListenAndServeTLSCalled() bool {
@@ -185,6 +200,73 @@ func (m *mockWebTransportServer) Close() error {
 	defer m.mu.Unlock()
 	m.closeCalled = true
 	return nil
+}
+
+func TestServer_Start_WebTransportUsesTLSConfigWithoutCertFiles(t *testing.T) {
+	certFile, keyFile := writeTestCertFiles(t)
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	zhtest.AssertNoError(t, err)
+
+	mockWT := &mockWebTransportServer{}
+	server := New(Config{
+		HTTP: HTTPConfig{Addr: "127.0.0.1:0"},
+		TLS: TLSConfig{
+			Addr:   "127.0.0.1:0",
+			Server: &http.Server{TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}}},
+		},
+		Extensions: ExtensionsConfig{WebTransportServer: mockWT},
+	})
+
+	done := make(chan struct{})
+	go func() {
+		_ = server.Start(context.Background())
+		close(done)
+	}()
+
+	waitUntil(t, mockWT.wasListenAndServeCalled)
+	zhtest.AssertFalse(t, mockWT.wasListenAndServeTLSCalled())
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = server.Shutdown(ctx)
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		zhtest.AssertFail(t, "timeout waiting for Start to return")
+	}
+}
+
+// mockWebTransportServerWithShutdown implements graceful shutdown.
+type mockWebTransportServerWithShutdown struct {
+	mockWebTransportServer
+	mu             sync.Mutex
+	shutdownCalled bool
+}
+
+func (m *mockWebTransportServerWithShutdown) Shutdown(context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.shutdownCalled = true
+	return nil
+}
+
+func (m *mockWebTransportServerWithShutdown) wasShutdownCalled() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.shutdownCalled
+}
+
+func TestServer_Shutdown_WithWebTransportGraceful(t *testing.T) {
+	wtServer := &mockWebTransportServerWithShutdown{}
+	server := New(Config{Extensions: ExtensionsConfig{WebTransportServer: wtServer}})
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	zhtest.AssertNoError(t, server.Shutdown(ctx))
+	zhtest.AssertTrue(t, wtServer.wasShutdownCalled())
+	zhtest.AssertFalse(t, wtServer.closeCalled)
 }
 
 func TestServer_WebTransportServer(t *testing.T) {

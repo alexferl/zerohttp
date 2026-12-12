@@ -1,6 +1,7 @@
 package zerohttp
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -14,12 +15,12 @@ import (
 // mockWebSocketConn is a mock implementation of WebSocketConn for testing.
 type mockWebSocketConn struct {
 	readMessages []struct {
-		msgType int
+		msgType websocket.MessageType
 		data    []byte
 		err     error
 	}
 	writeMessages []struct {
-		msgType int
+		msgType websocket.MessageType
 		data    []byte
 	}
 	closed     bool
@@ -29,7 +30,7 @@ type mockWebSocketConn struct {
 	closeErr   error
 }
 
-func (m *mockWebSocketConn) ReadMessage() (int, []byte, error) {
+func (m *mockWebSocketConn) ReadMessage(context.Context) (websocket.MessageType, []byte, error) {
 	if m.readIndex >= len(m.readMessages) {
 		return 0, nil, errors.New("no more messages")
 	}
@@ -38,12 +39,12 @@ func (m *mockWebSocketConn) ReadMessage() (int, []byte, error) {
 	return msg.msgType, msg.data, msg.err
 }
 
-func (m *mockWebSocketConn) WriteMessage(messageType int, data []byte) error {
+func (m *mockWebSocketConn) WriteMessage(_ context.Context, messageType websocket.MessageType, data []byte) error {
 	if m.writeErr != nil {
 		return m.writeErr
 	}
 	m.writeMessages = append(m.writeMessages, struct {
-		msgType int
+		msgType websocket.MessageType
 		data    []byte
 	}{messageType, data})
 	return nil
@@ -91,12 +92,12 @@ func TestWebSocketHandler(t *testing.T) {
 	// Create mock connection
 	mockConn := &mockWebSocketConn{
 		readMessages: []struct {
-			msgType int
+			msgType websocket.MessageType
 			data    []byte
 			err     error
 		}{
-			{msgType: 1, data: []byte("hello")},
-			{msgType: 1, data: []byte("world")},
+			{msgType: websocket.TextMessage, data: []byte("hello")},
+			{msgType: websocket.TextMessage, data: []byte("world")},
 			{err: errors.New("connection closed")},
 		},
 	}
@@ -114,11 +115,11 @@ func TestWebSocketHandler(t *testing.T) {
 
 		// Echo loop
 		for {
-			mt, msg, err := ws.ReadMessage()
+			mt, msg, err := ws.ReadMessage(r.Context())
 			if err != nil {
 				break
 			}
-			if err := ws.WriteMessage(mt, msg); err != nil {
+			if err := ws.WriteMessage(r.Context(), mt, msg); err != nil {
 				break
 			}
 		}

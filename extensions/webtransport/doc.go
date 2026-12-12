@@ -33,6 +33,20 @@
 //	// WebTransport starts automatically with TLS
 //	log.Fatal(app.Start(ctx))
 //
+// webtransport-go's Server satisfies the base Server interface. When no
+// certificate files are configured, Start calls ListenAndServe, which uses the
+// server's own TLS config; this supports certificates loaded in memory.
+//
+// Servers that implement ServerWithShutdown drain open sessions during a
+// graceful zerohttp shutdown. webtransport-go has no Shutdown method, so use
+// an adapter when sessions must not be terminated abruptly.
+//
 // WebTransport servers that support autocert can implement ServerWithAutocert
 // for automatic certificate management.
+//
+// Do not configure both HTTP3Server and WebTransportServer with wrappers over
+// the same underlying HTTP/3 server. zerohttp starts each extension, which
+// would try to bind the same QUIC address twice. Configure only the
+// WebTransport extension in that case, and add the Alt-Svc header in the
+// application when clients also need HTTP/3.
 package webtransport

@@ -3,12 +3,13 @@ title: HTTP/3
 weight: 20
 ---
 
-`extensions/http3` defines the interfaces an HTTP/3 server implements so zerohttp can start and stop it alongside HTTPS. `github.com/quic-go/quic-go/http3` satisfies them.
+`extensions/http3` defines the interfaces an HTTP/3 server implements so zerohttp can start and stop it alongside HTTPS. `github.com/quic-go/quic-go/http3` satisfies the base interface.
 
 ## Interfaces
 
 ```go
 type Server interface {
+    ListenAndServe() error
     ListenAndServeTLS(certFile, keyFile string) error
     Shutdown(ctx context.Context) error
     Close() error
@@ -17,8 +18,10 @@ type Server interface {
 
 Two optional interfaces refine startup:
 
-- `ServerWithAutocert` adds `ListenAndServeTLSWithAutocert(manager autocert.Manager) error`. It is used by `Start` when AutoTLS is enabled.
-- `ServerWithTLSConfig` adds `GetTLSConfig` and `SetTLSConfig`. When implemented, zerohttp applies the same `TLSConfig` options used for HTTPS (versions, curves, session tickets, excluding `NextProtos`) and supplies the autocert certificate function. Servers that skip it keep full control of their TLS configuration, but do not inherit those options.
+- `ServerWithAutocert` adds `ListenAndServeTLSWithAutocert(manager autocert.Manager) error`. It is used by `Start` when AutoTLS is enabled. quic-go's server does not implement it directly, so AutoTLS requires an adapter.
+- `ServerWithTLSConfig` adds `GetTLSConfig` and `SetTLSConfig` through the shared `autocert.TLSConfigServer` interface. When implemented, zerohttp applies the same `TLSConfig` options used for HTTPS (versions, curves, session tickets, excluding `NextProtos`) and supplies the autocert certificate function. Servers that skip it keep full control of their TLS configuration, but do not inherit those options.
+
+When `TLS.CertFile` and `TLS.KeyFile` are empty, zerohttp calls `ListenAndServe` and the server's own TLS config must supply the certificate. Set its `TLSConfig` with `Certificates` or `GetCertificate` before passing the server to zerohttp. This supports certificates loaded in memory, for example from a secret manager. If the server implements `ServerWithTLSConfig`, zerohttp still applies the shared TLS options to that config.
 
 ## Usage
 

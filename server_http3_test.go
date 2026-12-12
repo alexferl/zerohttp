@@ -18,14 +18,35 @@ func newServerWithHTTP3(h3 http3.Server) *Server {
 	return New(Config{Extensions: ExtensionsConfig{HTTP3Server: h3}})
 }
 
+// waitUntil polls cond until it is true or a short timeout expires.
+func waitUntil(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("condition not met before timeout")
+}
+
 // mockHTTP3Server is a mock implementation of HTTP3Server for testing
 type mockHTTP3Server struct {
 	mu                      sync.Mutex
+	listenAndServeCalled    bool
 	listenAndServeTLSCalled bool
 	shutdownCalled          bool
 	closeCalled             bool
 	certFile                string
 	keyFile                 string
+}
+
+func (m *mockHTTP3Server) ListenAndServe() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.listenAndServeCalled = true
+	return nil
 }
 
 func (m *mockHTTP3Server) ListenAndServeTLS(certFile, keyFile string) error {
@@ -49,6 +70,12 @@ func (m *mockHTTP3Server) Close() error {
 	defer m.mu.Unlock()
 	m.closeCalled = true
 	return nil
+}
+
+func (m *mockHTTP3Server) wasListenAndServeCalled() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.listenAndServeCalled
 }
 
 func (m *mockHTTP3Server) wasListenAndServeTLSCalled() bool {
@@ -132,6 +159,15 @@ type mockHTTP3ServerWithError struct {
 	shouldErr               bool
 	errMsg                  string
 	listenAndServeTLSCalled bool
+}
+
+func (m *mockHTTP3ServerWithError) ListenAndServe() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.shouldErr {
+		return fmt.Errorf("%s", m.errMsg)
+	}
+	return nil
 }
 
 func (m *mockHTTP3ServerWithError) ListenAndServeTLS(certFile, keyFile string) error {
@@ -272,6 +308,41 @@ func TestServer_Start_AutoTLS_WithHTTP3NoAutocert(t *testing.T) {
 	}
 }
 
+func TestServer_Start_HTTP3UsesTLSConfigWithoutCertFiles(t *testing.T) {
+	certFile, keyFile := writeTestCertFiles(t)
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	zhtest.AssertNoError(t, err)
+
+	mockH3 := &mockHTTP3Server{}
+	server := New(Config{
+		HTTP: HTTPConfig{Addr: "127.0.0.1:0"},
+		TLS: TLSConfig{
+			Addr:   "127.0.0.1:0",
+			Server: &http.Server{TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}}},
+		},
+		Extensions: ExtensionsConfig{HTTP3Server: mockH3},
+	})
+
+	done := make(chan struct{})
+	go func() {
+		_ = server.Start(context.Background())
+		close(done)
+	}()
+
+	waitUntil(t, mockH3.wasListenAndServeCalled)
+	zhtest.AssertFalse(t, mockH3.wasListenAndServeTLSCalled())
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = server.Shutdown(ctx)
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		zhtest.AssertFail(t, "timeout waiting for Start to return")
+	}
+}
+
 func TestServer_Start_WithHTTP3(t *testing.T) {
 	certFile, keyFile := writeTestCertFiles(t)
 
@@ -321,6 +392,10 @@ type blockingHTTP3Server struct {
 
 func newBlockingHTTP3Server() *blockingHTTP3Server {
 	return &blockingHTTP3Server{done: make(chan struct{})}
+}
+
+func (m *blockingHTTP3Server) ListenAndServe() error {
+	return m.ListenAndServeTLS("", "")
 }
 
 func (m *blockingHTTP3Server) ListenAndServeTLS(string, string) error {
