@@ -21,7 +21,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "ETag")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "etag")
 
 	if c.MaxBufferSize != nil && *c.MaxBufferSize < 0 {
 		panic("etag: MaxBufferSize must not be negative")

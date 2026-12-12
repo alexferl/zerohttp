@@ -91,13 +91,8 @@ func main() {
 	)
 	h3Server.server.Handler = app
 
-	// Add Alt-Svc header to advertise HTTP/3 support
-	app.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Add(httpx.HeaderAltSvc, `h3=":443"; ma=86400`)
-			next.ServeHTTP(w, r)
-		})
-	})
+	// zerohttp advertises HTTP/3 on HTTPS responses automatically through the
+	// Alt-Svc header. Set Extensions.HTTP3AltSvc to customize or disable it.
 
 	// Add routes
 	app.GET("/", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {

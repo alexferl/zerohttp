@@ -1,6 +1,9 @@
 package zerohttp
 
 import (
+	"context"
+	"crypto/tls"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -165,6 +168,52 @@ func TestServer_AltSvcWithoutHTTP3Server(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.tlsServer.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	zhtest.AssertEqual(t, "", rec.Header().Get(httpx.HeaderAltSvc))
+}
+
+func TestServer_AltSvcUsesBoundTLSPort(t *testing.T) {
+	certFile, keyFile := writeTestCertFiles(t)
+	h3Server := newBlockingHTTP3Server()
+
+	s := New(Config{
+		HTTP: HTTPConfig{Enabled: new(false)},
+		TLS: TLSConfig{
+			Addr:     "127.0.0.1:0",
+			CertFile: certFile,
+			KeyFile:  keyFile,
+		},
+		Extensions: ExtensionsConfig{HTTP3Server: h3Server},
+	})
+
+	done := make(chan error, 1)
+	go func() { done <- s.Start(context.Background()) }()
+
+	waitUntil(t, func() bool {
+		return s.ListenerTLSAddr() != nil && h3Server.wasStarted()
+	})
+
+	addr := s.ListenerTLSAddr().String()
+	_, port, err := net.SplitHostPort(addr)
+	zhtest.AssertNoError(t, err)
+
+	client := &http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // test client
+	}}
+	resp, err := client.Get("https://" + addr + "/")
+	zhtest.AssertNoError(t, err)
+	_ = resp.Body.Close()
+
+	zhtest.AssertEqual(t, `h3=":`+port+`"; ma=86400`, resp.Header.Get(httpx.HeaderAltSvc))
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	zhtest.AssertNoError(t, s.Shutdown(ctx))
+
+	select {
+	case err := <-done:
+		zhtest.AssertNoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("timeout waiting for Start to return")
+	}
 }
 
 func TestServer_AltSvcHandlerOverride(t *testing.T) {

@@ -64,6 +64,13 @@ func Collect(r zh.Router, cfg Config) (*Document, error) {
 	}
 
 	for _, route := range r.Routes() {
+		// An implicit HEAD route reuses the GET handler. Documenting it would
+		// duplicate the GET operation, including its operationId and response
+		// body schema, so only explicit registrations become operations.
+		if route.Implicit {
+			continue
+		}
+
 		handler, ok := r.RouteHandler(route.Method, route.Pattern)
 		if !ok {
 			continue

@@ -55,6 +55,32 @@ func TestOriginalPathUnparseableRequestURI(t *testing.T) {
 	zhtest.AssertEqual(t, "/rewritten", OriginalPath(req))
 }
 
+func TestOriginalPathEncodedRequestURI(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RequestURI = "/public%2Fusers?limit=10"
+	req.URL.Path = "/rewritten"
+
+	zhtest.AssertEqual(t, "/public/users", OriginalPath(req))
+}
+
+func TestOriginalPathInvalidEscapeFallsBackToURL(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RequestURI = "/bad%zz?limit=10"
+	req.URL.Path = "/rewritten"
+
+	zhtest.AssertEqual(t, "/rewritten", OriginalPath(req))
+}
+
+func BenchmarkOriginalPathRequestURI(b *testing.B) {
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/users?limit=10", nil)
+	req.URL.Path = "/users"
+
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = OriginalPath(req)
+	}
+}
+
 func TestEscapedPath(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/public%2Fsecret", nil)
 	zhtest.AssertEqual(t, "/public%2Fsecret", EscapedPath(req))

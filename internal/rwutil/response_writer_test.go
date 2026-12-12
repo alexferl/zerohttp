@@ -194,6 +194,35 @@ func TestResponseWriter_Flush(t *testing.T) {
 	}
 }
 
+// plainResponseWriter implements http.ResponseWriter but not http.Flusher.
+type plainResponseWriter struct {
+	header http.Header
+}
+
+func (w *plainResponseWriter) Header() http.Header         { return w.header }
+func (w *plainResponseWriter) Write(p []byte) (int, error) { return len(p), nil }
+func (w *plainResponseWriter) WriteHeader(int)             {}
+
+func TestResponseWriter_FlushRecordsImplicitStatus(t *testing.T) {
+	rec := &flusherRecorder{ResponseRecorder: httptest.NewRecorder()}
+	rw := NewResponseWriter(rec)
+
+	rw.Flush()
+
+	zhtest.AssertTrue(t, rw.HeaderWritten())
+	zhtest.AssertEqual(t, http.StatusOK, rw.StatusCode())
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+}
+
+func TestResponseWriter_FlushWithoutFlusherDoesNotCommit(t *testing.T) {
+	rw := NewResponseWriter(&plainResponseWriter{header: make(http.Header)})
+
+	rw.Flush()
+
+	zhtest.AssertFalse(t, rw.Committed())
+	zhtest.AssertFalse(t, rw.HeaderWritten())
+}
+
 func TestResponseWriter_Flush_SupportsSSE(t *testing.T) {
 	rec := &flusherRecorder{ResponseRecorder: httptest.NewRecorder()}
 

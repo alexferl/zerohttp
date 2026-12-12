@@ -22,7 +22,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		tracer = trace.NewNoopTracer()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Tracer")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "tracer")
 
 	wrapper := c.Wrap()
 

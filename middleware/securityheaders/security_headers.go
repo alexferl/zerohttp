@@ -21,7 +21,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.WithDefaults()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "SecurityHeaders")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "securityheaders")
 
 	disabled := make(map[string]bool, len(c.DisableHeaders))
 	for _, h := range c.DisableHeaders {

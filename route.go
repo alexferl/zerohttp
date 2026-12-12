@@ -18,11 +18,22 @@ type Route struct {
 	// server-level default middleware and the router's global middleware chain
 	// at registration time.
 	Middleware int
+
+	// Implicit reports whether the route is served without an explicit
+	// registration. The only implicit routes are HEAD entries for GET routes,
+	// which ServeMux dispatches to the GET handler. Their Method is HEAD,
+	// their Middleware is the GET route's count, and RouteHandler and
+	// RouteMiddleware resolve them to the GET handler and chain.
+	Implicit bool
 }
 
 // Routes returns a snapshot of all routes registered on the router, including
 // those registered by nested groups. The result is sorted by pattern and then
 // method, so it is stable across calls.
+//
+// A GET route also serves HEAD, matching ServeMux dispatch, so an implicit
+// HEAD entry is included unless HEAD was registered explicitly. The implicit
+// entry reports the GET route's middleware and has [Route.Implicit] set.
 //
 // Example:
 //
@@ -41,6 +52,14 @@ func (r *defaultRouter) Routes() []Route {
 				Method:     method,
 				Pattern:    pattern,
 				Middleware: defaults + len(r.routeChain[pattern][method]),
+			})
+		}
+		if methods[http.MethodGet] && !methods[http.MethodHead] {
+			routes = append(routes, Route{
+				Method:     http.MethodHead,
+				Pattern:    pattern,
+				Middleware: defaults + len(r.routeChain[pattern][http.MethodGet]),
+				Implicit:   true,
 			})
 		}
 	}
@@ -89,6 +108,9 @@ func (r *defaultRouter) RoutePatternPath(method, path string) (string, bool) {
 // before any middleware is applied. Static file routes registered by Files,
 // FilesDir, Static, and StaticDir are included.
 //
+// HEAD resolves to the GET handler when no HEAD route was registered, matching
+// ServeMux dispatch.
+//
 // It returns false when no route is registered for the method and pattern.
 func (r *defaultRouter) RouteHandler(method, pattern string) (http.Handler, bool) {
 	r.routesMu.RLock()
@@ -99,6 +121,9 @@ func (r *defaultRouter) RouteHandler(method, pattern string) (http.Handler, bool
 		return nil, false
 	}
 	h, ok := methods[method]
+	if !ok && method == http.MethodHead {
+		h, ok = methods[http.MethodGet]
+	}
 	return h, ok
 }
 
@@ -107,10 +132,20 @@ func (r *defaultRouter) RouteHandler(method, pattern string) (http.Handler, bool
 // middleware, the router's global middleware at registration time, followed
 // by any route-specific middleware.
 //
-// It returns nil when no route is registered for the method and pattern.
+// HEAD resolves to the GET chain when no HEAD route was registered, matching
+// ServeMux dispatch. It returns nil when no route is registered for the
+// method and pattern, even when default middleware exists.
 func (r *defaultRouter) RouteMiddleware(method, pattern string) []MiddlewareFunc {
 	r.routesMu.RLock()
-	chain := slices.Clone(r.routeChain[pattern][method])
+	chain, ok := r.routeChain[pattern][method]
+	if !ok && method == http.MethodHead {
+		chain, ok = r.routeChain[pattern][http.MethodGet]
+	}
+	if !ok {
+		r.routesMu.RUnlock()
+		return nil
+	}
+	chain = slices.Clone(chain)
 	defaults := slices.Clone(r.defaultChain)
 	r.routesMu.RUnlock()
 

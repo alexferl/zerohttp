@@ -42,17 +42,22 @@ func buildAltSvcHeader(server http3.Server, cfg HTTP3AltSvcConfig, tlsAddr strin
 	return fmt.Sprintf(`h3=":%s"; ma=%d`, port, seconds)
 }
 
+// refreshAltSvcHeader recomputes the Alt-Svc value from the current HTTP/3
+// configuration and TLS address. It runs at construction and again in Start
+// after the TLS listener is bound, so the advertised port is the one actually
+// in use, including an ephemeral port.
+func (s *Server) refreshAltSvcHeader(tlsAddr string) {
+	value := buildAltSvcHeader(s.http3Server, s.altSvc, tlsAddr)
+	s.altSvcHeader.Store(&value)
+}
+
 // withAltSvc wraps next so HTTPS responses advertise the configured HTTP/3
-// server. The header value is computed once at construction and read under
-// the server lock.
+// server. The header value is read atomically, so a response never takes the
+// server lock and Start can update the value before serving begins.
 func (s *Server) withAltSvc(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.mu.RLock()
-		value := s.altSvcHeader
-		s.mu.RUnlock()
-
-		if value != "" {
-			w.Header().Set(httpx.HeaderAltSvc, value)
+		if value := s.altSvcHeader.Load(); value != nil && *value != "" {
+			w.Header().Set(httpx.HeaderAltSvc, *value)
 		}
 
 		next.ServeHTTP(w, r)

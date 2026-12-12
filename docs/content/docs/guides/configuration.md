@@ -39,10 +39,10 @@ app := zh.New(zh.Config{
 servers run. It is a pointer field so a partial config keeps the secure default:
 set `RedirectHTTP: new(false)` to disable it explicitly.
 
-Servers created by zerohttp use `MinVersion: tls.VersionTLS13`. A supplied
-`TLS.Server` keeps its own `tls.Config` values; setting a TLS option overrides
-only that option, and when the server has no `tls.Config` at all one is created
-with TLS 1.3 as the minimum.
+Configs created by zerohttp use `MinVersion: tls.VersionTLS13` and
+`NextProtos: []string{"h2", "http/1.1"}`. A supplied `TLS.Server` keeps its own
+`tls.Config` values; setting a TLS option overrides only that option, and when
+the server has no `tls.Config` at all one is created with those defaults.
 
 ## Address precedence and disabling servers
 

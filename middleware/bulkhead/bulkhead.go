@@ -41,7 +41,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 	validateConfig(c)
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Bulkhead")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "bulkhead")
 
 	reg := newRegistry(c)
 

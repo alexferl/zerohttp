@@ -15,7 +15,7 @@ import (
 //
 // For example:
 //   - "/api/public/" matches "/api/public", "/api/public/users", "/api/public/status"
-//   - "/api/live*" matches "/api/live", "/api/livez", "/api/health/live"
+//   - "/api/live*" matches "/api/live", "/api/livez", "/api/live/status"
 func PathMatches(requestPath, excludedPath string) bool {
 	if excludedPath == requestPath {
 		return true

@@ -28,7 +28,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c.MaxBytes = DefaultConfig().MaxBytes
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "RequestBodySize")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "requestbodysize")
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

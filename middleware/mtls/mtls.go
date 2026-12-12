@@ -37,7 +37,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "mTLS")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "mtls")
 
 	var crl *crlChecker
 	if c.CRLFile != "" || len(c.CRL) > 0 {

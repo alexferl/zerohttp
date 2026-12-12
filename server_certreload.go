@@ -104,9 +104,7 @@ func (r *certReloader) reloadLocked() error {
 // otherwise it loads the pair once into Certificates.
 func (s *Server) loadTLSCertificate(certFile, keyFile string) error {
 	if s.tlsServer.TLSConfig == nil {
-		s.tlsServer.TLSConfig = &tls.Config{
-			MinVersion: tls.VersionTLS13,
-		}
+		s.tlsServer.TLSConfig = newDefaultTLSConfig()
 	}
 
 	if zconfig.OrDefault(s.tlsOptions.ReloadCertificates, false) &&

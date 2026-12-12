@@ -80,11 +80,21 @@ func (rw *ResponseWriter) Committed() bool {
 
 // Flush implements http.Flusher to support streaming responses like SSE.
 // If the underlying ResponseWriter does not support flushing, this is a no-op.
+//
+// A flush commits the response even when the handler has not written a status
+// or body yet, so it records the implicit 200 and marks the header as written
+// before forwarding. Without that, StatusCode and HeaderWritten would disagree
+// with the bytes already sent.
 func (rw *ResponseWriter) Flush() {
-	rw.flushed = true
-	if f, ok := rw.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
+	f, ok := rw.ResponseWriter.(http.Flusher)
+	if !ok {
+		return
 	}
+	if !rw.headerWritten {
+		rw.WriteHeader(http.StatusOK)
+	}
+	rw.flushed = true
+	f.Flush()
 }
 
 // Unwrap returns the underlying ResponseWriter. It allows

@@ -65,7 +65,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "APIKeyAuth")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "apikeyauth")
 
 	if (len(c.Keys) == 0) == (c.Lookup == nil) {
 		panic("apikeyauth: exactly one of Keys or Lookup must be set")

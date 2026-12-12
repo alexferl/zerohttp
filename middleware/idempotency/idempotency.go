@@ -54,7 +54,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		http.MethodDelete: true,
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Idempotency")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "idempotency")
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

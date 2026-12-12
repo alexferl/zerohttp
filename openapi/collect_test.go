@@ -48,6 +48,12 @@ func newTestRouter() zh.Router {
 	router.GET("/plain", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}))
+	router.HEAD("/heads/{id}", Handler[testUserReq, testUserResp](
+		Endpoint{OperationID: "headUser"},
+		func(w http.ResponseWriter, r *http.Request, req *testUserReq) (*testUserResp, error) {
+			return &testUserResp{}, nil
+		},
+	))
 
 	return router
 }
@@ -77,6 +83,16 @@ func TestCollect(t *testing.T) {
 	users := doc.Paths["/users/{id}"]
 	if users == nil || users.Post == nil || users.Get == nil {
 		t.Fatalf("users path = %+v", users)
+	}
+	// Implicit HEAD routes must not duplicate the GET operation.
+	if users.Head != nil {
+		t.Fatalf("implicit HEAD operation was documented: %+v", users.Head)
+	}
+
+	// An explicitly registered HEAD route is documented.
+	heads := doc.Paths["/heads/{id}"]
+	if heads == nil || heads.Head == nil || heads.Head.OperationID != "headUser" {
+		t.Fatalf("explicit HEAD operation missing: %+v", heads)
 	}
 
 	post := users.Post

@@ -94,7 +94,7 @@ func NewProxy(cfg ...Config) *Proxy {
 		c = user.withDefaults()
 	}
 	validateConfig(c)
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "ReverseProxy")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "reverseproxy")
 
 	p := &Proxy{
 		cfg:       c,

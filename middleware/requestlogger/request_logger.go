@@ -29,7 +29,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.WithDefaults()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "RequestLogger")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "requestlogger")
 
 	if c.MaxBodySize != nil && *c.MaxBodySize < 0 {
 		panic("RequestLogger: MaxBodySize must not be negative")
@@ -274,11 +274,10 @@ func (rw *bodyCapturingResponseWriter) bodyString() string {
 }
 
 // Flush implements http.Flusher to support streaming responses like SSE.
-// It passes the flush through to the underlying ResponseWriter if it supports Flusher.
+// It goes through the embedded ResponseWriter so the committed status is
+// recorded, which lets a later panic be logged with the status actually sent.
 func (rw *bodyCapturingResponseWriter) Flush() {
-	if f, ok := rw.ResponseWriter.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
+	rw.ResponseWriter.Flush()
 }
 
 // requestBodyRecorder tees the request body into a bounded buffer as the

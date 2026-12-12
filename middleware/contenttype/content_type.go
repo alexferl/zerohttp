@@ -23,7 +23,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
-	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "ContentType")
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "contenttype")
 
 	allowedPatterns := make([]string, 0, len(c.ContentTypes))
 	for _, ctype := range c.ContentTypes {
