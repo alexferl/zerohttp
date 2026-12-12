@@ -12,6 +12,18 @@ Request body size limiting middleware.
 app.Use(requestbodysize.New())
 ```
 
+## Behavior
+
+A request that declares a `Content-Length` above `MaxBytes` is rejected with
+413 before the body is read, and the response sets `Connection: close` so the
+client stops uploading. Requests with an unknown length, such as chunked
+bodies, are limited while reading; the handler receives an
+`*http.MaxBytesError` from the body.
+
+The `request_body_size_rejected_total` metric increments whenever the limit is
+reached, including when the handler ignores the read error and writes a
+different status.
+
 ## Configuration
 
 | Field | Default | Description |
