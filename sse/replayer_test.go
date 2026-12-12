@@ -357,3 +357,90 @@ func TestHub_RegisterWithReplayEmptyIDRegisters(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, 1, hub.ConnectionCount())
 }
+
+func TestMemoryReplayer_ClonesEventData(t *testing.T) {
+	replay := NewMemoryReplayer(100, 0)
+	data := []byte("original")
+	replay.Store(Event{Data: data})
+	data[0] = 'X'
+
+	var got Event
+	_, err := replay.Replay("", func(e Event) error {
+		got = e
+		return nil
+	})
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, "original", string(got.Data))
+}
+
+func TestMemoryReplayer_ReplayIsolatedFromCallbackMutation(t *testing.T) {
+	replay := NewMemoryReplayer(100, 0)
+	replay.Store(Event{Data: []byte("original")})
+
+	_, err := replay.Replay("", func(e Event) error {
+		e.Data[0] = 'X'
+		return nil
+	})
+	zhtest.AssertNoError(t, err)
+
+	var got Event
+	_, err = replay.Replay("", func(e Event) error {
+		got = e
+		return nil
+	})
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, "original", string(got.Data))
+}
+
+// blockingReplayer blocks inside Replay until released, so broadcasts made
+// during the replay are held.
+type blockingReplayer struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (r *blockingReplayer) Store(event Event) Event { return event }
+
+func (r *blockingReplayer) Replay(string, func(Event) error) (int, error) {
+	close(r.started)
+	<-r.release
+	return 0, nil
+}
+
+func TestHub_BroadcastClonesHeldEventData(t *testing.T) {
+	hub := NewHub()
+	conn := newRecordingConnection()
+	replayer := &blockingReplayer{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- hub.RegisterWithReplay(context.Background(), conn, replayer, "1")
+	}()
+
+	<-replayer.started
+	data := []byte("original")
+	hub.Broadcast(context.Background(), Event{Data: data})
+	data[0] = 'X'
+	close(replayer.release)
+	zhtest.AssertNoError(t, <-done)
+
+	events := conn.received()
+	zhtest.AssertEqual(t, 1, len(events))
+	zhtest.AssertEqual(t, "original", string(events[0].Data))
+}
+
+func TestHub_ZeroValueRegisterWithReplay(t *testing.T) {
+	var hub Hub
+	conn := newRecordingConnection()
+	err := hub.RegisterWithReplay(context.Background(), conn, nil, "")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, 1, hub.ConnectionCount())
+
+	conn2 := newRecordingConnection()
+	err = hub.RegisterWithReplay(context.Background(), conn2, NewMemoryReplayer(10, 0), "0")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, 2, hub.ConnectionCount())
+}

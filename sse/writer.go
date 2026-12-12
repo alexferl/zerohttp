@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
-	"strings"
 	"sync"
 )
 
@@ -45,48 +43,12 @@ func (s *Writer) WriteEvent(event Event) error {
 	default:
 	}
 
-	// Validate ID and Name per SSE spec: must not contain CR, LF, or NULL
-	if strings.ContainsAny(event.ID, "\r\n\x00") {
-		return fmt.Errorf("sse: event ID must not contain CR, LF, or NULL")
-	}
-	if strings.ContainsAny(event.Name, "\r\n") {
-		return fmt.Errorf("sse: event name must not contain CR or LF")
+	payload, err := formatEvent(event, 0)
+	if err != nil {
+		return err
 	}
 
-	var buf strings.Builder
-
-	if event.ID != "" {
-		buf.WriteString("id: ")
-		buf.WriteString(event.ID)
-		buf.WriteByte('\n')
-	}
-
-	if event.Name != "" {
-		buf.WriteString("event: ")
-		buf.WriteString(event.Name)
-		buf.WriteByte('\n')
-	}
-
-	if event.Retry > 0 {
-		buf.WriteString("retry: ")
-		buf.WriteString(strconv.FormatInt(event.Retry.Milliseconds(), 10))
-		buf.WriteByte('\n')
-	}
-
-	if len(event.Data) > 0 {
-		lines := strings.SplitSeq(normalizeLineEndings(string(event.Data)), "\n")
-		for line := range lines {
-			buf.WriteString("data: ")
-			buf.WriteString(line)
-			buf.WriteByte('\n')
-		}
-	} else {
-		buf.WriteString("data: \n")
-	}
-
-	buf.WriteByte('\n')
-
-	_, err := io.WriteString(s.w, buf.String())
+	_, err = io.WriteString(s.w, payload)
 	if err != nil {
 		return fmt.Errorf("sse: write error: %w", err)
 	}
@@ -105,15 +67,7 @@ func (s *Writer) WriteComment(comment string) error {
 	default:
 	}
 
-	lines := strings.Split(normalizeLineEndings(comment), "\n")
-	var buf strings.Builder
-	for _, line := range lines {
-		buf.WriteString(": ")
-		buf.WriteString(line)
-		buf.WriteByte('\n')
-	}
-
-	_, err := io.WriteString(s.w, buf.String())
+	_, err := io.WriteString(s.w, formatComment(comment))
 	if err != nil {
 		return fmt.Errorf("sse: write error: %w", err)
 	}

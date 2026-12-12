@@ -50,14 +50,16 @@ func main() {
 		}
 		defer func() { _ = stream.Close() }()
 
-		_ = stream.SetRetry(5 * time.Second)
+		if err := stream.SetRetry(5 * time.Second); err != nil {
+			return err
+		}
 
 		ticker := time.NewTicker(1 * time.Second)
 		defer ticker.Stop()
 
 		for {
 			select {
-			case <-r.Context().Done():
+			case <-stream.Done():
 				return nil
 			case t := <-ticker.C:
 				event := sse.Event{
@@ -66,19 +68,24 @@ func main() {
 					ID:   fmt.Sprintf("%d", t.Unix()),
 				}
 				if err := stream.Send(event); err != nil {
-					return nil
+					return err
 				}
 			}
 		}
 	}))
 
 	app.GET("/notifications", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		provider := app.SSEProvider()
+		if provider == nil {
+			return fmt.Errorf("SSE not configured")
+		}
+
 		lastEventID := r.Header.Get("Last-Event-ID")
 		if lastEventID == "" {
 			lastEventID = r.URL.Query().Get("last_id")
 		}
 
-		stream, err := sse.New(w, r)
+		stream, err := provider.New(w, r)
 		if err != nil {
 			return err
 		}
@@ -89,29 +96,39 @@ func main() {
 				return stream.Send(event)
 			})
 			if err != nil {
-				log.Printf("Replay error: %v", err)
-			} else if count > 0 {
-				_ = stream.Send(sse.Event{
+				return err
+			}
+			if count > 0 {
+				if err := stream.Send(sse.Event{
 					Name: "info",
-					Data: []byte(fmt.Sprintf("Replayed %d missed events", count)),
-				})
+					Data: fmt.Appendf(nil, "Replayed %d missed events", count),
+				}); err != nil {
+					return err
+				}
 			}
 		}
 
 		hub.Subscribe(r.Context(), stream, "notifications")
 		defer hub.Unsubscribe(r.Context(), stream, "notifications")
 
-		_ = stream.Send(sse.Event{
+		if err := stream.Send(sse.Event{
 			Name: "info",
 			Data: []byte("Connected!"),
-		})
+		}); err != nil {
+			return err
+		}
 
-		<-r.Context().Done()
+		<-stream.Done()
 		return nil
 	}))
 
 	app.GET("/broadcast", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-		stream, err := sse.New(w, r)
+		provider := app.SSEProvider()
+		if provider == nil {
+			return fmt.Errorf("SSE not configured")
+		}
+
+		stream, err := provider.New(w, r)
 		if err != nil {
 			return err
 		}
@@ -120,12 +137,14 @@ func main() {
 		hub.Register(r.Context(), stream)
 		defer hub.Unregister(r.Context(), stream)
 
-		_ = stream.Send(sse.Event{
+		if err := stream.Send(sse.Event{
 			Name: "info",
 			Data: []byte("Subscribed to broadcast channel"),
-		})
+		}); err != nil {
+			return err
+		}
 
-		<-r.Context().Done()
+		<-stream.Done()
 		return nil
 	}))
 
@@ -169,7 +188,7 @@ func main() {
 			counter++
 			event := sse.Event{
 				Name: "auto",
-				Data: []byte(fmt.Sprintf("Auto notification #%d", counter)),
+				Data: fmt.Appendf(nil, "Auto notification #%d", counter),
 			}
 			event = replayer.Store(event)
 			hub.BroadcastTo(context.Background(), "notifications", event)

@@ -796,3 +796,39 @@ func TestSSE_DoneClosesOnClose(t *testing.T) {
 		zhtest.AssertEqual(t, 0, hub.ConnectionCount())
 	})
 }
+
+func TestHub_ZeroValue(t *testing.T) {
+	var hub Hub
+	conn := newRecordingConnection()
+
+	hub.Register(context.Background(), conn)
+	hub.Subscribe(context.Background(), conn, "topic")
+	zhtest.AssertEqual(t, 1, hub.ConnectionCount())
+	zhtest.AssertEqual(t, 1, hub.TopicCount("topic"))
+
+	hub.Broadcast(context.Background(), Event{Data: []byte("all")})
+	hub.BroadcastTo(context.Background(), "topic", Event{Data: []byte("topic")})
+
+	events := conn.received()
+	zhtest.AssertEqual(t, 2, len(events))
+	zhtest.AssertEqual(t, "all", string(events[0].Data))
+	zhtest.AssertEqual(t, "topic", string(events[1].Data))
+
+	hub.Unregister(context.Background(), conn)
+	zhtest.AssertEqual(t, 0, hub.ConnectionCount())
+	zhtest.AssertEqual(t, 0, hub.TopicCount("topic"))
+}
+
+func TestHub_BroadcastClonesEventData(t *testing.T) {
+	hub := NewHub()
+	conn := newRecordingConnection()
+	hub.Register(context.Background(), conn)
+
+	data := []byte("original")
+	hub.Broadcast(context.Background(), Event{Data: data})
+	data[0] = 'X'
+
+	events := conn.received()
+	zhtest.AssertEqual(t, 1, len(events))
+	zhtest.AssertEqual(t, "original", string(events[0].Data))
+}

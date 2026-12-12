@@ -24,7 +24,8 @@
 //	})
 //
 //	app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-//	    stream, err := sse.New(w, r)
+//	    provider := app.SSEProvider()
+//	    stream, err := provider.New(w, r)
 //	    if err != nil {
 //	        return err
 //	    }
@@ -32,10 +33,12 @@
 //
 //	    for {
 //	        select {
-//	        case <-r.Context().Done():
+//	        case <-stream.Done():
 //	            return nil
 //	        case msg := <-messages:
-//	            stream.Send(sse.Event{Name: "message", Data: []byte(msg)})
+//	            if err := stream.Send(sse.Event{Name: "message", Data: []byte(msg)}); err != nil {
+//	                return err
+//	            }
 //	        }
 //	    }
 //	})
@@ -47,7 +50,8 @@
 //	hub := sse.NewHub()
 //
 //	app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-//	    stream, err := sse.New(w, r)
+//	    provider := app.SSEProvider()
+//	    stream, err := provider.New(w, r)
 //	    if err != nil {
 //	        return err
 //	    }
@@ -96,7 +100,7 @@
 //	    for msg := range messages {
 //	        event := replayer.Store(sse.Event{Name: "message", Data: []byte(msg)})
 //	        if err := stream.Send(event); err != nil {
-//	            return nil
+//	            return err
 //	        }
 //	    }
 //	    return nil
