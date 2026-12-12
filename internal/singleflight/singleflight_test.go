@@ -1,6 +1,7 @@
 package singleflight
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -9,7 +10,7 @@ import (
 )
 
 func TestGroup_Do(t *testing.T) {
-	var group Group
+	var group Group[string]
 
 	var calls atomic.Int32
 	started := make(chan struct{})
@@ -17,24 +18,22 @@ func TestGroup_Do(t *testing.T) {
 	var once sync.Once
 
 	const n = 8
-	values := make([]any, n)
+	values := make([]string, n)
 	errs := make([]error, n)
 	leaders := make([]bool, n)
 
 	var wg sync.WaitGroup
 	begin := make(chan struct{})
 	for i := range n {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+		wg.Go(func() {
 			<-begin
-			values[i], errs[i], leaders[i] = group.Do("key", func() (any, error) {
+			values[i], errs[i], leaders[i] = group.Do(context.Background(), "key", func() (string, error) {
 				calls.Add(1)
 				once.Do(func() { close(started) })
 				<-release
 				return "value", nil
 			})
-		}(i)
+		})
 	}
 
 	close(begin)
@@ -65,22 +64,20 @@ func TestGroup_Do(t *testing.T) {
 }
 
 func TestGroup_DoDifferentKeys(t *testing.T) {
-	var group Group
+	var group Group[string]
 	var calls atomic.Int32
 
 	var wg sync.WaitGroup
 	for _, key := range []string{"a", "b"} {
-		wg.Add(1)
-		go func(key string) {
-			defer wg.Done()
-			_, _, leader := group.Do(key, func() (any, error) {
+		wg.Go(func() {
+			_, _, leader := group.Do(context.Background(), key, func() (string, error) {
 				calls.Add(1)
 				return key, nil
 			})
 			if !leader {
 				t.Errorf("call for %q was not the leader", key)
 			}
-		}(key)
+		})
 	}
 	wg.Wait()
 
@@ -90,17 +87,17 @@ func TestGroup_DoDifferentKeys(t *testing.T) {
 }
 
 func TestGroup_DoError(t *testing.T) {
-	var group Group
+	var group Group[string]
 	sentinel := errors.New("fail")
 
-	value, err, leader := group.Do("key", func() (any, error) {
-		return nil, sentinel
+	value, err, leader := group.Do(context.Background(), "key", func() (string, error) {
+		return "", sentinel
 	})
 	if !leader {
 		t.Fatal("expected leader")
 	}
-	if value != nil {
-		t.Fatalf("value = %v", value)
+	if value != "" {
+		t.Fatalf("value = %q", value)
 	}
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("err = %v", err)
@@ -108,12 +105,12 @@ func TestGroup_DoError(t *testing.T) {
 }
 
 func TestGroup_DoPanic(t *testing.T) {
-	var group Group
+	var group Group[string]
 
 	panicked := make(chan any, 1)
 	func() {
 		defer func() { panicked <- recover() }()
-		_, _, _ = group.Do("key", func() (any, error) {
+		_, _, _ = group.Do(context.Background(), "key", func() (string, error) {
 			panic("boom")
 		})
 	}()
@@ -122,10 +119,47 @@ func TestGroup_DoPanic(t *testing.T) {
 	}
 
 	// The group must remain usable after a panic.
-	value, err, leader := group.Do("key", func() (any, error) {
+	value, err, leader := group.Do(context.Background(), "key", func() (string, error) {
 		return "ok", nil
 	})
 	if !leader || value != "ok" || err != nil {
 		t.Fatalf("after panic: value = %v, err = %v, leader = %v", value, err, leader)
 	}
+}
+
+func TestGroup_WaiterContextCanceled(t *testing.T) {
+	var group Group[string]
+	started := make(chan struct{})
+	release := make(chan struct{})
+	leaderDone := make(chan struct{})
+
+	go func() {
+		defer close(leaderDone)
+		_, _, _ = group.Do(context.Background(), "key", func() (string, error) {
+			close(started)
+			<-release
+			return "value", nil
+		})
+	}()
+	<-started
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	value, err, leader := group.Do(ctx, "key", func() (string, error) {
+		t.Fatal("waiter must not execute fn")
+		return "", nil
+	})
+	if leader {
+		t.Fatal("waiter reported as leader")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if value != "" {
+		t.Fatalf("value = %q, want zero value", value)
+	}
+
+	close(release)
+	<-leaderDone
 }

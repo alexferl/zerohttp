@@ -8,11 +8,11 @@ import (
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/internal/conditional"
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
-	etagpkg "go.zerohttp.dev/zerohttp/v2/middleware/etag"
 )
 
 // recordETag returns the validator stored with the record, falling back to the
@@ -59,62 +59,24 @@ func conditionalRequest(r *http.Request, record Record) *http.Request {
 // clientNotModified evaluates the client's conditional request against the
 // stored record. If-None-Match takes precedence over If-Modified-Since.
 func clientNotModified(r *http.Request, record Record) bool {
-	if ifNoneMatch := r.Header.Get(httpx.HeaderIfNoneMatch); ifNoneMatch != "" {
-		etag := recordETag(record)
-		return etag != "" && etagpkg.Matches(ifNoneMatch, etag)
-	}
-
-	ifModifiedSince := r.Header.Get(httpx.HeaderIfModifiedSince)
-	if ifModifiedSince == "" {
-		return false
-	}
-	parsed, err := http.ParseTime(ifModifiedSince)
-	if err != nil {
-		return false
-	}
-	lastModified := recordLastModified(record)
-	return !lastModified.IsZero() && !lastModified.After(parsed)
+	return conditional.NotModified(
+		r.Header.Get(httpx.HeaderIfNoneMatch),
+		r.Header.Get(httpx.HeaderIfModifiedSince),
+		recordETag(record),
+		recordLastModified(record),
+	)
 }
 
 // preconditionsSatisfied evaluates If-Match and If-Unmodified-Since for a
 // cache hit. If-Match takes precedence and uses the strong comparison required
 // by RFC 9110; If-Unmodified-Since is ignored when If-Match is present.
 func preconditionsSatisfied(r *http.Request, record Record) bool {
-	if ifMatch := r.Header.Get(httpx.HeaderIfMatch); ifMatch != "" {
-		return ifMatchSatisfied(ifMatch, recordETag(record))
-	}
-
-	ifUnmodifiedSince := r.Header.Get(httpx.HeaderIfUnmodifiedSince)
-	if ifUnmodifiedSince == "" {
-		return true
-	}
-	parsed, err := http.ParseTime(ifUnmodifiedSince)
-	if err != nil {
-		return true
-	}
-	lastModified := recordLastModified(record)
-	return lastModified.IsZero() || !lastModified.After(parsed)
-}
-
-// ifMatchSatisfied reports whether an If-Match condition matches the stored
-// strong ETag. Weak validators never satisfy If-Match.
-func ifMatchSatisfied(ifMatch, etag string) bool {
-	if ifMatch == "*" {
-		return true
-	}
-	if etag == "" || strings.HasPrefix(etag, "W/") {
-		return false
-	}
-	for candidate := range strings.SplitSeq(ifMatch, ",") {
-		candidate = strings.TrimSpace(candidate)
-		if candidate == "" || strings.HasPrefix(candidate, "W/") {
-			continue
-		}
-		if candidate == etag {
-			return true
-		}
-	}
-	return false
+	return conditional.PreconditionsSatisfied(
+		r.Header.Get(httpx.HeaderIfMatch),
+		r.Header.Get(httpx.HeaderIfUnmodifiedSince),
+		recordETag(record),
+		recordLastModified(record),
+	)
 }
 
 func hasContentEncoding(headers http.Header) bool {
@@ -240,7 +202,7 @@ func (m *cacheMiddleware) revalidate(w http.ResponseWriter, r *http.Request, bas
 	}
 
 	var outcome revalidateOutcome
-	v, err, leader := m.group.Do(sfKey, func() (any, error) {
+	v, err, leader := m.group.Do(r.Context(), sfKey, func() (singleflightResult, error) {
 		outcome = m.doRevalidate(w, r, base, key, record, reason, allowSIE)
 		return singleflightResult{
 			kind:       singleflightRevalidate,
@@ -248,6 +210,10 @@ func (m *cacheMiddleware) revalidate(w http.ResponseWriter, r *http.Request, bas
 		}, nil
 	})
 	if err != nil {
+		if r.Context().Err() != nil {
+			// This waiter gave up while another request was in flight.
+			return
+		}
 		// The leader panicked. Try independently.
 		m.writeRevalidateOutcome(w, r, m.doRevalidate(w, r, base, key, record, reason, allowSIE))
 		return
@@ -259,13 +225,12 @@ func (m *cacheMiddleware) revalidate(w http.ResponseWriter, r *http.Request, bas
 		return
 	}
 
-	tagged, ok := v.(singleflightResult)
-	if !ok || tagged.kind != singleflightRevalidate {
+	if v.kind != singleflightRevalidate {
 		// The awaited call was a different operation. Try independently.
 		m.writeRevalidateOutcome(w, r, m.doRevalidate(w, r, base, key, record, reason, allowSIE))
 		return
 	}
-	result := tagged.revalidate
+	result := v.revalidate
 	if !result.replayable {
 		m.writeRevalidateOutcome(w, r, m.doRevalidate(w, r, base, key, record, reason, allowSIE))
 		return
@@ -348,7 +313,7 @@ func (m *cacheMiddleware) doRevalidate(w http.ResponseWriter, r *http.Request, b
 		return revalidateOutcome{}
 	}
 
-	if recorder.hijacked || !recorder.Buffering {
+	if recorder.Hijacked || !recorder.Buffering {
 		// The response streamed or was committed before it could be inspected.
 		return revalidateOutcome{}
 	}

@@ -407,3 +407,44 @@ func TestResponseBuffer_Informational(t *testing.T) {
 	zhtest.AssertEqual(t, []int{http.StatusEarlyHints, http.StatusOK}, rec.codes)
 	zhtest.AssertEqual(t, "hello", rec.body.String())
 }
+
+func TestNewResponseBuffer_NegativeMaxBodySizePanics(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		_ = NewResponseBuffer(httptest.NewRecorder(), -1)
+	})
+}
+
+type hijackableRecorder struct {
+	*httptest.ResponseRecorder
+	hijacked bool
+}
+
+func (h *hijackableRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h.hijacked = true
+	return nil, nil, nil
+}
+
+func TestResponseBuffer_HijackRecordsState(t *testing.T) {
+	base := &hijackableRecorder{ResponseRecorder: httptest.NewRecorder()}
+	buf := NewResponseBuffer(base, 1024)
+
+	_, _, err := buf.Hijack()
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, buf.Hijacked)
+	zhtest.AssertFalse(t, buf.Buffering)
+	zhtest.AssertTrue(t, base.hijacked)
+
+	// A hijacked buffer must not write a buffered response later.
+	_, _ = buf.Buf.WriteString("ignored")
+	buf.Commit()
+	zhtest.AssertEmpty(t, base.Body.String())
+}
+
+func TestResponseBuffer_FailedHijackDoesNotRecordState(t *testing.T) {
+	buf := NewResponseBuffer(httptest.NewRecorder(), 1024)
+
+	_, _, err := buf.Hijack()
+	zhtest.AssertError(t, err)
+	zhtest.AssertFalse(t, buf.Hijacked)
+	zhtest.AssertTrue(t, buf.Buffering)
+}

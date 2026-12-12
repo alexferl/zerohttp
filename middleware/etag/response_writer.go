@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/internal/conditional"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 )
@@ -62,7 +63,7 @@ type etagResponseWriter struct {
 // newETagResponseWriter creates a new etagResponseWriter
 func newETagResponseWriter(w http.ResponseWriter, cfg Config, r *http.Request, reg metrics.Registry) *etagResponseWriter {
 	return &etagResponseWriter{
-		ResponseBuffer: rwutil.NewResponseBuffer(w, cfg.MaxBufferSize),
+		ResponseBuffer: rwutil.NewResponseBuffer(w, max(cfg.MaxBufferSize, 0)),
 		config:         cfg,
 		isHeadRequest:  r.Method == http.MethodHead,
 		ifNoneMatch:    r.Header.Get(httpx.HeaderIfNoneMatch),
@@ -258,26 +259,7 @@ func (ew *etagResponseWriter) shouldReturn304(etag string) bool {
 		return false
 	}
 	// 304 only applies to GET and HEAD
-	return Matches(ew.ifNoneMatch, etag)
-}
-
-// strongMatch reports whether the If-Match/If-Range condition contains etag
-// using the strong comparison required by RFC 9110. Weak validators never
-// match.
-func strongMatch(condition, etag string) bool {
-	if etag == "" || strings.HasPrefix(etag, "W/") {
-		return false
-	}
-	for _, candidate := range splitETags(condition) {
-		candidate = strings.TrimSpace(candidate)
-		if candidate == "" || strings.HasPrefix(candidate, "W/") {
-			continue
-		}
-		if candidate == etag {
-			return true
-		}
-	}
-	return false
+	return conditional.ETagMatches(ew.ifNoneMatch, etag)
 }
 
 // shouldReturn412 checks if we should return a 412 Precondition Failed response
@@ -289,7 +271,7 @@ func (ew *etagResponseWriter) shouldReturn412(etag string) bool {
 	if ew.ifMatch == "*" {
 		return false
 	}
-	return !strongMatch(ew.ifMatch, etag)
+	return !conditional.StrongMatch(ew.ifMatch, etag)
 }
 
 // ifRangeSatisfied reports whether the If-Range validator allows serving the
@@ -303,7 +285,7 @@ func (ew *etagResponseWriter) ifRangeSatisfied(etag string) bool {
 		return false
 	}
 	if strings.HasPrefix(ew.ifRange, `"`) {
-		return strongMatch(ew.ifRange, etag)
+		return conditional.StrongMatch(ew.ifRange, etag)
 	}
 
 	ifRangeTime, err := http.ParseTime(ew.ifRange)

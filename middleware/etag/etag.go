@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/internal/conditional"
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
@@ -146,60 +147,5 @@ func ServeContentWithETag(w http.ResponseWriter, r *http.Request, modTime int64,
 
 // Matches checks if the provided etag matches any in the If-None-Match header
 func Matches(ifNoneMatch, etag string) bool {
-	if ifNoneMatch == "*" {
-		return true
-	}
-
-	for _, et := range splitETags(ifNoneMatch) {
-		et = strings.TrimSpace(et)
-		// Compare weak ETags ignoring the W/ prefix
-		if strings.HasPrefix(et, "W/") && strings.HasPrefix(etag, "W/") {
-			if et == etag {
-				return true
-			}
-		} else if strings.HasPrefix(et, "W/") {
-			// Client has weak, we have strong - compare values
-			if et[2:] == etag {
-				return true
-			}
-		} else if strings.HasPrefix(etag, "W/") {
-			// Client has strong, we have weak - compare values
-			if et == etag[2:] {
-				return true
-			}
-		} else {
-			if et == etag {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// splitETags splits a comma-separated entity-tag list, ignoring commas inside
-// quoted opaque tags.
-func splitETags(value string) []string {
-	var (
-		parts   []string
-		current strings.Builder
-		quoted  bool
-	)
-	for _, r := range value {
-		switch r {
-		case '"':
-			quoted = !quoted
-			current.WriteRune(r)
-		case ',':
-			if quoted {
-				current.WriteRune(r)
-				continue
-			}
-			parts = append(parts, current.String())
-			current.Reset()
-		default:
-			current.WriteRune(r)
-		}
-	}
-	parts = append(parts, current.String())
-	return parts
+	return conditional.ETagMatches(ifNoneMatch, etag)
 }

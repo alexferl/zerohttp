@@ -183,7 +183,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				}
 			}()
 
-			maxResponseSize := zconfig.OrDefault(c.MaxResponseSize, int64(10*1024*1024))
+			maxResponseSize := max(zconfig.OrDefault(c.MaxResponseSize, int64(10*1024*1024)), 0)
 			recorder := &idempotencyResponseRecorder{
 				ResponseBuffer:  rwutil.NewResponseBuffer(w, maxResponseSize),
 				maxResponseSize: maxResponseSize,

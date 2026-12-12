@@ -105,7 +105,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			col := &collector{}
 			tw := &timingWriter{
-				ResponseBuffer: rwutil.NewResponseBuffer(w, c.MaxBufferSize),
+				ResponseBuffer: rwutil.NewResponseBuffer(w, max(c.MaxBufferSize, 0)),
 				col:            col,
 				start:          time.Now(),
 				includeTotal:   includeTotal,
