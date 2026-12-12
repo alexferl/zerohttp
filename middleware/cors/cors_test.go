@@ -54,7 +54,7 @@ func TestCORSPreflightRequest(t *testing.T) {
 		{"multiple headers", "https://example.com", http.MethodPut, "Content-Type, Authorization", http.StatusNoContent, false, false, false},
 		{"bad method", "https://example.com", http.MethodTrace, "", http.StatusMethodNotAllowed, false, true, true},
 		{"bad header", "https://example.com", http.MethodPost, "X-Custom-Header", http.StatusForbidden, false, true, false},
-		{"no origin", "", http.MethodPost, httpx.HeaderContentType, http.StatusNoContent, false, false, false},
+		{"no origin", "", http.MethodPost, httpx.HeaderContentType, http.StatusOK, true, false, false},
 	}
 	mw := New()
 	for _, tt := range tests {
@@ -129,6 +129,74 @@ func TestCORSCustomOrigins(t *testing.T) {
 			zhtest.AssertWith(t, rr).Header(httpx.HeaderAccessControlAllowOrigin, tt.expectOrigin)
 		})
 	}
+}
+
+func TestCORSOriginNormalization(t *testing.T) {
+	mw := New(Config{AllowedOrigins: []string{
+		"https://example.com:443",
+		"http://api.example.com:80/",
+		"https://[::1]:443",
+		"null",
+	}})
+
+	tests := []struct {
+		origin  string
+		allowed bool
+	}{
+		{"https://example.com", true},
+		{"https://example.com:443", true},
+		{"HTTPS://EXAMPLE.COM", true},
+		{"http://api.example.com", true},
+		{"http://api.example.com:80", true},
+		{"https://[::1]", true},
+		{"https://[::1]:443", true},
+		{"null", true},
+		{"https://example.com.evil.com", false},
+		{"https://example.com/path", false},
+		{"not-an-origin", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.origin, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/test", nil)
+			req.Header.Set(httpx.HeaderOrigin, tt.origin)
+			rr := httptest.NewRecorder()
+			mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			})).ServeHTTP(rr, req)
+
+			got := rr.Header().Get(httpx.HeaderAccessControlAllowOrigin)
+			if tt.allowed {
+				zhtest.AssertEqual(t, tt.origin, got)
+			} else {
+				zhtest.AssertEqual(t, "", got)
+			}
+		})
+	}
+}
+
+func TestCORSRejectsInvalidAllowedOrigin(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		_ = New(Config{AllowedOrigins: []string{"not-an-origin"}})
+	})
+	zhtest.AssertPanic(t, func() {
+		_ = New(Config{AllowedOrigins: []string{"https://example.com/path"}})
+	})
+}
+
+func TestCORSNoOriginOptionsAlwaysPassesThrough(t *testing.T) {
+	mw := New()
+	req := httptest.NewRequest(http.MethodOptions, "/test", nil)
+	rr := httptest.NewRecorder()
+	called := false
+	mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	})).ServeHTTP(rr, req)
+
+	zhtest.AssertTrue(t, called)
+	zhtest.AssertWith(t, rr).Status(http.StatusOK)
+	zhtest.AssertEqual(t, "", rr.Header().Get(httpx.HeaderAccessControlAllowOrigin))
 }
 
 func TestCORSCredentials(t *testing.T) {
