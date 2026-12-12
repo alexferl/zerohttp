@@ -47,11 +47,19 @@ type MemoryStore struct {
 }
 
 // NewMemoryStore creates a new in-memory rate limit store.
-// If maxKeys is negative, a default of 10000 is used. If maxKeys is 0, the
-// store has unlimited capacity (not recommended for production).
+// Rate and window must be positive, and maxKeys must not be negative. It
+// panics otherwise. A maxKeys of 0 means unlimited capacity (not recommended
+// for production).
 func NewMemoryStore(algorithm Algorithm, window time.Duration, rate, maxKeys int) *MemoryStore {
+	if rate <= 0 {
+		panic("ratelimit: rate must be positive")
+	}
+	if window <= 0 {
+		panic("ratelimit: window must be positive")
+	}
+	validateAlgorithm(algorithm)
 	if maxKeys < 0 {
-		maxKeys = DefaultMaxKeys
+		panic("ratelimit: maxKeys must not be negative")
 	}
 
 	return &MemoryStore{
@@ -66,17 +74,21 @@ func NewMemoryStore(algorithm Algorithm, window time.Duration, rate, maxKeys int
 }
 
 // CheckAndRecord implements Store.
-func (s *MemoryStore) CheckAndRecord(_ context.Context, key string, now time.Time) (bool, int, time.Time) {
+func (s *MemoryStore) CheckAndRecord(_ context.Context, key string, now time.Time, _ Limit) (bool, int, time.Time, error) {
+	var (
+		allowed   bool
+		remaining int
+		resetTime time.Time
+	)
 	switch s.algorithm {
 	case TokenBucket:
-		return s.checkTokenBucket(key, now)
+		allowed, remaining, resetTime = s.checkTokenBucket(key, now)
 	case FixedWindow:
-		return s.checkFixedWindow(key, now)
+		allowed, remaining, resetTime = s.checkFixedWindow(key, now)
 	case SlidingWindow:
-		return s.checkSlidingWindow(key, now)
-	default:
-		return s.checkTokenBucket(key, now)
+		allowed, remaining, resetTime = s.checkSlidingWindow(key, now)
 	}
+	return allowed, remaining, resetTime, nil
 }
 
 func (s *MemoryStore) checkTokenBucket(key string, now time.Time) (bool, int, time.Time) {
@@ -88,7 +100,7 @@ func (s *MemoryStore) checkTokenBucket(key string, now time.Time) (bool, int, ti
 		if exists {
 			delete(s.buckets, key)
 		}
-		if len(s.buckets) >= s.maxKeys {
+		if s.maxKeys > 0 && len(s.buckets) >= s.maxKeys {
 			s.evictOldestBucket()
 		}
 		entry = &bucketEntry{
@@ -133,7 +145,7 @@ func (s *MemoryStore) checkFixedWindow(key string, now time.Time) (bool, int, ti
 		if exists {
 			delete(s.counters, key)
 		}
-		if len(s.counters) >= s.maxKeys {
+		if s.maxKeys > 0 && len(s.counters) >= s.maxKeys {
 			s.evictOldestCounter()
 		}
 		entry = &counterEntry{
@@ -172,7 +184,7 @@ func (s *MemoryStore) checkSlidingWindow(key string, now time.Time) (bool, int, 
 		if exists {
 			delete(s.windows, key)
 		}
-		if len(s.windows) >= s.maxKeys {
+		if s.maxKeys > 0 && len(s.windows) >= s.maxKeys {
 			s.evictOldestWindow()
 		}
 		entry = &windowEntry{

@@ -1,16 +1,20 @@
 package ratelimit
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"math"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
+	"go.zerohttp.dev/zerohttp/v2/internal/negotiate"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 	"go.zerohttp.dev/zerohttp/v2/problem"
@@ -19,12 +23,35 @@ import (
 // DefaultMaxKeys is the default maximum number of unique rate limit keys to store in memory.
 const DefaultMaxKeys = 10000
 
+const (
+	// maxStoreKeyLength bounds the key length sent to a Store. Longer keys are
+	// replaced with their SHA-256 digest, so attacker-controlled headers cannot
+	// grow memory without bound.
+	maxStoreKeyLength = 256
+
+	// metricKeyLabelLimit bounds the number of distinct key labels emitted.
+	// Keys beyond the limit share the "other" label.
+	metricKeyLabelLimit = 1000
+	metricKeyOtherLabel = "other"
+)
+
 // New creates a rate limiting middleware with the provided configuration
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("ratelimit.New", cfg); ok {
 		c = user.withDefaults()
 	}
+
+	if c.Rate <= 0 {
+		panic("ratelimit: rate must be positive")
+	}
+	if c.Window <= 0 {
+		panic("ratelimit: window must be positive")
+	}
+	if c.MaxKeys != nil && *c.MaxKeys < 0 {
+		panic("ratelimit: maxKeys must not be negative")
+	}
+	validateAlgorithm(c.Algorithm)
 
 	if c.KeyExtractor == nil {
 		c.KeyExtractor = IPKeyExtractor()
@@ -45,6 +72,9 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		store = NewMemoryStore(c.Algorithm, c.Window, c.Rate, zconfig.OrDefault(c.MaxKeys, DefaultMaxKeys))
 	}
 
+	limit := Limit{Rate: c.Rate, Window: c.Window, Algorithm: c.Algorithm}
+	metricLabels := newMetricKeyNamer()
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			reg := metrics.SafeRegistry(metrics.GetRegistry(r.Context()))
@@ -54,12 +84,23 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
-			key := c.KeyExtractor(r)
+			key := normalizeKey(c.KeyExtractor(r))
 			now := time.Now()
-			allowed, remaining, resetTime := store.CheckAndRecord(r.Context(), key, now)
+			allowed, remaining, resetTime, err := store.CheckAndRecord(r.Context(), key, now, limit)
+			if err != nil {
+				reg.Counter("ratelimit_store_errors_total").Inc()
+				if zconfig.OrDefault(c.FailOpen, false) {
+					next.ServeHTTP(w, r)
+					return
+				}
+				detail := problem.NewDetail(http.StatusServiceUnavailable, "Service Unavailable")
+				detail.Detail = "The rate limit store is unavailable"
+				_ = detail.RenderAuto(w, r)
+				return
+			}
 
 			// Skip headers for SSE connections to avoid interfering with streaming responses
-			isSSE := r.Header.Get(httpx.HeaderAccept) == httpx.MIMETextEventStream
+			isSSE := acceptsSSE(r.Header)
 
 			if zconfig.OrDefault(c.IncludeHeaders, true) && !isSSE {
 				switch c.HeaderStyle {
@@ -73,20 +114,75 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				}
 			}
 
-			reg.Gauge("ratelimit_remaining", "key").WithLabelValues(key).Set(float64(remaining))
+			label := metricLabels.label(key)
+			reg.Gauge("ratelimit_remaining", "key").WithLabelValues(label).Set(float64(remaining))
 
 			if !allowed {
-				reg.Counter("ratelimit_rejected_total", "key").WithLabelValues(key).Inc()
-				w.Header().Set(httpx.HeaderRetryAfter, strconv.Itoa(int(time.Until(resetTime).Seconds())))
+				reg.Counter("ratelimit_rejected_total", "key").WithLabelValues(label).Inc()
+				w.Header().Set(httpx.HeaderRetryAfter, strconv.Itoa(retryAfterSeconds(resetTime, now)))
 				detail := problem.NewDetail(c.StatusCode, c.Message)
 				_ = detail.RenderAuto(w, r)
 				return
 			}
 
-			reg.Counter("ratelimit_allowed_total", "key").WithLabelValues(key).Inc()
+			reg.Counter("ratelimit_allowed_total", "key").WithLabelValues(label).Inc()
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// normalizeKey hashes keys longer than maxStoreKeyLength so a client cannot
+// grow store memory with arbitrarily large keys.
+func normalizeKey(key string) string {
+	if len(key) <= maxStoreKeyLength {
+		return key
+	}
+	sum := sha256.Sum256([]byte(key))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// acceptsSSE reports whether the client explicitly accepted text/event-stream
+// with a positive quality. Wildcards such as */* do not count, because most
+// requests that accept any type are not SSE.
+func acceptsSSE(h http.Header) bool {
+	for _, entry := range negotiate.Parse(h.Values(httpx.HeaderAccept)) {
+		if entry.Q > 0 && entry.MediaType == httpx.MIMETextEventStream {
+			return true
+		}
+	}
+	return false
+}
+
+// retryAfterSeconds returns the Retry-After delay rounded up and never zero.
+func retryAfterSeconds(resetTime, now time.Time) int {
+	seconds := int(math.Ceil(resetTime.Sub(now).Seconds()))
+	return max(seconds, 1)
+}
+
+// metricKeyNamer maps raw rate limit keys to bounded, hashed metric labels.
+type metricKeyNamer struct {
+	mu   sync.Mutex
+	seen map[string]struct{}
+}
+
+func newMetricKeyNamer() *metricKeyNamer {
+	return &metricKeyNamer{seen: make(map[string]struct{})}
+}
+
+func (n *metricKeyNamer) label(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	label := hex.EncodeToString(sum[:8])
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, ok := n.seen[label]; ok {
+		return label
+	}
+	if len(n.seen) >= metricKeyLabelLimit {
+		return metricKeyOtherLabel
+	}
+	n.seen[label] = struct{}{}
+	return label
 }
 
 // KeyExtractor helpers for common rate limiting scenarios.

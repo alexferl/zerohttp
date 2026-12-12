@@ -9,11 +9,22 @@ import (
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
+// Limit describes the rate limit applied to a single Store operation.
+// It lets stateless stores evaluate requests with the middleware's
+// configuration instead of duplicating it.
+type Limit struct {
+	Rate      int
+	Window    time.Duration
+	Algorithm Algorithm
+}
+
 // Store defines the interface for rate limit storage backends.
 type Store interface {
 	// CheckAndRecord checks if the request is allowed and records the attempt.
-	// Returns (allowed, remainingRequests, resetTime).
-	CheckAndRecord(ctx context.Context, key string, now time.Time) (bool, int, time.Time)
+	// It returns the decision, remaining requests, and the time at which the
+	// limit resets. A non-nil error means the store could not evaluate the
+	// request; the middleware applies Config.FailOpen to decide the response.
+	CheckAndRecord(ctx context.Context, key string, now time.Time, limit Limit) (allowed bool, remaining int, resetTime time.Time, err error)
 
 	// Close releases resources associated with the store.
 	// Returns an error if the close operation fails.
@@ -31,6 +42,15 @@ const (
 	// FixedWindow uses fixed window algorithm
 	FixedWindow Algorithm = "fixed_window"
 )
+
+// validateAlgorithm panics for algorithms the store does not implement.
+func validateAlgorithm(algorithm Algorithm) {
+	switch algorithm {
+	case TokenBucket, SlidingWindow, FixedWindow:
+	default:
+		panic("ratelimit: unknown algorithm " + string(algorithm))
+	}
+}
 
 // HeaderStyle selects which rate limit headers are sent.
 type HeaderStyle string
@@ -51,11 +71,13 @@ type KeyExtractor func(*http.Request) string
 
 // Config allows customization of rate limiting behavior
 type Config struct {
-	// Rate is requests per window.
+	// Rate is requests per window. It must be positive; New panics otherwise.
+	// A zero value uses the default.
 	// Default: 100
 	Rate int
 
-	// Window is the time window duration.
+	// Window is the time window duration. It must be positive; New panics
+	// otherwise. A zero value uses the default.
 	// Default: 1 minute
 	Window time.Duration
 
@@ -64,6 +86,8 @@ type Config struct {
 	Algorithm Algorithm
 
 	// KeyExtractor function to get rate limit key.
+	// Keys longer than 256 bytes are hashed before they reach the store or
+	// metrics.
 	// Default: IP-based
 	KeyExtractor KeyExtractor
 
@@ -109,10 +133,19 @@ type Config struct {
 	Store Store
 
 	// MaxKeys limits the number of unique keys stored in the default
-	// in-memory store. Set to 0 for unlimited (not recommended).
+	// in-memory store. Set to 0 for unlimited (not recommended). Negative
+	// values are rejected at construction.
 	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 10000
 	MaxKeys *int
+
+	// FailOpen controls behavior when Store.CheckAndRecord returns an error.
+	// If true, the request is allowed. If false, the middleware responds with
+	// 503 Service Unavailable so store failures are distinguishable from
+	// rate limit denials.
+	// Use a pointer to distinguish between "not set" and an explicit false.
+	// Default: false
+	FailOpen *bool
 }
 
 // DefaultConfig returns the default values for rate limit configuration.
@@ -131,6 +164,7 @@ func DefaultConfig() Config {
 		ExcludedPaths:  []string{},
 		IncludedPaths:  []string{},
 		MaxKeys:        new(DefaultMaxKeys),
+		FailOpen:       new(false),
 	}
 }
 
@@ -177,6 +211,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.MaxKeys != nil {
 		d.MaxKeys = zconfig.ClonePtr(c.MaxKeys)
+	}
+	if c.FailOpen != nil {
+		d.FailOpen = zconfig.ClonePtr(c.FailOpen)
 	}
 	return d
 }

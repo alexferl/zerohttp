@@ -447,6 +447,33 @@ response is committed without an ETag and streamed. A bodyless `HEAD` response
 gets a weak ETag derived from its metadata; handlers that write the GET body
 receive the same content ETag as `GET`.
 
+### Rate limiting
+
+`ratelimit.New` panics when `Rate` or `Window` is not positive, when the
+algorithm is unknown, or when `MaxKeys` is negative. `NewMemoryStore` validates
+the same values. `MaxKeys: 0` now means unlimited instead of evicting an entry
+on every request.
+
+`Store.CheckAndRecord` now takes the middleware's `Limit` (rate, window, and
+algorithm) and returns an error:
+
+```go
+CheckAndRecord(ctx context.Context, key string, now time.Time, limit Limit) (allowed bool, remaining int, resetTime time.Time, err error)
+```
+
+Store errors are no longer indistinguishable from denials. By default the
+middleware responds with 503 Service Unavailable; set `FailOpen` to allow the
+request instead. `Retry-After` is rounded up and never zero.
+
+Keys longer than 256 bytes are hashed with SHA-256 before they reach the store.
+Metric labels are hashed and capped at 1000 distinct values, with remaining
+keys mapped to `other`, so raw client keys and unbounded label cardinality do
+not reach the metrics registry.
+
+SSE header suppression now parses the Accept header, so `text/event-stream`
+with parameters or non-zero quality is detected. Wildcards such as `*/*` do
+not suppress headers.
+
 ### OpenAPI generation
 
 `SchemaSet` now follows the actual `encoding/json` encoding. Types that

@@ -8,7 +8,7 @@ sliding window, or fixed window. The `RateLimit-*` headers follow the
 [IETF RateLimit draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/).
 
 ```go
-import "github.com/alexferl/zerohttp/middleware/ratelimit"
+import "go.zerohttp.dev/zerohttp/v2/middleware/ratelimit"
 
 app.Use(ratelimit.New(ratelimit.Config{
     Rate:      100,
@@ -17,8 +17,11 @@ app.Use(ratelimit.New(ratelimit.Config{
 }))
 ```
 
-Requests over the limit receive `429 Too Many Requests` and a
-`Retry-After` header.
+Requests over the limit receive `429 Too Many Requests` with a `Retry-After`
+header. `Retry-After` is rounded up to at least one second.
+
+`Rate` and `Window` must be positive, and the configured algorithm must be one
+of the constants below. `New` panics for invalid configuration.
 
 ## Algorithms
 
@@ -41,6 +44,20 @@ ratelimit.New(ratelimit.Config{
 })
 ```
 
+Keys longer than 256 bytes are replaced with their SHA-256 digest before they
+reach the store, so long client-controlled values cannot grow store memory
+without bound.
+
+Metric labels use hashed keys and are capped at 1000 distinct values. Keys
+beyond the cap share the `other` label, so raw client keys never appear in
+metrics and label cardinality is bounded.
+
+## Store errors
+
+By default the middleware fails closed when the store returns an error and
+responds with `503 Service Unavailable`, which is distinguishable from a `429`
+denial. Set `FailOpen` to serve the request when the store is unavailable.
+
 ## Headers
 
 `RateLimit-*` headers are sent by default. Choose the style with `HeaderStyle`:
@@ -50,12 +67,15 @@ ratelimit.New(ratelimit.Config{
 - `ratelimit.HeaderStyleLegacy`: `X-RateLimit-*`
 - `ratelimit.HeaderStyleBoth`: both sets
 
+Headers are skipped when the client explicitly accepts `text/event-stream`, so
+they do not interfere with SSE responses.
+
 ## Configuration
 
 | Field | Default | Description |
 |---|---|---|
-| `Rate` | `100` | Requests per window |
-| `Window` | `1m` | Window duration |
+| `Rate` | `100` | Requests per window; must be positive |
+| `Window` | `1m` | Window duration; must be positive |
 | `Algorithm` | `TokenBucket` | Limiting algorithm |
 | `KeyExtractor` | client IP | Function returning the limit key |
 | `StatusCode` | `429` | Status returned when limited |
@@ -64,7 +84,8 @@ ratelimit.New(ratelimit.Config{
 | `HeaderStyle` | `standard` | Header set to send |
 | `PolicyName` | `default` | Name in `RateLimit-Policy` |
 | `Store` | in-memory | Custom storage backend |
-| `MaxKeys` | `10000` | Key limit for the default store |
+| `MaxKeys` | `10000` | Key limit for the default store; `0` is unlimited |
+| `FailOpen` | `false` | Allow requests when the store fails |
 | `ExcludedPaths` | none | Paths that skip limiting |
 | `IncludedPaths` | none | If set, only these paths are limited |
 
@@ -75,10 +96,13 @@ share limits across instances:
 
 ```go
 type Store interface {
-    CheckAndRecord(ctx context.Context, key string, now time.Time) (bool, int, time.Time)
+    CheckAndRecord(ctx context.Context, key string, now time.Time, limit ratelimit.Limit) (allowed bool, remaining int, resetTime time.Time, err error)
     Close() error
 }
 ```
+
+The `Limit` argument carries the middleware's `Rate`, `Window`, and
+`Algorithm`, so stateless stores do not need to duplicate the configuration.
 
 A Redis-backed store is available in
 [`zerohttp-contrib`](https://alexferl.github.io/zerohttp-contrib/docs/middleware/ratelimit/).
