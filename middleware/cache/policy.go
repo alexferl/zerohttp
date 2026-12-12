@@ -23,6 +23,7 @@ type Directives struct {
 	Immutable            bool
 	OnlyIfCached         bool
 	MaxAge               *time.Duration
+	InvalidMaxAge        bool
 	MaxStale             *time.Duration
 	MaxStaleAny          bool
 	MinFresh             *time.Duration
@@ -63,6 +64,8 @@ func ParseCacheControl(values []string) Directives {
 			case httpx.CacheControlMaxAge:
 				if seconds, ok := parseSeconds(arg); ok {
 					d.MaxAge = &seconds
+				} else {
+					d.InvalidMaxAge = true
 				}
 			case httpx.CacheControlMaxStale:
 				if arg == "" {
@@ -122,6 +125,12 @@ func (d Directives) FreshnessLifetime(headers http.Header, defaultTTL time.Durat
 	}
 	if d.SMaxAge != nil {
 		return *d.SMaxAge
+	}
+	// An invalid max-age means the freshness lifetime cannot be determined, so
+	// the response must be treated as stale instead of falling back to Expires
+	// or the heuristic default.
+	if d.InvalidMaxAge {
+		return 0
 	}
 	if d.MaxAge != nil {
 		return *d.MaxAge

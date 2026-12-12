@@ -97,7 +97,8 @@ type Config struct {
 	Singleflight *bool
 
 	// MaxBodySize is the maximum response body size to cache (in bytes).
-	// Responses larger than this are not cached.
+	// Responses larger than this are not cached. Zero uses the default; a
+	// negative value panics.
 	// Default: 10MB
 	MaxBodySize int64
 
@@ -165,7 +166,9 @@ type Config struct {
 	// RespectOrigin enables RFC 9111 handling of response Cache-Control,
 	// Expires, response Vary, request cache directives, conditional
 	// revalidation, and stale-if-error. Disable to keep the configured TTL and
-	// Vary behavior of earlier releases.
+	// Vary behavior of earlier releases. When disabled, origin directives such
+	// as no-store and private are ignored, and CachePrivate and CacheSetCookie
+	// are not consulted.
 	// Default: true
 	RespectOrigin *bool
 

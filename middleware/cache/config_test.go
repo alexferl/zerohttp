@@ -8,6 +8,12 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
+func TestNewNegativeMaxBodySizePanics(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		_ = New(Config{MaxBodySize: -1})
+	})
+}
+
 func TestDefaultCacheConfig(t *testing.T) {
 	t.Run("default values are set", func(t *testing.T) {
 		cfg := DefaultConfig()
