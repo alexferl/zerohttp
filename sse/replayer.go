@@ -96,7 +96,7 @@ func (r *MemoryReplayer) Store(event Event) Event {
 
 	r.events = append(r.events, storedEvent{
 		id:        r.lastID,
-		event:     event,
+		event:     cloneEvent(event),
 		timestamp: now,
 	})
 
@@ -152,7 +152,7 @@ func (r *MemoryReplayer) Replay(afterID string, send func(Event) error) (int, er
 	var snapshot []Event
 	for _, se := range r.events {
 		if se.id > startID {
-			snapshot = append(snapshot, se.event)
+			snapshot = append(snapshot, cloneEvent(se.event))
 		}
 	}
 	r.mu.Unlock()

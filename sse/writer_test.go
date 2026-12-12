@@ -23,23 +23,26 @@ func (f *flusherWriter) Flush() {}
 func TestNewWriter(t *testing.T) {
 	t.Run("successfully creates SSEWriter", func(t *testing.T) {
 		w := httptest.NewRecorder()
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlainCharset)
 		r := httptest.NewRequest(http.MethodGet, "/sse", nil)
 
 		writer, err := NewWriter(w, r)
 		zhtest.AssertNoError(t, err)
 
-		// Check headers
 		zhtest.AssertWith(t, w).Header(httpx.HeaderContentType, httpx.MIMETextEventStream)
+		zhtest.AssertEqual(t, "", w.Header().Get(httpx.HeaderConnection))
+		zhtest.AssertFalse(t, w.Flushed)
+		zhtest.AssertEqual(t, 0, w.Body.Len())
 
 		_ = writer
 	})
 
 	t.Run("returns error if headers already sent", func(t *testing.T) {
-		w := httptest.NewRecorder()
+		w := &headerWrittenRecorder{
+			ResponseRecorder: httptest.NewRecorder(),
+			written:          true,
+		}
 		r := httptest.NewRequest(http.MethodGet, "/sse", nil)
-
-		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlainCharset)
-		w.WriteHeader(http.StatusOK)
 
 		_, err := NewWriter(w, r)
 		zhtest.AssertError(t, err)
@@ -138,4 +141,26 @@ func TestWriter_Flush(t *testing.T) {
 		// Flush should not panic
 		writer.Flush()
 	})
+}
+
+func TestEventFramingMatchesBetweenSSEAndWriter(t *testing.T) {
+	event := Event{
+		ID:    "42",
+		Name:  "update",
+		Data:  []byte("line1\r\nline2\rline3\nline4"),
+		Retry: 2 * time.Second,
+	}
+
+	sseRec := httptest.NewRecorder()
+	sseStream, err := New(sseRec, httptest.NewRequest(http.MethodGet, "/sse", nil))
+	zhtest.AssertNoError(t, err)
+	defer func() { _ = sseStream.Close() }()
+	zhtest.AssertNoError(t, sseStream.Send(event))
+
+	writerRec := httptest.NewRecorder()
+	writer, err := NewWriter(writerRec, httptest.NewRequest(http.MethodGet, "/sse", nil))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertNoError(t, writer.WriteEvent(event))
+
+	zhtest.AssertEqual(t, sseRec.Body.String(), writerRec.Body.String())
 }

@@ -34,11 +34,15 @@ var _ Broadcaster = (*Hub)(nil)
 
 // Hub manages multiple SSE connections for broadcasting.
 type Hub struct {
-	connections   map[Connection]struct{}
-	topics        map[string]map[Connection]struct{}
-	held          map[Connection][]Event // connections catching up during replay
-	mu            sync.RWMutex
-	OnBroadcast   func(event Event)
+	connections map[Connection]struct{}
+	topics      map[string]map[Connection]struct{}
+	held        map[Connection][]Event // connections catching up during replay
+	mu          sync.RWMutex
+	// OnBroadcast, if set, is called before each Broadcast delivers its event.
+	// Set it before using the hub and do not change it concurrently.
+	OnBroadcast func(event Event)
+	// OnBroadcastTo, if set, is called before each BroadcastTo delivers its
+	// event. Set it before using the hub and do not change it concurrently.
 	OnBroadcastTo func(topic string, event Event)
 	// OnUnregister, if set, is called after a connection is removed from the
 	// hub. It runs for explicit Unregister calls and for connections removed
@@ -81,6 +85,9 @@ func (h *Hub) send(conn Connection, event Event) error {
 func (h *Hub) Register(_ context.Context, conn Connection) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.connections == nil {
+		h.connections = make(map[Connection]struct{})
+	}
 	h.connections[conn] = struct{}{}
 }
 
@@ -123,6 +130,9 @@ func (h *Hub) registerWithReplay(ctx context.Context, conn Connection, replayer 
 	}
 
 	h.mu.Lock()
+	if h.connections == nil {
+		h.connections = make(map[Connection]struct{})
+	}
 	if h.held == nil {
 		h.held = make(map[Connection][]Event)
 	}
@@ -135,7 +145,7 @@ func (h *Hub) registerWithReplay(ctx context.Context, conn Connection, replayer 
 		if event.ID != "" {
 			replayed[event.ID] = struct{}{}
 		}
-		return conn.Send(event)
+		return conn.Send(cloneEvent(event))
 	})
 	if err != nil {
 		h.Unregister(ctx, conn)
@@ -182,6 +192,9 @@ func (h *Hub) flushHeld(conn Connection, replayed map[string]struct{}) error {
 func (h *Hub) Subscribe(_ context.Context, conn Connection, topic string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.topics == nil {
+		h.topics = make(map[string]map[Connection]struct{})
+	}
 	if h.topics[topic] == nil {
 		h.topics[topic] = make(map[Connection]struct{})
 	}
@@ -205,8 +218,13 @@ func (h *Hub) Unsubscribe(_ context.Context, conn Connection, topic string) {
 // the rest. Connections that fail to receive the event are automatically
 // unregistered.
 func (h *Hub) Broadcast(ctx context.Context, event Event) {
-	if h.OnBroadcast != nil {
-		h.OnBroadcast(event)
+	event = cloneEvent(event)
+
+	h.mu.RLock()
+	onBroadcast := h.OnBroadcast
+	h.mu.RUnlock()
+	if onBroadcast != nil {
+		onBroadcast(event)
 	}
 
 	h.mu.RLock()
@@ -224,8 +242,13 @@ func (h *Hub) Broadcast(ctx context.Context, event Event) {
 // the rest. Connections that fail to receive the event are automatically
 // unregistered.
 func (h *Hub) BroadcastTo(ctx context.Context, topic string, event Event) {
-	if h.OnBroadcastTo != nil {
-		h.OnBroadcastTo(topic, event)
+	event = cloneEvent(event)
+
+	h.mu.RLock()
+	onBroadcastTo := h.OnBroadcastTo
+	h.mu.RUnlock()
+	if onBroadcastTo != nil {
+		onBroadcastTo(topic, event)
 	}
 
 	h.mu.RLock()
@@ -257,7 +280,7 @@ func (h *Hub) deliver(ctx context.Context, connections []Connection, event Event
 	live := make([]Connection, 0, len(connections))
 	for _, conn := range connections {
 		if held, ok := h.held[conn]; ok {
-			h.held[conn] = append(held, event)
+			h.held[conn] = append(held, cloneEvent(event))
 			continue
 		}
 		live = append(live, conn)

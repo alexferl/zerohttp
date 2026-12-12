@@ -16,30 +16,49 @@ import (
 func TestNewEventStream(t *testing.T) {
 	t.Run("successfully creates SSE", func(t *testing.T) {
 		w := httptest.NewRecorder()
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlainCharset)
 		r := httptest.NewRequest(http.MethodGet, "/sse", nil)
 
 		stream, err := New(w, r)
 		zhtest.AssertNoError(t, err)
 		defer func() { _ = stream.Close() }()
 
-		// Check headers
+		// SSE owns the response headers; a middleware default Content-Type is
+		// replaced. Connection is connection-specific and is not set.
 		zhtest.AssertWith(t, w).
 			Header(httpx.HeaderContentType, httpx.MIMETextEventStream).
 			Header(httpx.HeaderCacheControl, "no-cache")
+		zhtest.AssertEqual(t, "", w.Header().Get(httpx.HeaderConnection))
+
+		// Setup does not commit or flush; the first event does.
+		zhtest.AssertFalse(t, w.Flushed)
+		zhtest.AssertEqual(t, 0, w.Body.Len())
+
+		err = stream.Send(Event{Data: []byte("hello")})
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertTrue(t, w.Flushed)
 	})
 
 	t.Run("returns error if headers already sent", func(t *testing.T) {
-		w := httptest.NewRecorder()
+		w := &headerWrittenRecorder{
+			ResponseRecorder: httptest.NewRecorder(),
+			written:          true,
+		}
 		r := httptest.NewRequest(http.MethodGet, "/sse", nil)
-
-		// Set Content-Type header to simulate headers already sent
-		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlainCharset)
-		w.WriteHeader(http.StatusOK)
 
 		_, err := New(w, r)
 		zhtest.AssertError(t, err)
 	})
 }
+
+// headerWrittenRecorder reports whether a response has been committed, like
+// zerohttp's response writer.
+type headerWrittenRecorder struct {
+	*httptest.ResponseRecorder
+	written bool
+}
+
+func (w *headerWrittenRecorder) HeaderWritten() bool { return w.written }
 
 func TestEventStream_Send(t *testing.T) {
 	t.Run("sends simple event", func(t *testing.T) {

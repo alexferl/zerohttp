@@ -46,11 +46,13 @@ app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) e
     }
     defer func() { _ = stream.Close() }()
 
-    _ = stream.SetRetry(5 * time.Second)
+    if err := stream.SetRetry(5 * time.Second); err != nil {
+        return err
+    }
 
     for {
         select {
-        case <-r.Context().Done():
+        case <-stream.Done():
             return nil
         case msg := <-messages:
             err := stream.Send(sse.Event{
@@ -60,7 +62,7 @@ app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) e
                 Retry: 5 * time.Second,
             })
             if err != nil {
-                return nil
+                return err
             }
         }
     }
@@ -88,7 +90,8 @@ For direct use without a provider, `sse.New(w, r)` creates the standard library 
 hub := sse.NewHub()
 
 app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-    stream, err := sse.New(w, r)
+    provider := app.SSEProvider()
+    stream, err := provider.New(w, r)
     if err != nil {
         return err
     }
@@ -130,7 +133,7 @@ app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) e
     for msg := range messages {
         event := replayer.Store(sse.Event{Name: "message", Data: []byte(msg)})
         if err := stream.Send(event); err != nil {
-            return nil
+            return err
         }
     }
     return nil
