@@ -46,7 +46,10 @@ type Config struct {
 	// Default: 86400 (24 hours)
 	MaxAge *int
 
-	// OptionsPassthrough allows OPTIONS requests to be passed to the next handler.
+	// OptionsPassthrough allows preflight OPTIONS requests, which have an
+	// Origin header, to be passed to the next handler after the CORS response
+	// headers are set. OPTIONS requests without an Origin are not CORS
+	// requests and always pass through.
 	// Default: false
 	OptionsPassthrough bool
 

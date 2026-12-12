@@ -1,7 +1,10 @@
 package cors
 
 import (
+	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -28,7 +31,11 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			allowAllOrigins = true
 			break
 		}
-		allowedOriginMap[strings.ToLower(origin)] = true
+		normalized, ok := normalizeOrigin(origin)
+		if !ok {
+			panic(fmt.Sprintf("CORS: invalid allowed origin %q", origin))
+		}
+		allowedOriginMap[normalized] = true
 	}
 
 	// A wildcard origin with credentials reflects every origin and makes the
@@ -88,16 +95,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			origin := r.Header.Get(httpx.HeaderOrigin)
 
-			// Only process CORS if Origin header is present
+			// Only process CORS if the Origin header is present. An OPTIONS
+			// request without Origin is not a preflight request, so the
+			// application decides how to answer it.
 			if origin == "" {
-				// No origin header means this is not a cross-origin request
-				if r.Method == http.MethodOptions && c.OptionsPassthrough {
-					next.ServeHTTP(w, r)
-					return
-				} else if r.Method == http.MethodOptions {
-					w.WriteHeader(http.StatusNoContent)
-					return
-				}
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -125,7 +126,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				originAllowed = c.AllowOriginFunc(origin)
 			} else if allowAllOrigins {
 				originAllowed = true
-			} else if allowedOriginMap[strings.ToLower(origin)] {
+			} else if normalized, ok := normalizeOrigin(origin); ok && allowedOriginMap[normalized] {
 				originAllowed = true
 			}
 
@@ -226,6 +227,45 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// normalizeOrigin returns a canonical scheme://host[:port] form. It lowercases
+// the scheme and host, drops a default HTTP or HTTPS port, and accepts a
+// trailing slash. It reports false for values that are not origins.
+func normalizeOrigin(origin string) (string, bool) {
+	origin = strings.TrimSpace(origin)
+	if origin == "" {
+		return "", false
+	}
+	if origin == "null" {
+		return origin, true
+	}
+
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme == "" || u.Host == "" || u.User != nil {
+		return "", false
+	}
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return "", false
+	}
+
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Host)
+	if h, port, err := net.SplitHostPort(host); err == nil {
+		portNumber, err := strconv.Atoi(port)
+		if err != nil {
+			return "", false
+		}
+		if (scheme == "http" && portNumber == 80) || (scheme == "https" && portNumber == 443) {
+			host = h
+			if strings.Contains(h, ":") {
+				host = "[" + h + "]"
+			}
+		} else {
+			host = net.JoinHostPort(h, strconv.Itoa(portNumber))
+		}
+	}
+	return scheme + "://" + host, true
 }
 
 // addVary appends each token to the Vary header unless it is already present.
