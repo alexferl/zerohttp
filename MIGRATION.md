@@ -451,6 +451,25 @@ all apply the same defaults and limits. Previously `LimitSkip` returned the raw
 with different defaults. `WriteHeaders` also skips the `Link` header when the
 URL is nil instead of panicking.
 
+### Storage contract
+
+The `storage` package now documents the rules backends must follow:
+
+- one instance is safe for concurrent use;
+- `Set` copies its input and `Get` returns a copy the caller may modify;
+- keys are opaque, case-sensitive strings;
+- a positive TTL expires the key, zero means no expiry, and a positive TTL may
+  be rounded up but never becomes "no expiry";
+- the owner calls `Close` once after in-flight operations, and adapters never
+  call it themselves;
+- `Lock` is atomic, `Unlock` compares the lease token, and stale tokens return
+  `storage.ErrLockNotHeld` without releasing the current holder.
+
+The new `storage/storagetest` package provides `Run`, `RunLocker`,
+`RunInspector`, and `RunAll` conformance suites. Backends that kept values by
+reference, used a plain delete for `Unlock`, or shared mutable state without
+locking need to be updated to pass the suite.
+
 ### Server lifecycle
 
 `Start` now takes a context and is the only high-level entry point. It runs the

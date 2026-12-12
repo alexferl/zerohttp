@@ -25,14 +25,24 @@ type LockToken string
 
 // Storage is the low-level key-value interface for storage backends.
 // Users implement this interface to provide their own storage (Redis, PostgreSQL, etc.)
+//
+// Implementations must be safe for concurrent use by multiple goroutines and
+// follow the copying, key, TTL, and lifecycle rules documented in the package.
 type Storage interface {
 	// Get retrieves a value by key.
 	// Returns the value, true if found, and any error.
 	// If not found, returns nil, false, nil error.
+	//
+	// The returned slice belongs to the caller: modifying it must not change
+	// the stored value.
 	Get(ctx context.Context, key string) ([]byte, bool, error)
 
 	// Set stores a value with the given TTL.
+	// A positive TTL expires the key after that duration; zero stores it
+	// without expiry.
 	// Returns an error if the operation fails.
+	//
+	// Set must copy val before retaining it.
 	Set(ctx context.Context, key string, val []byte, ttl time.Duration) error
 
 	// Delete removes a key from storage.
@@ -41,6 +51,9 @@ type Storage interface {
 
 	// Close releases resources associated with the storage.
 	// Returns an error if the close operation fails.
+	//
+	// The caller that created the storage calls Close once, after in-flight
+	// operations. No other method may be called afterwards.
 	Close() error
 }
 
@@ -54,6 +67,11 @@ type Storage interface {
 // use compare-and-delete: read the stored token, compare it with the presented
 // token, and delete the key only when they match. A plain DELETE is not safe,
 // since it would release a lock that another caller now holds.
+//
+// Lock and Unlock must be safe for concurrent use. Lock must be atomic, so at
+// most one caller acquires a key at a time. Both methods must work even when
+// the caller uses a different process or storage client than the one that
+// acquired the lease.
 type Locker interface {
 	// Lock acquires an exclusive lease for the given key with the specified
 	// TTL. The TTL ensures the lock auto-expires if the caller crashes between

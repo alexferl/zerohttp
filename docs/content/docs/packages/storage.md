@@ -18,6 +18,43 @@ type Storage interface {
 
 `Get` returns `nil, false, nil` when the key does not exist. `Set` must honor the TTL. Keys are opaque strings; middleware adapters add their own prefixes.
 
+## Contract
+
+Implementations must follow these rules:
+
+- **Concurrency**: one backend is safe for concurrent use by multiple goroutines and may be shared by several middleware and handlers.
+- **Values**: `Set` copies the value before retaining it, and `Get` returns bytes the caller may modify without changing the stored value. In-memory backends must copy on both paths.
+- **Keys**: keys are opaque, case-sensitive strings. Backends must not parse them. Adapters add prefixes, so the same key can mean different records in different adapters.
+- **TTL**: a positive TTL expires the key after that duration; zero stores it without expiry. A backend may round up to its time resolution, but a positive TTL must never become "no expiry". Negative TTLs are invalid and adapters do not pass them.
+- **Lifecycle**: the caller that created the backend owns it and calls `Close` once, after in-flight operations. Other methods must not be called after `Close`. Middleware adapters forward `Close` but never call it themselves.
+
+`Locker` adds the lease rules described below. `Lock` must be atomic and, like `Unlock`, safe for concurrent use. `Inspector.TTL` returns the remaining TTL for an existing key with an expiry, and zero for a missing key or one without an expiry.
+
+## Conformance suite
+
+[`storage/storagetest`](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/storage/storagetest) provides the conformance checks for each layer:
+
+```go
+func TestStorage(t *testing.T) {
+    storagetest.RunAll(t, func(t *testing.T) storage.Storage {
+        return NewRedisStorage(...)
+    })
+}
+```
+
+`RunAll` requires `Storage`, `Locker`, and `Inspector`. Backends with only the base interface call `Run`; the optional layers have `RunLocker` and `RunInspector`. Each subtest gets a fresh instance from the factory and closes it at the end.
+
+Backends with a simulated clock, such as a miniredis test server, can implement the `storagetest.Advance` interface on a wrapper. The suite then moves the clock instead of waiting in real time:
+
+```go
+type testStore struct {
+    *RedisStorage
+    server *miniredis.Miniredis
+}
+
+func (s *testStore) Advance(d time.Duration) { s.server.FastForward(d) }
+```
+
 ## Optional capabilities
 
 Two optional interfaces extend the base contract:
