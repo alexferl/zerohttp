@@ -202,9 +202,18 @@ func (r *defaultRenderer) Template(w http.ResponseWriter, statusCode int, tmpl *
 		w.WriteHeader(statusCode)
 		return nil
 	}
+
+	// Execute before committing headers. A template can fail after writing
+	// part of its output, and a committed 200 cannot be replaced by an error.
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, name, data); err != nil {
+		return err
+	}
+
 	w.Header().Set(httpx.HeaderContentType, httpx.MIMETextHTMLCharset)
 	w.WriteHeader(statusCode)
-	return tmpl.ExecuteTemplate(w, name, data)
+	_, err := w.Write(buf.Bytes())
+	return err
 }
 
 // Blob writes a blob response with the given status code, content type, and data

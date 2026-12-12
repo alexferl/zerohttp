@@ -33,6 +33,23 @@ The conversion rules:
 
 Errors with status 500 and above are also logged.
 
+## Error detail exposure
+
+The default conversion separates safe details from internal ones:
+
+- 500 responses always use the fixed detail `An unexpected error occurred`.
+  The returned error is logged, never sent to the client.
+- Validation and unknown-field 422 responses include field names and rule
+  messages, but not the submitted values.
+- Binding 400 responses include the JSON syntax error, which describes the
+  malformed input without echoing the body.
+- 415 responses include the rejected media type, truncated to 100 characters.
+- A returned `*ProblemDetail` or any `ProblemDetailer` is rendered exactly as
+  supplied, including its detail and extension fields. Treat those values as
+  public and do not put internal error text in them.
+- `Config.ErrorHandler` replaces the default conversion entirely and is
+  responsible for its own redaction.
+
 ## Custom error handler
 
 Set `Config.ErrorHandler` to render handler errors yourself:
@@ -117,7 +134,7 @@ rendered as 422 responses with an `errors` list:
   "status": 422,
   "detail": "Validation failed",
   "errors": [
-    {"field": "email", "message": "must be a valid email"}
+    {"field": "email", "detail": "must be a valid email"}
   ]
 }
 ```

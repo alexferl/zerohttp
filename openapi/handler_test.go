@@ -355,6 +355,32 @@ func TestHandler_BindQueryError(t *testing.T) {
 	}
 }
 
+func TestHandler_QueryBindingRequiresExplicitTags(t *testing.T) {
+	type req struct {
+		Tagged   string `query:"tagged" json:"-"`
+		Untagged string `json:"-"`
+	}
+
+	router := zh.NewRouter()
+	router.GET("/query", Handler[req, testUserResp](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *req) (*testUserResp, error) {
+			return &testUserResp{ID: len(req.Tagged), Name: req.Untagged}, nil
+		},
+	))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(
+		http.MethodGet, "/query?tagged=yes&untagged=no", nil))
+
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+
+	var resp testUserResp
+	zhtest.AssertNoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	zhtest.AssertEqual(t, len("yes"), resp.ID)
+	zhtest.AssertEqual(t, "", resp.Name)
+}
+
 type recordingValidator struct {
 	called bool
 	err    error

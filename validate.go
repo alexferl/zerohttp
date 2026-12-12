@@ -56,9 +56,11 @@ func ValidatorForRequest(r *http.Request) Validator {
 	return Validate
 }
 
-// DefaultMultipartMaxMemory is the default max memory for multipart form parsing in BindAndValidate.
-// This can be changed globally. Default is 32MB.
-var DefaultMultipartMaxMemory int64 = 32 << 20
+// DefaultMultipartMaxMemory is the default max memory for multipart form
+// parsing in BindAndValidate. It is a constant so no package-level state can
+// change upload behavior for the whole process; pass [WithMaxMemory] to set a
+// per-call limit. Default is 32MB.
+const DefaultMultipartMaxMemory int64 = 32 << 20
 
 // BindAndValidate binds request data based on Content-Type and validates the result.
 // It returns appropriate errors:

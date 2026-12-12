@@ -157,7 +157,7 @@ func (h *typedHandler[Req, Resp]) ServeHTTP(w http.ResponseWriter, r *http.Reque
 				if err := bindError(zh.Bind.Path(r, &req)); err != nil {
 					return err
 				}
-				if err := bindError(zh.Bind.Query(r, &req)); err != nil {
+				if err := bindError(zh.Bind.Query(r, &req, zh.WithTaggedOnly())); err != nil {
 					return err
 				}
 			}
@@ -220,6 +220,51 @@ func hasRequestBody(method string, t reflect.Type) bool {
 		return hasJSONFields(t)
 	}
 	return true
+}
+
+// requestBodyRequired reports whether the request type requires a JSON body.
+// It is true when at least one field that encoding/json decodes from the body
+// has the required validation rule, so a type whose fields are all optional
+// accepts an empty body.
+func requestBodyRequired(t reflect.Type) bool {
+	if t == nil || t.Kind() != reflect.Struct {
+		return false
+	}
+
+	visited := map[reflect.Type]bool{t: true}
+
+	var walk func(reflect.Type) bool
+	walk = func(rt reflect.Type) bool {
+		for field := range rt.Fields() {
+			name, _ := parseJSONTag(field.Tag.Get("json"))
+			if name == "-" {
+				continue
+			}
+
+			ft := field.Type
+			if ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			if field.Anonymous && name == "" && ft.Kind() == reflect.Struct {
+				if !visited[ft] {
+					visited[ft] = true
+					if walk(ft) {
+						return true
+					}
+				}
+				continue
+			}
+			if field.PkgPath != "" {
+				continue
+			}
+			if validationHas(field.Tag.Get("validate"), "required") {
+				return true
+			}
+		}
+		return false
+	}
+
+	return walk(t)
 }
 
 // hasJSONFields reports whether t has at least one field that encoding/json

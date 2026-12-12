@@ -472,6 +472,16 @@ func TestGetTypeInfo_FileHeaderValueError(t *testing.T) {
 	zhtest.AssertContains(t, err.Error(), "must be a pointer")
 }
 
+func TestGetTypeInfo_ExcludedFileHeaderValueIsIgnored(t *testing.T) {
+	type S struct {
+		File FileHeader `form:"-" query:"-" path:"-"`
+		Name string     `form:"name"`
+	}
+
+	_, err := TypeRegistry.GetTypeInfo(reflect.TypeFor[S]())
+	zhtest.AssertNoError(t, err)
+}
+
 func TestGetTypeInfo_EmbeddedFileHeaderValueError(t *testing.T) {
 	type Bad struct {
 		File FileHeader

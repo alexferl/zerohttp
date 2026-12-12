@@ -22,6 +22,9 @@ type bindableField struct {
 	Path []int // index sequence for reflect.Value.FieldByIndex
 	Name string
 	Tag  string
+	// Tagged reports whether Tag came from an explicit struct tag rather than
+	// the snake_case fallback for the field name.
+	Tagged bool
 }
 
 // fileBindableField represents a field that can be bound from multipart file uploads.
@@ -119,6 +122,14 @@ func (ti *typeInfo) GetBindableFields(tagName string) []bindableField {
 	}
 }
 
+// GetTaggedBindableFields returns the bindable fields that have an explicit
+// tag for the namespace, excluding fields matched only by the snake_case
+// fallback. The returned slice is a copy and may be modified by the caller.
+func (ti *typeInfo) GetTaggedBindableFields(tagName string) []bindableField {
+	return slices.DeleteFunc(slices.Clone(ti.GetBindableFields(tagName)),
+		func(bf bindableField) bool { return !bf.Tagged })
+}
+
 type fieldClass int
 
 const (
@@ -146,9 +157,10 @@ func computeValueFields(t reflect.Type, tagName string) ([]bindableField, error)
 	fields := make([]bindableField, len(candidates))
 	for i, c := range candidates {
 		fields[i] = bindableField{
-			Path: c.path,
-			Name: c.name,
-			Tag:  c.tag,
+			Path:   c.path,
+			Name:   c.name,
+			Tag:    c.tag,
+			Tagged: c.tagged,
 		}
 	}
 	return fields, nil
@@ -225,13 +237,16 @@ func collectCandidates(root reflect.Type, tagName string, class fieldClass) ([]f
 					continue
 				}
 
-				if sf.Type == fileHeaderType {
-					return nil, fmt.Errorf("field %s: FileHeader must be a pointer (*FileHeader)", sf.Name)
-				}
-
 				tag := sf.Tag.Get(tagName)
 				if tag == "-" {
+					// A field excluded from this namespace does not have to
+					// satisfy its type rules, so a value FileHeader that is
+					// only ignored by multipart binding is not an error.
 					continue
+				}
+
+				if sf.Type == fileHeaderType {
+					return nil, fmt.Errorf("field %s: FileHeader must be a pointer (*FileHeader)", sf.Name)
 				}
 				name, _ := parseTag(tag)
 				path := appendPath(q.path, i)

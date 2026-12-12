@@ -72,8 +72,8 @@ curl -X POST http://localhost:8080/users \
   "status": 422,
   "detail": "Validation failed",
   "errors": [
-    {"field": "name", "message": "must be at least 2 characters"},
-    {"field": "email", "message": "must be a valid email"}
+    {"field": "name", "detail": "must be at least 2 characters"},
+    {"field": "email", "detail": "must be a valid email"}
   ]
 }
 ```

@@ -54,6 +54,12 @@ func newTestRouter() zh.Router {
 			return &testUserResp{}, nil
 		},
 	))
+	router.POST("/optional/{id}", Handler[testOptionalReq, testUserResp](
+		Endpoint{},
+		func(w http.ResponseWriter, r *http.Request, req *testOptionalReq) (*testUserResp, error) {
+			return &testUserResp{}, nil
+		},
+	))
 
 	return router
 }
@@ -102,6 +108,17 @@ func TestCollect(t *testing.T) {
 	}
 	if post.RequestBody == nil {
 		t.Fatal("post request body missing")
+	}
+	if !post.RequestBody.Required {
+		t.Fatal("request body with required fields must be marked required")
+	}
+
+	optional := doc.Paths["/optional/{id}"]
+	if optional == nil || optional.Post == nil || optional.Post.RequestBody == nil {
+		t.Fatalf("optional path = %+v", optional)
+	}
+	if optional.Post.RequestBody.Required {
+		t.Fatal("request body without required fields must be optional")
 	}
 	bodySchema := post.RequestBody.Content["application/json"].Schema
 	if bodySchema.Ref != Ref("testUserReq") {
@@ -172,6 +189,11 @@ func TestCollect(t *testing.T) {
 		if _, ok := doc.Components.Schemas[name]; !ok {
 			t.Errorf("component %q missing", name)
 		}
+	}
+
+	problem := doc.Components.Schemas["ProblemDetail"]
+	if problem == nil || problem.Properties["errors"] == nil || problem.AdditionalProperties == nil {
+		t.Fatalf("ProblemDetail schema incomplete: %+v", problem)
 	}
 }
 

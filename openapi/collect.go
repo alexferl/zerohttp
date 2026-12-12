@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 	"go.zerohttp.dev/zerohttp/v2/internal/naming"
 	"go.zerohttp.dev/zerohttp/v2/internal/status"
 )
@@ -153,9 +154,9 @@ func (b *builder) operation(info operationInfo, method, pattern string) (*Operat
 			return nil, err
 		}
 		op.RequestBody = &RequestBody{
-			Required: true,
+			Required: requestBodyRequired(info.Req),
 			Content: map[string]*MediaType{
-				"application/json": {Schema: schema},
+				httpx.MIMEApplicationJSON: {Schema: schema},
 			},
 		}
 	}
@@ -179,7 +180,7 @@ func (b *builder) operation(info operationInfo, method, pattern string) (*Operat
 			return nil, err
 		}
 		success.Content = map[string]*MediaType{
-			"application/json": {Schema: schema},
+			httpx.MIMEApplicationJSON: {Schema: schema},
 		}
 	}
 	responses[strconv.Itoa(statusCode)] = success
@@ -195,7 +196,7 @@ func (b *builder) operation(info operationInfo, method, pattern string) (*Operat
 		responses[strconv.Itoa(code)] = &Response{
 			Description: statusText(code),
 			Content: map[string]*MediaType{
-				"application/problem+json": {Schema: b.problemRef()},
+				httpx.MIMEApplicationProblemJSON: {Schema: b.problemRef()},
 			},
 		}
 	}
@@ -223,7 +224,20 @@ func problemDetailSchema() *Schema {
 			"status":   {Type: Type{TypeInteger}, Format: "int32"},
 			"detail":   {Type: Type{TypeString}},
 			"instance": {Type: Type{TypeString}, Format: "uri"},
+			"errors": {
+				Type: Type{TypeArray},
+				Items: &Schema{
+					Type: Type{TypeObject},
+					Properties: map[string]*Schema{
+						"detail":  {Type: Type{TypeString}},
+						"pointer": {Type: Type{TypeString}},
+						"field":   {Type: Type{TypeString}},
+					},
+				},
+			},
 		},
+		// RFC 9457 allows problem types to add extension members.
+		AdditionalProperties: &Schema{},
 	}
 }
 

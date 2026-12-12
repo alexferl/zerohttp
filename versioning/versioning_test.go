@@ -72,6 +72,25 @@ func TestMiddleware_DefaultCurrent(t *testing.T) {
 	zhtest.AssertEqual(t, "v2:/v2/users:/users", rec.Body.String())
 }
 
+func TestMiddleware_DoesNotMutateSharedURL(t *testing.T) {
+	v := newTestVersioning()
+
+	var innerPath string
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		innerPath = r.URL.Path
+	})
+	handler := v.Middleware()(inner)
+
+	req := httptest.NewRequest(http.MethodGet, "/users", nil)
+	originalURL := req.URL
+
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	zhtest.AssertEqual(t, "/v2/users", innerPath)
+	zhtest.AssertEqual(t, "/users", req.URL.Path)
+	zhtest.AssertEqual(t, originalURL, req.URL)
+}
+
 func TestMiddleware_ExcludedPaths(t *testing.T) {
 	v := New(Config{
 		Current:       "v2",

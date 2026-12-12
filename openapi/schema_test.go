@@ -756,7 +756,7 @@ func TestSchema_Validation_Formats(t *testing.T) {
 		}
 	}
 
-	if got := props["color"]; got.Pattern != `^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$` {
+	if got := props["color"]; got.Pattern != `^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$` {
 		t.Fatalf("color pattern = %q", got.Pattern)
 	}
 	if got := props["phone"]; got.Pattern != `^\+[1-9]\d{1,14}$` {
@@ -1016,4 +1016,24 @@ func componentNames(t *testing.T, types []reflect.Type) map[reflect.Type]string 
 		names[typ] = set.byType[typ]
 	}
 	return names
+}
+
+func TestApplyValidation_LaterRuleWins(t *testing.T) {
+	schema := &Schema{}
+	applyValidation(schema, reflect.TypeFor[string](), "min=3,min=5,unknown=ignored")
+
+	if schema.MinLength == nil || *schema.MinLength != 5 {
+		t.Fatalf("minLength = %v, want 5", schema.MinLength)
+	}
+}
+
+func TestApplyValidation_HexColorAcceptsAlpha(t *testing.T) {
+	schema := &Schema{}
+	applyValidation(schema, reflect.TypeFor[string](), "hexcolor")
+
+	for _, width := range []string{"{4}", "{8}"} {
+		if !strings.Contains(schema.Pattern, width) {
+			t.Fatalf("pattern %q does not accept %s", schema.Pattern, width)
+		}
+	}
 }

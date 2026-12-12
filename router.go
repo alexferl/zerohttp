@@ -141,17 +141,7 @@ func handleHandlerError(w http.ResponseWriter, r *http.Request, err error) {
 
 	// Check for validation errors (422)
 	if verr, ok := errors.AsType[validator.ValidationErrorer](err); ok {
-		w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON)
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		response := map[string]any{
-			"title":  "Unprocessable Entity",
-			"status": http.StatusUnprocessableEntity,
-			"detail": "Validation failed",
-			"errors": verr.ValidationErrors(),
-		}
-		if encErr := json.NewEncoder(w).Encode(response); encErr != nil {
-			log.FromContext(r.Context()).Error("Failed to encode validation error response", "error", encErr)
-		}
+		writeValidationProblem(w, r, validationProblemErrors(verr.ValidationErrors()))
 		return
 	}
 
@@ -159,17 +149,11 @@ func handleHandlerError(w http.ResponseWriter, r *http.Request, err error) {
 	if IsUnknownFieldError(err) {
 		var ufe *validator.UnknownFieldError
 		errors.As(err, &ufe)
-		w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON)
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		response := map[string]any{
-			"title":  "Unprocessable Entity",
-			"status": http.StatusUnprocessableEntity,
-			"detail": "Validation failed",
-			"errors": map[string][]string{ufe.Field: {"extra inputs are not permitted"}},
+		unknown := ValidationError{Detail: "extra inputs are not permitted"}
+		if ufe != nil {
+			unknown.Field = ufe.Field
 		}
-		if encErr := json.NewEncoder(w).Encode(response); encErr != nil {
-			log.FromContext(r.Context()).Error("Failed to encode unknown field error response", "error", encErr)
-		}
+		writeValidationProblem(w, r, []ValidationError{unknown})
 		return
 	}
 
@@ -248,6 +232,33 @@ func handleHandlerError(w http.ResponseWriter, r *http.Request, err error) {
 	if encErr := json.NewEncoder(w).Encode(response); encErr != nil {
 		log.FromContext(r.Context()).Error("Failed to encode internal server error response", "error", encErr)
 	}
+}
+
+// writeValidationProblem renders the single 422 body shape used for validation
+// failures and unknown input fields.
+func writeValidationProblem(w http.ResponseWriter, r *http.Request, errs []ValidationError) {
+	if encErr := NewValidationProblemDetail("Validation failed", errs).Render(w); encErr != nil {
+		log.FromContext(r.Context()).Error("Failed to encode validation error response", "error", encErr)
+	}
+}
+
+// validationProblemErrors converts the field-to-messages map used by
+// validator.ValidationErrorer into the ordered error list rendered in problem
+// details. Fields are sorted so the response is deterministic.
+func validationProblemErrors(errs map[string][]string) []ValidationError {
+	fields := make([]string, 0, len(errs))
+	for field := range errs {
+		fields = append(fields, field)
+	}
+	slices.Sort(fields)
+
+	out := make([]ValidationError, 0, len(errs))
+	for _, field := range fields {
+		for _, detail := range errs[field] {
+			out = append(out, ValidationError{Detail: detail, Field: field})
+		}
+	}
+	return out
 }
 
 // RouteRegisterer registers HTTP handlers, middleware, and route groups.

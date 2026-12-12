@@ -427,6 +427,19 @@ func (v *defaultValidator) validateElements(field reflect.Value, fieldName strin
 			elem := field.MapIndex(key)
 			elemName := fmt.Sprintf("%s[%v]", fieldName, key)
 
+			// Handle pointer values the same way as pointer slice elements.
+			// Map values are not addressable, but the pointed-to value is.
+			if elem.Kind() == reflect.Pointer {
+				if elem.IsNil() {
+					continue
+				}
+				elemPtr := elem.Pointer()
+				elem = elem.Elem()
+				if !state.markPointer(elem.Type(), elemPtr) {
+					continue
+				}
+			}
+
 			if elem.Kind() == reflect.Struct {
 				v.validateStruct(elem, elemName, state)
 			} else {

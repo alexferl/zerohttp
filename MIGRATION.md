@@ -427,6 +427,26 @@ instance. Custom renderers only need the capabilities they use.
 Nil values, scalars, maps, and collections of non-struct values are rendered
 without validation. Previously these returned an error.
 
+`Render.Template` executes the template into a buffer before writing the
+status and headers, so a template execution error returns before the response
+is committed.
+
+`zh.NewTemplateManager` accepts multiple `embed.FS` patterns and returns
+`(zh.TemplateRenderer, error)` instead of panicking on parse errors:
+
+```go
+tmpl, err := zh.NewTemplateManager(templatesFS, "templates/*.html")
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+Validation responses now always use the `[]ValidationError` shape for the
+`errors` extension. The default 422 response previously rendered a
+field-to-messages map, while `zh.NewValidationProblemDetail` rendered an
+array. Each array entry uses `detail`, matching the Problem Details member,
+not the undocumented `message` key.
+
 `Validate.Struct(nil)`, a nil pointer, or a non-struct destination now returns
 a plain error instead of `ValidationErrors`. These are programming errors and
 no longer render as a 422 client response.
@@ -762,6 +782,12 @@ is no longer comparable with `==`.
 `value` adds `Key[T]`, a typed context key. The documentation uses typed keys
 instead of string keys, and `Get` returns the zero value and false for a nil
 request instead of panicking.
+
+The presigned URL query parameter names moved from `httpx` to `hmacauth`:
+`QueryXHMACAlgorithm`, `QueryXHMACCredential`, `QueryXHMACSignedHeaders`, and
+`QueryXHMACSignature` are now `hmacauth.QueryAlgorithm`,
+`hmacauth.QueryCredential`, `hmacauth.QuerySignedHeaders`, and
+`hmacauth.QuerySignature`. Only the HMAC signer and authenticator use them.
 
 ### OpenAPI generation
 

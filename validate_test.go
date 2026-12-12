@@ -16,6 +16,24 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
+// validationErrorFields decodes the 422 errors array into field -> detail.
+func validationErrorFields(t *testing.T, result map[string]any) map[string]string {
+	t.Helper()
+
+	raw, ok := result["errors"].([]any)
+	zhtest.AssertTrue(t, ok)
+
+	fields := make(map[string]string, len(raw))
+	for _, item := range raw {
+		obj, ok := item.(map[string]any)
+		zhtest.AssertTrue(t, ok)
+		field, _ := obj["field"].(string)
+		detail, _ := obj["detail"].(string)
+		fields[field] = detail
+	}
+	return fields
+}
+
 func TestBindAndValidate(t *testing.T) {
 	type TestRequest struct {
 		Name  string `json:"name" validate:"required,min=2"`
@@ -604,9 +622,7 @@ func TestValidationHTTPResponse(t *testing.T) {
 				zhtest.AssertTrue(t, ok)
 
 				// Check specific errors
-				e, ok := result["errors"].(map[string]any)
-				zhtest.AssertTrue(t, ok)
-
+				e := validationErrorFields(t, result)
 				for field := range tt.wantErrors {
 					_, ok := e[field]
 					zhtest.AssertTrue(t, ok)
@@ -701,14 +717,9 @@ func TestUnknownFieldHTTPResponse(t *testing.T) {
 	zhtest.AssertEqual(t, float64(http.StatusUnprocessableEntity), result["status"])
 	zhtest.AssertEqual(t, "Validation failed", result["detail"])
 
-	e, ok := result["errors"].(map[string]any)
-	zhtest.AssertTrue(t, ok)
+	e := validationErrorFields(t, result)
 	zhtest.AssertEqual(t, 1, len(e))
-
-	unknownErrs, ok := e["unknown"].([]any)
-	zhtest.AssertTrue(t, ok)
-	zhtest.AssertEqual(t, 1, len(unknownErrs))
-	zhtest.AssertEqual(t, "extra inputs are not permitted", unknownErrs[0])
+	zhtest.AssertEqual(t, "extra inputs are not permitted", e["unknown"])
 }
 
 // crossFieldOrder for testing cross-field validation
@@ -750,11 +761,10 @@ func TestCrossFieldValidationHTTP(t *testing.T) {
 	err = json.NewDecoder(resp.Body).Decode(&result)
 	zhtest.AssertNoError(t, err)
 
-	e, ok := result["errors"].(map[string]any)
-	zhtest.AssertTrue(t, ok)
+	e := validationErrorFields(t, result)
 
 	// Error should be on crossFieldOrder (the struct type name)
-	_, ok = e["crossFieldOrder"]
+	_, ok := e["crossFieldOrder"]
 	zhtest.AssertTrue(t, ok)
 }
 
@@ -786,11 +796,10 @@ func TestEachValidationHTTP(t *testing.T) {
 	err = json.NewDecoder(resp.Body).Decode(&result)
 	zhtest.AssertNoError(t, err)
 
-	e, ok := result["errors"].(map[string]any)
-	zhtest.AssertTrue(t, ok)
+	e := validationErrorFields(t, result)
 
 	// Check each validation errors use JSON field names with index
-	_, ok = e["tags[0]"]
+	_, ok := e["tags[0]"]
 	zhtest.AssertTrue(t, ok)
 	_, ok = e["tags[1]"]
 	zhtest.AssertTrue(t, ok)
@@ -857,8 +866,8 @@ func TestValidationWithAndWithoutRecoverMiddleware(t *testing.T) {
 	zhtest.AssertEqual(t, handlerResult["detail"], appResult["detail"])
 
 	// Compare errors
-	handlerErrors, _ := handlerResult["errors"].(map[string]any)
-	appErrors, _ := appResult["errors"].(map[string]any)
+	handlerErrors := validationErrorFields(t, handlerResult)
+	appErrors := validationErrorFields(t, appResult)
 
 	zhtest.AssertEqual(t, len(handlerErrors), len(appErrors))
 

@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 // validationRule is a single rule parsed from a validate tag.
@@ -43,7 +45,9 @@ func validationHas(tag, name string) bool {
 
 // applyValidation maps validate tags to JSON Schema constraints. Rules without
 // a direct schema equivalent are ignored. The each rule redirects subsequent
-// rules to the element schema of a slice, array, or map.
+// rules to the element schema of a slice, array, or map. Rules are applied in
+// tag order, so a later rule overwrites the constraint set by an earlier rule
+// for the same keyword (min=3,min=5 produces minLength 5).
 func applyValidation(schema *Schema, t reflect.Type, tag string) {
 	if tag == "" {
 		return
@@ -166,7 +170,7 @@ func applyRule(schema *Schema, t reflect.Type, rule validationRule) {
 	case "base64":
 		schema.ContentEncoding = "base64"
 	case "json":
-		schema.ContentMediaType = "application/json"
+		schema.ContentMediaType = httpx.MIMEApplicationJSON
 	case "unique":
 		schema.UniqueItems = true
 	case "startswith":
@@ -182,7 +186,8 @@ func applyRule(schema *Schema, t reflect.Type, rule validationRule) {
 			schema.Pattern = regexp.QuoteMeta(rule.param)
 		}
 	case "hexcolor":
-		schema.Pattern = `^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`
+		// The validator accepts #RGB, #RGBA, #RRGGBB, and #RRGGBBAA.
+		schema.Pattern = `^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`
 	case "e164":
 		schema.Pattern = `^\+[1-9]\d{1,14}$`
 	}

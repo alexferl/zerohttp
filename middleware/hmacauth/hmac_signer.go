@@ -21,6 +21,16 @@ import (
 // compute a payload hash. SetMaxBodySize can raise or lower it.
 const defaultSignerMaxBodySize int64 = 10 << 20
 
+// Query parameter names used by the presigned URL format. They are owned by
+// this package because only the HMAC authenticator and signer read or write
+// them.
+const (
+	QueryAlgorithm     = "X-HMAC-Algorithm"
+	QueryCredential    = "X-HMAC-Credential"
+	QuerySignedHeaders = "X-HMAC-SignedHeaders"
+	QuerySignature     = "X-HMAC-Signature"
+)
+
 // Signer provides client-side request signing for HMAC authentication
 type Signer struct {
 	accessKeyID          string
@@ -164,10 +174,10 @@ func (s *Signer) PresignURLWithTime(req *http.Request, expiresAt time.Time) (str
 
 	u := req.URL
 	q := u.Query()
-	q.Set(httpx.QueryXHMACAlgorithm, "HMAC-"+string(s.algorithm))
-	q.Set(httpx.QueryXHMACCredential, credentialString(s.accessKeyID, expiresAt))
-	q.Set(httpx.QueryXHMACSignedHeaders, strings.Join(signedHeaders, ";"))
-	q.Set(httpx.QueryXHMACSignature, base64.StdEncoding.EncodeToString(signature))
+	q.Set(QueryAlgorithm, "HMAC-"+string(s.algorithm))
+	q.Set(QueryCredential, credentialString(s.accessKeyID, expiresAt))
+	q.Set(QuerySignedHeaders, strings.Join(signedHeaders, ";"))
+	q.Set(QuerySignature, base64.StdEncoding.EncodeToString(signature))
 	u.RawQuery = q.Encode()
 
 	return u.String(), nil

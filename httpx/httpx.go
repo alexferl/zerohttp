@@ -244,10 +244,3 @@ const (
 	XCacheMiss  = "MISS"
 	XCacheStale = "STALE"
 )
-
-const (
-	QueryXHMACAlgorithm     = "X-HMAC-Algorithm"
-	QueryXHMACCredential    = "X-HMAC-Credential"
-	QueryXHMACSignedHeaders = "X-HMAC-SignedHeaders"
-	QueryXHMACSignature     = "X-HMAC-Signature"
-)

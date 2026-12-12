@@ -19,7 +19,10 @@ type PageData struct {
 }
 
 func main() {
-	tm := zh.NewTemplateManager(templatesFS, "templates/*.html")
+	tm, err := zh.NewTemplateManager(templatesFS, "templates/*.html")
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	app := zh.New()
 
