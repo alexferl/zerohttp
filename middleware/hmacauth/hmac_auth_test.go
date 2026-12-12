@@ -1945,3 +1945,49 @@ func TestBuildCanonicalRequest_PreservesEncodedSlash(t *testing.T) {
 	lines := strings.Split(canonical, "\n")
 	zhtest.AssertEqual(t, "/files%2Freport", lines[1])
 }
+
+func TestHMACAuth_RejectsUnsupportedAlgorithm(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		_ = New(Config{
+			CredentialStore: func(string) []string {
+				return []string{"test-secret-that-is-32-bytes-long!!"}
+			},
+			Algorithm: HashAlgorithm("MD5"),
+		})
+	})
+}
+
+func TestHMACAuth_PresignedURL_RemovesSignatureParams(t *testing.T) {
+	mw := New(Config{
+		CredentialStore: func(string) []string {
+			return []string{"test-secret-that-is-32-bytes-long!!"}
+		},
+		AllowPresignedURLs: true,
+	})
+
+	var handlerQuery url.Values
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlerQuery = r.URL.Query()
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "https://api.example.com/data?keep=yes", nil)
+	signer := NewSigner("test-key", "test-secret-that-is-32-bytes-long!!")
+	presignedURL, err := signer.PresignURL(req, 5*time.Minute)
+	zhtest.AssertNoError(t, err)
+
+	req2 := httptest.NewRequest(http.MethodGet, presignedURL, nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req2)
+
+	zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+	zhtest.AssertEqual(t, "yes", handlerQuery.Get("keep"))
+	for _, param := range []string{
+		httpx.QueryXHMACAlgorithm,
+		httpx.QueryXHMACCredential,
+		httpx.QueryXHMACSignedHeaders,
+		httpx.QueryXHMACSignature,
+	} {
+		zhtest.AssertEqual(t, "", handlerQuery.Get(param))
+	}
+}

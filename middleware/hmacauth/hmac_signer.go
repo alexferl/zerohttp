@@ -1,6 +1,7 @@
 package hmacauth
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
@@ -16,6 +17,10 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
+// defaultSignerMaxBodySize is the maximum body size the Signer reads to
+// compute a payload hash. SetMaxBodySize can raise or lower it.
+const defaultSignerMaxBodySize int64 = 10 << 20
+
 // Signer provides client-side request signing for HMAC authentication
 type Signer struct {
 	accessKeyID          string
@@ -23,6 +28,7 @@ type Signer struct {
 	algorithm            HashAlgorithm
 	allowUnsignedPayload bool
 	headersToSign        []string
+	maxBodySize          int64
 }
 
 // NewSigner creates a new HMAC signer with the given credentials
@@ -32,11 +38,17 @@ func NewSigner(accessKeyID, secretKey string) *Signer {
 		accessKeyID: accessKeyID,
 		secretKey:   secretKey,
 		algorithm:   SHA256,
+		maxBodySize: defaultSignerMaxBodySize,
 	}
 }
 
-// NewSignerWithAlgorithm creates a signer with a specific algorithm
+// NewSignerWithAlgorithm creates a signer with a specific algorithm.
+// It panics when the algorithm is not one of SHA256, SHA384, or SHA512.
 func NewSignerWithAlgorithm(accessKeyID, secretKey string, algorithm HashAlgorithm) *Signer {
+	if !algorithm.valid() {
+		panic(fmt.Sprintf("HMAC signer: unsupported algorithm %q", algorithm))
+	}
+
 	minLength := 32 // Minimum for SHA256
 	switch algorithm {
 	case SHA384:
@@ -51,6 +63,7 @@ func NewSignerWithAlgorithm(accessKeyID, secretKey string, algorithm HashAlgorit
 		accessKeyID: accessKeyID,
 		secretKey:   secretKey,
 		algorithm:   algorithm,
+		maxBodySize: defaultSignerMaxBodySize,
 	}
 }
 
@@ -75,6 +88,16 @@ func (s *Signer) SetAllowUnsignedPayload(allow bool) {
 // Default: ["host", "x-timestamp", "content-type" (if present)]
 func (s *Signer) SetHeadersToSign(headers []string) {
 	s.headersToSign = headers
+}
+
+// SetMaxBodySize sets the maximum request body size the Signer reads to
+// compute the payload hash. A non-positive value restores the default of
+// 10 MiB. Signing fails when the body is larger.
+func (s *Signer) SetMaxBodySize(maxBodySize int64) {
+	if maxBodySize <= 0 {
+		maxBodySize = defaultSignerMaxBodySize
+	}
+	s.maxBodySize = maxBodySize
 }
 
 // SignRequest signs an HTTP request with HMAC authentication.
@@ -104,7 +127,10 @@ func (s *Signer) sign(req *http.Request, timestamp time.Time) ([]byte, []string,
 
 	req.Header.Set(httpx.HeaderXTimestamp, timestamp.Format(time.RFC3339))
 
-	bodyHash := s.computeBodyHash(req)
+	bodyHash, err := s.computeBodyHash(req)
+	if err != nil {
+		return nil, nil, err
+	}
 	signedHeaders := s.buildSignedHeadersList(req)
 	headers := canonicalHeaders(req, signedHeaders, httpx.HeaderXTimestamp, time.Time{})
 	credential := credentialString(s.accessKeyID, timestamp)
@@ -147,11 +173,11 @@ func (s *Signer) PresignURLWithTime(req *http.Request, expiresAt time.Time) (str
 	return u.String(), nil
 }
 
-// computeBodyHash computes the hash of the request body
-// Returns "UNSIGNED-PAYLOAD" if allowUnsignedPayload is set
-func (s *Signer) computeBodyHash(req *http.Request) string {
+// computeBodyHash computes the hash of the request body.
+// Returns "UNSIGNED-PAYLOAD" if allowUnsignedPayload is set.
+func (s *Signer) computeBodyHash(req *http.Request) (string, error) {
 	if s.allowUnsignedPayload {
-		return "UNSIGNED-PAYLOAD"
+		return "UNSIGNED-PAYLOAD", nil
 	}
 
 	var h hash.Hash
@@ -163,17 +189,30 @@ func (s *Signer) computeBodyHash(req *http.Request) string {
 	case SHA512:
 		h = sha512.New()
 	default:
-		h = sha256.New()
+		return "", fmt.Errorf("HMAC signer: unsupported algorithm %q", s.algorithm)
 	}
 
 	if req.Body != nil {
-		body, _ := io.ReadAll(req.Body)
+		maxBodySize := s.maxBodySize
+		if maxBodySize <= 0 {
+			maxBodySize = defaultSignerMaxBodySize
+		}
+
+		// Read one extra byte to detect an oversized body.
+		body, err := io.ReadAll(io.LimitReader(req.Body, maxBodySize+1))
+		if err != nil {
+			return "", fmt.Errorf("read request body: %w", err)
+		}
+		if int64(len(body)) > maxBodySize {
+			return "", fmt.Errorf("request body exceeds %d bytes", maxBodySize)
+		}
+
 		h.Write(body)
-		// Restore body
-		req.Body = io.NopCloser(strings.NewReader(string(body)))
+		// Restore body for the actual request without copying it through a string.
+		req.Body = io.NopCloser(bytes.NewReader(body))
 	}
 
-	return hex.EncodeToString(h.Sum(nil))
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // buildSignedHeadersList builds the list of headers to sign

@@ -17,6 +17,16 @@ const (
 	SHA512 HashAlgorithm = "SHA512"
 )
 
+// valid reports whether a is a supported HMAC hash algorithm.
+func (a HashAlgorithm) valid() bool {
+	switch a {
+	case SHA256, SHA384, SHA512:
+		return true
+	default:
+		return false
+	}
+}
+
 // Config configures HMAC request signing authentication
 type Config struct {
 	// CredentialStore retrieves the secret key(s) for a given access key ID.
@@ -83,6 +93,8 @@ type Config struct {
 	// When true, the middleware will check for HMAC parameters in the URL query
 	// (X-HMAC-Algorithm, X-HMAC-Credential, X-HMAC-SignedHeaders, X-HMAC-Signature)
 	// as an alternative to the Authorization header. This is useful for pre-signed URLs.
+	// After successful validation the four parameters are removed from
+	// r.URL.RawQuery, which re-encodes the remaining query.
 	// Default: false
 	AllowPresignedURLs bool
 
