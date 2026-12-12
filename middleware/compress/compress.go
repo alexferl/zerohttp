@@ -2,13 +2,15 @@ package compress
 
 import (
 	"bufio"
-	"compress/flate"
 	"compress/gzip"
+	"compress/zlib"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -16,7 +18,9 @@ import (
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
+	"go.zerohttp.dev/zerohttp/v2/internal/status"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
+	"go.zerohttp.dev/zerohttp/v2/problem"
 )
 
 // Compressor represents a set of encoding configurations.
@@ -38,11 +42,13 @@ type Compressor struct {
 }
 
 // NewCompressor creates a new Compressor that will handle encoding responses.
+// It panics when an encoder rejects the compression level.
 func NewCompressor(level int, types ...string) *Compressor {
 	allowedTypes := make(map[string]struct{})
 	allowedWildcards := make(map[string]struct{})
 	if len(types) > 0 {
 		for _, t := range types {
+			t = strings.ToLower(strings.TrimSpace(t))
 			if strings.Contains(strings.TrimSuffix(t, "/*"), "*") {
 				panic(fmt.Sprintf("middleware/compress: Unsupported content-type wildcard pattern '%s'. Only '/*' supported", t))
 			}
@@ -86,6 +92,8 @@ func NewCompressor(level int, types ...string) *Compressor {
 }
 
 // SetEncoder can be used to set the implementation of a compression algorithm.
+// It panics when fn is nil or the encoder rejects the configured compression
+// level.
 func (c *Compressor) SetEncoder(encoding string, fn EncoderFunc) {
 	encoding = strings.ToLower(encoding)
 	if encoding == "" {
@@ -99,6 +107,9 @@ func (c *Compressor) SetEncoder(encoding string, fn EncoderFunc) {
 	delete(c.encoders, encoding)
 
 	encoder := fn(io.Discard, c.level)
+	if encoder == nil {
+		panic(fmt.Sprintf("middleware/compress: encoder %q rejected compression level %d", encoding, c.level))
+	}
 	if _, ok := encoder.(ioResetterWriter); ok {
 		pool := &sync.Pool{
 			New: func() any {
@@ -131,7 +142,17 @@ func (c *Compressor) Handler(next http.Handler) http.Handler {
 
 		reg := metrics.SafeRegistry(metrics.GetRegistry(r.Context()))
 
-		encoder, encoding, cleanup := c.selectEncoder(r.Header, w)
+		encoder, encoding, cleanup, acceptable := c.selectEncoder(r.Header, w)
+		if !acceptable {
+			// The client refused every coding we can produce, including
+			// identity, so no representation is acceptable.
+			addVary(w.Header(), httpx.HeaderAcceptEncoding)
+			detail := problem.NewDetail(http.StatusNotAcceptable, "Not Acceptable")
+			detail.Detail = "No acceptable content encoding"
+			_ = detail.RenderAuto(w, r)
+			return
+		}
+
 		isHead := r.Method == http.MethodHead
 		cw := &compressResponseWriter{
 			ResponseWriter:   w,
@@ -147,9 +168,10 @@ func (c *Compressor) Handler(next http.Handler) http.Handler {
 			cw.w = encoder
 		}
 
-		// Only cleanup/close encoder if we used it
+		// Return pooled encoders even for HEAD, where they are unused, and
+		// close only the encoder that wrote to the response.
+		defer cleanup()
 		if !isHead {
-			defer cleanup()
 			defer func() {
 				_ = cw.Close()
 			}()
@@ -167,59 +189,136 @@ func (c *Compressor) Handler(next http.Handler) http.Handler {
 	})
 }
 
-// selectEncoder returns the encoder, the name of the encoder, and a closer function.
-// Uses algorithmOrder to determine precedence (first = highest priority).
-func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, string, func()) {
-	header := h.Get(httpx.HeaderAcceptEncoding)
-	accepted := strings.Split(strings.ToLower(header), ",")
+// encodingPreference is one coding entry from an Accept-Encoding header.
+type encodingPreference struct {
+	name string
+	q    float64
+}
 
-	// Iterate through algorithms in configured order (highest precedence first)
-	for _, alg := range c.algorithmOrder {
-		name := strings.ToLower(string(alg))
-		if !matchAcceptEncoding(accepted, name) {
-			continue
+// parseAcceptEncoding parses Accept-Encoding header values. Codings are
+// lowercased, q-values are parsed as floats (so every spelling of zero is a
+// refusal), and malformed entries are dropped. A missing q defaults to 1.
+func parseAcceptEncoding(values []string) []encodingPreference {
+	var prefs []encodingPreference
+	for _, value := range values {
+		for part := range strings.SplitSeq(value, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			name, params, _ := strings.Cut(part, ";")
+			name = strings.ToLower(strings.TrimSpace(name))
+			if name == "" {
+				continue
+			}
+
+			q := 1.0
+			valid := true
+			for param := range strings.SplitSeq(params, ";") {
+				key, raw, hasValue := strings.Cut(param, "=")
+				if !strings.EqualFold(strings.TrimSpace(key), "q") {
+					continue
+				}
+				if !hasValue {
+					valid = false
+					break
+				}
+				parsed, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+				if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) || parsed < 0 {
+					valid = false
+					break
+				}
+				q = min(parsed, 1)
+			}
+			if !valid {
+				continue
+			}
+			prefs = append(prefs, encodingPreference{name: name, q: q})
 		}
+	}
+	return prefs
+}
 
-		// Check if algorithm is allowed
+// encodingQuality returns the effective quality for a coding. An exact entry
+// overrides the "*" wildcard, including an explicit q=0 refusal. When neither
+// is present, found is false.
+func encodingQuality(prefs []encodingPreference, name string) (q float64, found bool) {
+	for _, p := range prefs {
+		if p.name == name && (!found || p.q > q) {
+			q, found = p.q, true
+		}
+	}
+	if found {
+		return q, true
+	}
+	for _, p := range prefs {
+		if p.name == "*" && (!found || p.q > q) {
+			q, found = p.q, true
+		}
+	}
+	return q, found
+}
+
+// identityQuality returns the client's quality for the identity coding.
+// Identity is acceptable by default unless the client excludes it with
+// identity;q=0 or *;q=0.
+func identityQuality(prefs []encodingPreference) float64 {
+	if q, found := encodingQuality(prefs, httpx.ContentEncodingIdentity); found {
+		return q
+	}
+	return 1
+}
+
+// selectEncoder chooses the supported coding with the highest client quality.
+// Ties follow algorithmOrder (first = highest priority). acceptable is false
+// when the client refused every supported coding and identity as well, in
+// which case the caller responds with 406.
+func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, string, func(), bool) {
+	values := h.Values(httpx.HeaderAcceptEncoding)
+	if len(values) == 0 {
+		// A missing Accept-Encoding accepts any coding, but the server may
+		// still choose identity.
+		return nil, "", func() {}, true
+	}
+	prefs := parseAcceptEncoding(values)
+
+	var (
+		bestName string
+		bestQ    float64
+	)
+	for _, alg := range c.algorithmOrder {
 		if !c.algorithms[alg] {
 			continue
 		}
-
-		if pool, ok := c.pooledEncoders[name]; ok {
-			encoder := pool.Get().(ioResetterWriter)
-			cleanup := func() {
-				pool.Put(encoder)
-			}
-			encoder.Reset(w)
-			return encoder, name, cleanup
-		}
-		if fn, ok := c.encoders[name]; ok {
-			encoder := fn(w, c.level)
-			if encoder == nil {
-				continue // Skip if encoder failed to create (invalid level)
-			}
-			return encoder, name, func() {}
-		}
-	}
-	return nil, "", func() {}
-}
-
-func matchAcceptEncoding(accepted []string, encoding string) bool {
-	for _, v := range accepted {
-		name, params, _ := strings.Cut(strings.TrimSpace(v), ";")
-		name = strings.TrimSpace(name)
-		if name != encoding && name != "*" {
+		name := strings.ToLower(string(alg))
+		q, found := encodingQuality(prefs, name)
+		if !found || q <= 0 {
 			continue
 		}
-		// q=0 means explicitly not acceptable (RFC 7231 §5.3.1)
-		if q, ok := strings.CutPrefix(strings.TrimSpace(params), "q="); ok {
-			if q == "0" || q == "0.0" || q == "0.00" || q == "0.000" {
-				return false
-			}
+		if q > bestQ {
+			bestName, bestQ = name, q
 		}
-		return true
 	}
-	return false
+
+	if bestName == "" {
+		if identityQuality(prefs) <= 0 {
+			return nil, "", func() {}, false
+		}
+		return nil, "", func() {}, true
+	}
+
+	if pool, ok := c.pooledEncoders[bestName]; ok {
+		encoder := pool.Get().(ioResetterWriter)
+		cleanup := func() {
+			pool.Put(encoder)
+		}
+		encoder.Reset(w)
+		return encoder, bestName, cleanup, true
+	}
+	if fn, ok := c.encoders[bestName]; ok {
+		return fn(w, c.level), bestName, func() {}, true
+	}
+	return nil, "", func() {}, true
 }
 
 // EncoderFunc is a function that wraps the provided io.Writer with compression.
@@ -243,8 +342,7 @@ type compressResponseWriter struct {
 }
 
 func (cw *compressResponseWriter) isCompressible() bool {
-	contentType := cw.Header().Get(httpx.HeaderContentType)
-	contentType, _, _ = strings.Cut(contentType, ";")
+	contentType := normalizedContentType(cw.Header())
 
 	if _, ok := cw.contentTypes[contentType]; ok {
 		return true
@@ -270,36 +368,22 @@ func (cw *compressResponseWriter) isCompressible() bool {
 	return false
 }
 
-// shouldCompress returns true if the response should be compressed based on various criteria
-func (cw *compressResponseWriter) shouldCompress(code int) bool {
-	// Skip 1xx Informational, 204 No Content, and 304 Not Modified
-	// These status codes don't have bodies per RFC 7230
-	if code < 200 || code == http.StatusNoContent || code == http.StatusNotModified {
-		return false
-	}
+// normalizedContentType returns the lowercased media type without parameters.
+func normalizedContentType(h http.Header) string {
+	contentType, _, _ := strings.Cut(h.Get(httpx.HeaderContentType), ";")
+	return strings.ToLower(strings.TrimSpace(contentType))
+}
 
-	// Skip if Content-Encoding already set (already encoded)
-	if cw.Header().Get(httpx.HeaderContentEncoding) != "" {
-		return false
+// addVary adds value to the Vary header unless it is already present.
+func addVary(h http.Header, value string) {
+	for _, vary := range h.Values(httpx.HeaderVary) {
+		for token := range strings.SplitSeq(vary, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), value) {
+				return
+			}
+		}
 	}
-
-	// Skip 206 Partial Content (range requests should not be transformed)
-	if code == http.StatusPartialContent {
-		return false
-	}
-
-	// Skip if Cache-Control: no-transform is set
-	cacheControl := cw.Header().Get(httpx.HeaderCacheControl)
-	if strings.Contains(cacheControl, httpx.CacheControlNoTransform) {
-		return false
-	}
-
-	// Skip if no encoding was selected
-	if cw.encoding == "" {
-		return false
-	}
-
-	return true
+	h.Add(httpx.HeaderVary, value)
 }
 
 func (cw *compressResponseWriter) WriteHeader(code int) {
@@ -315,22 +399,35 @@ func (cw *compressResponseWriter) WriteHeader(code int) {
 	}
 	cw.wroteHeader = true
 
-	if cw.shouldCompress(code) {
-		isCompressible := cw.isCompressible()
-		contentType := cw.Header().Get(httpx.HeaderContentType)
+	// 205 is bodyless like 204 and 304. 304 still needs Vary so caches can
+	// describe the representation it refers to. Range responses are not
+	// transformed, so they do not negotiate an encoding.
+	bodyAllowed := status.BodyAllowed(code)
+	if (!bodyAllowed && code != http.StatusNotModified) || code == http.StatusPartialContent {
+		cw.ResponseWriter.WriteHeader(code)
+		return
+	}
 
-		// Set Content-Encoding header if:
-		// 1. Content is compressible, OR
-		// 2. No Content-Type is set (e.g., HEAD request)
-		if isCompressible || contentType == "" {
-			cw.Header().Set(httpx.HeaderContentEncoding, cw.encoding)
-			cw.Header().Add(httpx.HeaderVary, httpx.HeaderAcceptEncoding)
-			cw.Header().Del(httpx.HeaderContentLength)
-		}
+	isCompressible := cw.isCompressible()
+	contentType := normalizedContentType(cw.Header())
 
-		if isCompressible {
-			cw.compressible = true
-		}
+	// Content-Encoding is announced for compressible content, and for HEAD
+	// responses without a Content-Type, whose metadata should describe the
+	// representation a GET would produce.
+	eligible := isCompressible || (cw.isHeadRequest && contentType == "")
+	alreadyEncoded := cw.Header().Get(httpx.HeaderContentEncoding) != ""
+	noTransform := strings.Contains(cw.Header().Get(httpx.HeaderCacheControl), httpx.CacheControlNoTransform)
+
+	if eligible && !alreadyEncoded && !noTransform {
+		// The response varies on Accept-Encoding even when the client
+		// accepts no supported coding and identity is served.
+		addVary(cw.Header(), httpx.HeaderAcceptEncoding)
+	}
+
+	if bodyAllowed && cw.encoding != "" && eligible && !alreadyEncoded && !noTransform {
+		cw.Header().Set(httpx.HeaderContentEncoding, cw.encoding)
+		cw.Header().Del(httpx.HeaderContentLength)
+		cw.compressible = isCompressible
 	}
 
 	cw.ResponseWriter.WriteHeader(code)
@@ -362,6 +459,13 @@ type compressFlusher interface {
 }
 
 func (cw *compressResponseWriter) Flush() {
+	// Commit the response and announce the encoding before any bytes leave the
+	// server. Flushing first would send a header block without Content-Encoding
+	// and then compressed bytes that the client cannot identify.
+	if !cw.wroteHeader {
+		cw.WriteHeader(http.StatusOK)
+	}
+
 	if f, ok := cw.writer().(http.Flusher); ok {
 		f.Flush()
 	}
@@ -407,7 +511,9 @@ func encoderGzip(w io.Writer, level int) io.Writer {
 }
 
 func encoderDeflate(w io.Writer, level int) io.Writer {
-	dw, err := flate.NewWriter(w, level)
+	// HTTP "deflate" is the zlib format (RFC 1950) wrapping DEFLATE data
+	// (RFC 1951), not raw DEFLATE.
+	dw, err := zlib.NewWriterLevel(w, level)
 	if err != nil {
 		return nil
 	}

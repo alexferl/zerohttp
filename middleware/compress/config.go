@@ -80,18 +80,24 @@ type Provider interface {
 
 // Config allows customization of compression behavior
 type Config struct {
-	// Level is the compression level (1-9 for gzip/deflate).
+	// Level is the compression level passed to every encoder. Built-in gzip
+	// and deflate accept 1-9, -1 (default compression), and -2 (Huffman only).
+	// New panics if an encoder rejects the level.
+	// A zero value uses the default.
 	// Default: 6
 	Level int
 
-	// Types are MIME types to compress.
+	// Types are MIME types to compress. Matching is case-insensitive and
+	// Content-Type parameters are ignored. A type ending in "/*" matches every
+	// subtype of that type.
 	// Default: common text types (HTML, CSS, JS, JSON, XML, SVG)
 	Types []string
 
 	// Algorithms are compression algorithms to support.
 	// Default: [Gzip, Deflate]
-	// The order determines precedence when the client accepts multiple encodings -
-	// earlier algorithms are preferred over later ones.
+	// The client's Accept-Encoding quality values select among them. The order
+	// determines precedence when qualities are equal - earlier algorithms are
+	// preferred over later ones.
 	Algorithms []Algorithm
 
 	// ExcludedPaths contains paths to skip compression.

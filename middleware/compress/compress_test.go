@@ -2,8 +2,8 @@ package compress
 
 import (
 	"bufio"
-	"compress/flate"
 	"compress/gzip"
+	"compress/zlib"
 	"context"
 	"fmt"
 	"io"
@@ -114,51 +114,72 @@ func TestEncoders_InvalidLevel(t *testing.T) {
 	zhtest.AssertNil(t, encoderDeflate(io.Discard, 100))
 }
 
-func TestMatchAcceptEncoding(t *testing.T) {
+func TestEncodingQuality(t *testing.T) {
 	tests := []struct {
 		name     string
-		accepted []string
+		header   string
 		encoding string
-		want     bool
+		wantQ    float64
+		wantOK   bool
 	}{
 		// Basic matching
-		{"exact match", []string{"gzip"}, "gzip", true},
-		{"no match", []string{"deflate"}, "gzip", false},
-		{"wildcard", []string{"*"}, "gzip", true},
+		{"exact match", "gzip", "gzip", 1, true},
+		{"no match", "deflate", "gzip", 0, false},
+		{"wildcard", "*", "gzip", 1, true},
+		{"case insensitive", "GZIP", "gzip", 1, true},
 
-		// Quality values (RFC 7231)
-		{"q=0 rejected", []string{"gzip;q=0"}, "gzip", false},
-		{"q=0.0 rejected", []string{"gzip;q=0.0"}, "gzip", false},
-		{"q=0.00 rejected", []string{"gzip;q=0.00"}, "gzip", false},
-		{"q=0.000 rejected", []string{"gzip;q=0.000"}, "gzip", false},
-		{"q=0 with spaces", []string{"gzip; q=0"}, "gzip", false},
-		{"q=0.0 with spaces", []string{"gzip; q=0.0"}, "gzip", false},
-
-		// Non-zero q-values accepted
-		{"q=1 accepted", []string{"gzip;q=1"}, "gzip", true},
-		{"q=0.5 accepted", []string{"gzip;q=0.5"}, "gzip", true},
-		{"q=0.05 accepted", []string{"gzip;q=0.05"}, "gzip", true},
-		{"q=0.001 accepted", []string{"gzip;q=0.001"}, "gzip", true},
+		// Quality values (RFC 9110)
+		{"q=0 rejected", "gzip;q=0", "gzip", 0, true},
+		{"q=0.0 rejected", "gzip;q=0.0", "gzip", 0, true},
+		{"q=0.0000 rejected", "gzip;q=0.0000", "gzip", 0, true},
+		{"q=0 with spaces", "gzip; q=0", "gzip", 0, true},
+		{"q=1 accepted", "gzip;q=1", "gzip", 1, true},
+		{"q=0.5 accepted", "gzip;q=0.5", "gzip", 0.5, true},
+		{"q above one clamps", "gzip;q=2", "gzip", 1, true},
+		{"invalid q dropped", "gzip;q=abc", "gzip", 0, false},
+		{"negative q dropped", "gzip;q=-1", "gzip", 0, false},
 
 		// No substring matching (br vs brotli)
-		{"br not match brotli", []string{"brotli"}, "br", false},
-		{"gzip not match gzip2", []string{"gzip2"}, "gzip", false},
-		{"deflate not match deflatefast", []string{"deflatefast"}, "deflate", false},
+		{"br not match brotli", "brotli", "br", 0, false},
+		{"gzip not match gzip2", "gzip2", "gzip", 0, false},
+		{"deflate not match deflatefast", "deflatefast", "deflate", 0, false},
 
 		// Multiple encodings
-		{"second encoding matches", []string{"br", "gzip"}, "gzip", true},
-		{"first encoding q=0, second matches", []string{"br;q=0", "gzip"}, "br", false},
-		{"first encoding q=0, second matches encoding", []string{"br;q=0", "gzip"}, "gzip", true},
-
-		// Wildcard with q=0
-		{"wildcard q=0 rejected", []string{"*;q=0"}, "gzip", false},
-		{"wildcard q=0.0 rejected", []string{"*;q=0.0"}, "gzip", false},
+		{"second encoding matches", "br, gzip", "gzip", 1, true},
+		{"exact q=0 overrides wildcard", "*;q=1, gzip;q=0", "gzip", 0, true},
+		{"wildcard applies when not listed", "gzip;q=0.5, *;q=0.8", "deflate", 0.8, true},
+		{"exact beats wildcard quality", "gzip;q=0.5, *;q=0.8", "gzip", 0.5, true},
+		{"highest duplicate wins", "gzip;q=0.2, gzip;q=0.7", "gzip", 0.7, true},
+		{"wildcard q=0 refused", "*;q=0", "gzip", 0, true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := matchAcceptEncoding(tt.accepted, tt.encoding)
-			zhtest.AssertEqual(t, tt.want, got)
+			q, found := encodingQuality(parseAcceptEncoding([]string{tt.header}), tt.encoding)
+			zhtest.AssertEqual(t, tt.wantOK, found)
+			zhtest.AssertEqual(t, tt.wantQ, q)
+		})
+	}
+}
+
+func TestIdentityQuality(t *testing.T) {
+	tests := []struct {
+		name   string
+		header string
+		wantQ  float64
+	}{
+		{"gzip only implies identity", "gzip", 1},
+		{"identity listed", "identity;q=0.5", 0.5},
+		{"identity refused", "identity;q=0", 0},
+		{"wildcard q=0 refuses identity", "*;q=0", 0},
+		{"exact identity overrides wildcard", "*;q=0, identity;q=0.5", 0.5},
+		{"wildcard accepts identity", "*;q=0.5", 0.5},
+		{"empty header accepts identity", "", 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			zhtest.AssertEqual(t, tt.wantQ, identityQuality(parseAcceptEncoding([]string{tt.header})))
 		})
 	}
 }
@@ -287,6 +308,225 @@ func TestCompressAlgorithms(t *testing.T) {
 			zhtest.AssertWith(t, rr).Header(httpx.HeaderContentEncoding, tt.expectedEncoding)
 		})
 	}
+}
+
+func TestCompressQualityAndIdentity(t *testing.T) {
+	tests := []struct {
+		name           string
+		acceptEncoding *string
+		expectEncoding string
+		expectStatus   int
+	}{
+		{"highest quality wins", new("gzip;q=0.1, deflate;q=0.9"), httpx.ContentEncodingDeflate, http.StatusOK},
+		{"q=0 exact is skipped", new("gzip;q=0, deflate;q=0.5"), httpx.ContentEncodingDeflate, http.StatusOK},
+		{"q=0.0000 is refused", new("gzip;q=0.0000, deflate"), httpx.ContentEncodingDeflate, http.StatusOK},
+		{"wildcard selects unlisted coding", new("gzip;q=0, *;q=0.5"), httpx.ContentEncodingDeflate, http.StatusOK},
+		{"exact refusal beats wildcard", new("gzip;q=0, *;q=1"), httpx.ContentEncodingDeflate, http.StatusOK},
+		{"equal quality uses config order", new("deflate, gzip"), httpx.ContentEncodingGzip, http.StatusOK},
+		{"empty header serves identity", new(""), "", http.StatusOK},
+		{"absent header serves identity", nil, "", http.StatusOK},
+		{"identity only", new("identity"), "", http.StatusOK},
+		{"unsupported coding with identity allowed", new("br"), "", http.StatusOK},
+		{"identity refused", new("gzip;q=0, deflate;q=0, identity;q=0"), "", http.StatusNotAcceptable},
+		{"wildcard q=0 refuses everything", new("*;q=0"), "", http.StatusNotAcceptable},
+		{"unsupported coding with identity refused", new("br, identity;q=0"), "", http.StatusNotAcceptable},
+	}
+
+	middleware := New()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
+				_, _ = w.Write([]byte(strings.Repeat("test content ", 20)))
+			}))
+
+			req := httptest.NewRequest(http.MethodGet, "/test", nil)
+			if tt.acceptEncoding != nil {
+				req.Header.Set(httpx.HeaderAcceptEncoding, *tt.acceptEncoding)
+			}
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			zhtest.AssertWith(t, rr).Status(tt.expectStatus)
+			zhtest.AssertEqual(t, tt.expectEncoding, rr.Header().Get(httpx.HeaderContentEncoding))
+			if tt.expectStatus == http.StatusNotAcceptable {
+				zhtest.AssertTrue(t, hasVary(rr.Header(), httpx.HeaderAcceptEncoding))
+			}
+		})
+	}
+}
+
+func hasVary(h http.Header, value string) bool {
+	for _, vary := range h.Values(httpx.HeaderVary) {
+		for token := range strings.SplitSeq(vary, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), value) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestCompressVary(t *testing.T) {
+	tests := []struct {
+		name        string
+		contentType string
+		status      int
+		accept      string
+		expectVary  bool
+		expectCE    string
+	}{
+		{"compressed response", httpx.MIMETextPlain, http.StatusOK, "gzip", true, httpx.ContentEncodingGzip},
+		{"identity served for compressible type", httpx.MIMETextPlain, http.StatusOK, "identity", true, ""},
+		{"no accept header", httpx.MIMETextPlain, http.StatusOK, "", true, ""},
+		{"unsupported content type", "image/png", http.StatusOK, "gzip", false, ""},
+		{"not modified", httpx.MIMETextPlain, http.StatusNotModified, "gzip", true, ""},
+		{"reset content", httpx.MIMETextPlain, http.StatusResetContent, "gzip", false, ""},
+		{"partial content", httpx.MIMETextPlain, http.StatusPartialContent, "gzip", false, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			middleware := New()
+			handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set(httpx.HeaderContentType, tt.contentType)
+				w.WriteHeader(tt.status)
+			}))
+
+			req := httptest.NewRequest(http.MethodGet, "/test", nil)
+			if tt.accept != "" {
+				req.Header.Set(httpx.HeaderAcceptEncoding, tt.accept)
+			}
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			zhtest.AssertEqual(t, tt.expectVary, hasVary(rr.Header(), httpx.HeaderAcceptEncoding))
+			zhtest.AssertEqual(t, tt.expectCE, rr.Header().Get(httpx.HeaderContentEncoding))
+		})
+	}
+
+	t.Run("existing vary is not duplicated", func(t *testing.T) {
+		middleware := New()
+		handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
+			w.Header().Set(httpx.HeaderVary, httpx.HeaderAcceptEncoding)
+			_, _ = w.Write([]byte("body"))
+		}))
+
+		req := httptest.NewRequest(http.MethodGet, "/test", nil)
+		req.Header.Set(httpx.HeaderAcceptEncoding, "gzip")
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		zhtest.AssertEqual(t, 1, len(rr.Header().Values(httpx.HeaderVary)))
+	})
+}
+
+type flushSnapshotWriter struct {
+	*httptest.ResponseRecorder
+	flushedHeader http.Header
+}
+
+func (w *flushSnapshotWriter) Flush() {
+	if w.flushedHeader == nil {
+		w.flushedHeader = w.ResponseRecorder.Header().Clone()
+	}
+	w.ResponseRecorder.Flush()
+}
+
+func TestCompressFlushBeforeWriteHeader(t *testing.T) {
+	middleware := New()
+	base := &flushSnapshotWriter{ResponseRecorder: httptest.NewRecorder()}
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
+		w.(http.Flusher).Flush()
+		_, _ = w.Write([]byte(strings.Repeat("streamed ", 10)))
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header.Set(httpx.HeaderAcceptEncoding, "gzip")
+	handler.ServeHTTP(base, req)
+
+	zhtest.AssertTrue(t, base.flushedHeader != nil)
+	zhtest.AssertEqual(t, httpx.ContentEncodingGzip, base.flushedHeader.Get(httpx.HeaderContentEncoding))
+	zhtest.AssertTrue(t, hasVary(base.flushedHeader, httpx.HeaderAcceptEncoding))
+}
+
+func TestCompressDeflateUsesZlib(t *testing.T) {
+	middleware := New(Config{Algorithms: []Algorithm{Deflate}})
+	content := strings.Repeat("deflate content ", 20)
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
+		_, _ = w.Write([]byte(content))
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header.Set(httpx.HeaderAcceptEncoding, httpx.ContentEncodingDeflate)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertWith(t, rr).Header(httpx.HeaderContentEncoding, httpx.ContentEncodingDeflate)
+
+	reader, err := zlib.NewReader(rr.Body)
+	zhtest.AssertNoError(t, err)
+	defer func() {
+		_ = reader.Close()
+	}()
+	decompressed, err := io.ReadAll(reader)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, content, string(decompressed))
+}
+
+func TestCompressContentTypeNormalization(t *testing.T) {
+	tests := []struct {
+		name        string
+		types       []string
+		contentType string
+		expectCE    string
+	}{
+		{"case insensitive content type", []string{"text/html"}, "Text/HTML; charset=utf-8", httpx.ContentEncodingGzip},
+		{"whitespace in content type", []string{"text/html"}, " text/html ; charset=utf-8", httpx.ContentEncodingGzip},
+		{"configured type normalized", []string{" TEXT/HTML "}, "text/html", httpx.ContentEncodingGzip},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			middleware := New(Config{Types: tt.types})
+			handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set(httpx.HeaderContentType, tt.contentType)
+				_, _ = w.Write([]byte(strings.Repeat("normalized ", 10)))
+			}))
+
+			req := httptest.NewRequest(http.MethodGet, "/test", nil)
+			req.Header.Set(httpx.HeaderAcceptEncoding, "gzip")
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			zhtest.AssertEqual(t, tt.expectCE, rr.Header().Get(httpx.HeaderContentEncoding))
+		})
+	}
+}
+
+func TestCompressInvalidLevelPanics(t *testing.T) {
+	for _, level := range []int{100, -3} {
+		t.Run(fmt.Sprintf("config level %d", level), func(t *testing.T) {
+			zhtest.AssertPanic(t, func() {
+				_ = New(Config{Level: level})
+			})
+		})
+		t.Run(fmt.Sprintf("compressor level %d", level), func(t *testing.T) {
+			zhtest.AssertPanic(t, func() {
+				_ = NewCompressor(level, "text/plain")
+			})
+		})
+	}
+
+	t.Run("encoder returning nil panics", func(t *testing.T) {
+		c := NewCompressor(6, "text/plain")
+		zhtest.AssertPanic(t, func() {
+			c.SetEncoder("nilencoder", func(w io.Writer, level int) io.Writer { return nil })
+		})
+	})
 }
 
 func TestCompressAllOptions(t *testing.T) {
@@ -732,7 +972,9 @@ func decodeResponseBody(t *testing.T, resp *http.Response) string {
 		reader, err = gzip.NewReader(resp.Body)
 		zhtest.AssertNoError(t, err)
 	case "deflate":
-		reader = flate.NewReader(resp.Body)
+		var err error
+		reader, err = zlib.NewReader(resp.Body)
+		zhtest.AssertNoError(t, err)
 	default:
 		reader = resp.Body
 	}
