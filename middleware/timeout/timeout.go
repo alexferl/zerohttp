@@ -220,7 +220,7 @@ func (tw *timeoutWriter) Write(p []byte) (int, error) {
 	// Once the response is committed, buffer no more: a timeout can no longer
 	// replace it, and direct writes keep memory bounded.
 	if tw.wroteUnderlying {
-		return tw.w.Write(p)
+		return tw.writeThroughLocked(p)
 	}
 
 	if tw.maxBufferSize <= 0 {
@@ -230,7 +230,7 @@ func (tw *timeoutWriter) Write(p []byte) (int, error) {
 	total := 0
 	for len(p) > 0 {
 		if tw.wroteUnderlying {
-			n, err := tw.w.Write(p)
+			n, err := tw.writeThroughLocked(p)
 			return total + n, err
 		}
 
@@ -262,6 +262,35 @@ func (tw *timeoutWriter) Write(p []byte) (int, error) {
 		}
 	}
 
+	return total, nil
+}
+
+// writeThroughLocked copies p through the buffer in bounded chunks and writes
+// it to the wrapped writer. The buffer is the single write path, so response
+// bytes are not handed to the underlying writer directly. The caller must hold
+// tw.mu.
+func (tw *timeoutWriter) writeThroughLocked(p []byte) (int, error) {
+	const chunkSize = 32 * 1024
+
+	total := 0
+	for len(p) > 0 {
+		chunk := p
+		if len(chunk) > chunkSize {
+			chunk = chunk[:chunkSize]
+		}
+
+		_, _ = tw.wbuf.Write(chunk)
+		n, err := tw.w.Write(tw.wbuf.Bytes())
+		tw.wbuf.Reset()
+		total += n
+		if err != nil {
+			return total, err
+		}
+		if n != len(chunk) {
+			return total, io.ErrShortWrite
+		}
+		p = p[len(chunk):]
+	}
 	return total, nil
 }
 
