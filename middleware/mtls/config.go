@@ -1,6 +1,7 @@
 package mtls
 
 import (
+	"crypto/x509"
 	"net/http"
 	"slices"
 	"time"
@@ -30,9 +31,25 @@ type Config struct {
 	// Default: false
 	AllowExpiredCRL bool
 
+	// CRLIssuers are the certificates whose public keys may sign the
+	// configured CRL. The CRL issuer name must match one of these
+	// certificates and its signature must verify against that certificate.
+	// Required when CRLFile or CRL is set unless AllowUnverifiedCRL is
+	// enabled.
+	// Default: nil
+	CRLIssuers []*x509.Certificate
+
+	// AllowUnverifiedCRL accepts a CRL without verifying its signature and
+	// issuer. Enable this only when the CRL file is protected by filesystem
+	// permissions and cannot be replaced by an attacker.
+	// Default: false
+	AllowUnverifiedCRL bool
+
 	// AllowUnverified accepts peer certificates that do not have a verified
 	// chain. Enable this only with a TLS ClientAuth policy that does not
-	// verify certificates.
+	// verify certificates. The middleware still checks the certificate's
+	// validity period and client-auth key usage, but it cannot verify the
+	// issuer or chain.
 	// Default: false
 	AllowUnverified bool
 
@@ -44,6 +61,11 @@ type Config struct {
 	// certificate is present.
 	// Default: "client certificate required"
 	Message string
+
+	// ErrorHandler is called when a request is rejected. The failure reason is
+	// available through [GetError].
+	// Default: returns StatusCode with an RFC 9457 Problem Details body.
+	ErrorHandler http.HandlerFunc
 
 	// ExcludedPaths contains paths to skip.
 	// Supports exact matches, prefixes (ending with /), and wildcards (ending with *).
@@ -91,6 +113,12 @@ func (c Config) withDefaults() Config {
 	if c.AllowExpiredCRL {
 		d.AllowExpiredCRL = true
 	}
+	if c.CRLIssuers != nil {
+		d.CRLIssuers = slices.Clone(c.CRLIssuers)
+	}
+	if c.AllowUnverifiedCRL {
+		d.AllowUnverifiedCRL = true
+	}
 	if c.AllowUnverified {
 		d.AllowUnverified = true
 	}
@@ -99,6 +127,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.Message != "" {
 		d.Message = c.Message
+	}
+	if c.ErrorHandler != nil {
+		d.ErrorHandler = c.ErrorHandler
 	}
 	if c.ExcludedPaths != nil {
 		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
