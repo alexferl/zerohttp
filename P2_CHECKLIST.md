@@ -12,10 +12,10 @@ fixed.
 
 ## Triage notes (verified)
 
-- `statusCapture`, `shouldLogRequest`, `jsonNotFoundHandler`, and `jsonMethodNotAllowedHandler` are defined in `router.go` but referenced only from tests. P2-7 must remove them or put them to production use.
-- The `finalize` assertion in `server.go` and `hmacauth.Config.OptionalHeaders` are live. The §6.3 list needs rechecking for the intended symbols.
-- `securityheaders.DefaultStrictTransportSecurity` is still a mutable package global. P2-9 covers it.
-- `internal/rwutil` is shared by most middleware, but `middleware/etag` still owns a separate response writer. P2-8 covers it.
+- `statusCapture`, `shouldLogRequest`, `jsonNotFoundHandler`, and `jsonMethodNotAllowedHandler` were defined in `router.go` and referenced only from tests. They are removed in #330.
+- The `finalize` assertion in `server.go` and `hmacauth.Config.OptionalHeaders` are live. They are reclassified as not dead.
+- `securityheaders.DefaultStrictTransportSecurity` was a mutable package global. It is a function returning a fresh copy in #330.
+- `internal/rwutil` is shared by most middleware. ETag now delegates overflow to it in #330; `middleware/timeout` still owns its writer, so P2-8 remains open.
 
 ## Track A: Audit remainder by report
 
@@ -57,23 +57,26 @@ fixed.
 
 ## Track B: §6.3 cross-cutting cleanups
 
-- [ ] **P2-7. Dead code and unused helpers**
+- [x] **P2-7. Dead code and unused helpers**
   - Findings: `V2_PLAN.md` section 6.3, B.1 `DEAD` tags in `P2_CATALOG.md`
   - Scope: remove or use the `finalize` interface check, `statusCapture`, `shouldLogRequest`, `jsonNotFoundHandler`, `jsonMethodNotAllowedHandler`, `OptionalHeaders`, `ConfigWrapper.IsExcluded`, unreachable pprof proxy paths, and every other `DEAD`-tagged candidate.
   - Depends on: none.
   - Done when: the listed symbols and all `DEAD` candidates are removed or used, and lint no longer reports unused code.
+  - Completed in: #330
 
 - [ ] **P2-8. Single bounded response recorder**
   - Findings: `V2_PLAN.md` section 6.3, buffering candidates in B.4 and B.5
   - Scope: consolidate the duplicated buffering in ETag, digest, Server-Timing, request logger, timeout, and idempotency onto the shared `internal/rwutil` recorder, with explicit bounds for each use.
   - Depends on: none.
   - Done when: no middleware owns a second response recorder, every buffer has an explicit limit, and the existing flush and 1xx tests pass.
+  - Progress: ETag delegates overflow to `rwutil.ResponseBuffer` in #330. `middleware/timeout` still owns its writer.
 
-- [ ] **P2-9. Mutable global defaults**
+- [x] **P2-9. Mutable global defaults**
   - Findings: `V2_PLAN.md` section 6.3, config candidates in B.1 and B.4
   - Scope: replace every remaining mutable default global, including `securityheaders.DefaultStrictTransportSecurity`, with a function that returns a fresh copy, and verify constructors snapshot their inputs.
   - Depends on: none.
   - Done when: no exported `var Default*` remains, mutating a returned config cannot affect a live server, and the existing default-copy race tests pass.
+  - Completed in: #330
 
 - [ ] **P2-10. Naming and interface segregation**
   - Findings: `V2_PLAN.md` section 6.3
