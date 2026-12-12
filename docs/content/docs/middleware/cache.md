@@ -33,6 +33,25 @@ Authenticated requests bypass the cache unless `CacheAuthenticated` is enabled.
 `Cache-Status` ([RFC 9211](https://www.rfc-editor.org/rfc/rfc9211.html)) reports the outcome, for example
 `zerohttp; hit; ttl=42` or `zerohttp; fwd=miss`.
 
+## Background refresh
+
+With stale-while-revalidate enabled, a stale response is served while the
+cache refreshes the entry in the background. The refresh re-runs the
+middleware chain inside the cache, so add `cache.New` after middleware with
+side effects. It should be the last `Use` before the routes, so a refresh
+reaches only the handler.
+
+Middleware can also check `cache.IsBackgroundRefresh(r.Context())` and skip
+work that requires a client. The built-in `ratelimit` and `requestlogger`
+middleware already skip background refreshes.
+
+## Singleflight
+
+Concurrent misses for the same key are coalesced by default. The leader
+stores the response and releases the singleflight slot before writing to its
+client, so waiters are not blocked behind a slow client. Disable it with
+`Singleflight: new(false)`.
+
 ## Configuration
 
 | Field | Default | Description |

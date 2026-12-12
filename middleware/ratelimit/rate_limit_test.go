@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
@@ -947,6 +948,27 @@ func TestNormalizeKey(t *testing.T) {
 	zhtest.AssertTrue(t, strings.HasPrefix(normalizeKey(long1), "sha256:"))
 	zhtest.AssertEqual(t, normalizeKey(long1), normalizeKey(long1))
 	zhtest.AssertNotEqual(t, normalizeKey(long1), normalizeKey(long2))
+}
+
+func TestRateLimit_SkipsBackgroundRefresh(t *testing.T) {
+	checks := 0
+	store := &mockStore{checkFunc: func(ctx context.Context, req CheckRequest) (CheckResult, error) {
+		checks++
+		return CheckResult{Allowed: true, Remaining: 1, Reset: req.Now.Add(time.Minute)}, nil
+	}}
+	handler := New(Config{Store: store, Rate: 10, Window: time.Minute})(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+
+	ctx := mwutil.WithBackgroundRefresh(context.Background())
+	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+	zhtest.AssertEqual(t, 0, checks)
 }
 
 func TestRateLimit_RetryAfterMinimumOneSecond(t *testing.T) {
