@@ -15,7 +15,7 @@ import (
 
 // Connection represents an active Server-Sent Events connection.
 // Users can implement this interface with their own SSE library, or use
-// the built-in EventStream implementation.
+// the built-in SSE implementation.
 type Connection interface {
 	// Send writes an event to the client.
 	// Returns error if the connection is closed or write fails.

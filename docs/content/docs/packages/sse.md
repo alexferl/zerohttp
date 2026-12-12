@@ -150,9 +150,7 @@ When the stream also joins a hub, pass `sse.WithHub`:
 stream, err := sse.WithReplay(w, r, replayer, sse.WithHub(hub))
 ```
 
-The connection is registered before replay starts. Broadcasts made during the
-replay are buffered and delivered afterwards, and events whose IDs were already
-replayed are skipped, so live events are neither lost nor duplicated.
+`WithHub` accepts any `ReplayRegistrar`, so a custom or wrapped hub can implement `RegisterWithReplay` and participate in the same atomic registration. The connection is registered before replay starts. Broadcasts made during the replay are buffered and delivered afterwards, and events whose IDs were already replayed are skipped, so live events are neither lost nor duplicated.
 
 ## Low-level writer
 

@@ -104,7 +104,8 @@
 //
 // When the stream also participates in a hub, pass sse.WithHub. The connection
 // is registered before replay, and broadcasts made during replay are buffered
-// and delivered afterwards without duplicate IDs:
+// and delivered afterwards without duplicate IDs. WithHub accepts any
+// ReplayRegistrar, so a custom or wrapped hub can participate as well:
 //
 //	stream, err := sse.WithReplay(w, r, replayer, sse.WithHub(hub))
 //

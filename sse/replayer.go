@@ -1,8 +1,10 @@
 package sse
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strconv"
 	"sync"
 	"time"
@@ -165,19 +167,44 @@ func (r *MemoryReplayer) Replay(afterID string, send func(Event) error) (int, er
 	return count, nil
 }
 
+// ReplayRegistrar registers a connection and replays missed events as a single
+// atomic step, buffering broadcasts made during the replay. Hub implements it;
+// custom broadcasters can implement it to participate in [WithReplay] without
+// losing atomicity.
+type ReplayRegistrar interface {
+	RegisterWithReplay(ctx context.Context, conn Connection, replayer Replayer, afterID string) error
+}
+
 // ReplayOption configures WithReplay.
 type ReplayOption func(*replayOptions)
 
 type replayOptions struct {
-	hub *Hub
+	registrar ReplayRegistrar
 }
 
 // WithHub registers the connection with h as part of WithReplay. Broadcasts
 // made while events are replayed are buffered and delivered after the replay,
-// skipping events whose IDs were already replayed. Without WithHub the caller
-// is responsible for registering the returned stream.
-func WithHub(h *Hub) ReplayOption {
-	return func(o *replayOptions) { o.hub = h }
+// skipping events whose IDs were already replayed. Any ReplayRegistrar can be
+// passed; the built-in Hub and types that wrap it work. Without WithHub the
+// caller is responsible for registering the returned stream.
+func WithHub(h ReplayRegistrar) ReplayOption {
+	return func(o *replayOptions) { o.registrar = h }
+}
+
+// registrarIsNil reports whether r is nil, including a typed nil pointer. A
+// nil registrar disables registration, as WithHub(nil) did before the
+// parameter was widened to an interface.
+func registrarIsNil(r ReplayRegistrar) bool {
+	if r == nil {
+		return true
+	}
+	v := reflect.ValueOf(r)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	default:
+		return false
+	}
 }
 
 // WithReplay creates a new SSE connection and replays missed events if the
@@ -205,8 +232,8 @@ func WithReplay(w http.ResponseWriter, r *http.Request, replayer Replayer, opts 
 		return nil, err
 	}
 
-	if options.hub != nil {
-		if err := options.hub.registerWithReplay(r.Context(), stream, replayer, lastEventID); err != nil {
+	if !registrarIsNil(options.registrar) {
+		if err := options.registrar.RegisterWithReplay(r.Context(), stream, replayer, lastEventID); err != nil {
 			_ = stream.Close()
 			return nil, fmt.Errorf("sse: replay failed: %w", err)
 		}

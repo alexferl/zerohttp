@@ -513,6 +513,8 @@ not suppress headers.
 `Connection` instead of `*SSE`. A value returned by a `Provider` can be passed
 directly to a hub. Connection implementations must be comparable because hubs
 use them as map keys; pointer implementations satisfy this naturally.
+`WithHub` accepts any `ReplayRegistrar`, so custom or wrapped hubs that
+implement `RegisterWithReplay` can participate in atomic replay registration.
 
 Broadcasts fan out one write per connection instead of using a bounded worker
 pool. The built-in `SSE` bounds each write with `Hub.WriteTimeout`, so a slow

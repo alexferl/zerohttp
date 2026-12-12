@@ -225,6 +225,42 @@ func TestWithReplay_WithHubRegistersBeforeReplay(t *testing.T) {
 	zhtest.AssertWith(t, w).BodyContains("event1")
 }
 
+type registrarWrapper struct {
+	hub *Hub
+}
+
+func (w registrarWrapper) RegisterWithReplay(ctx context.Context, conn Connection, replayer Replayer, afterID string) error {
+	return w.hub.RegisterWithReplay(ctx, conn, replayer, afterID)
+}
+
+func TestWithReplay_CustomRegistrar(t *testing.T) {
+	hub := NewHub()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/sse", nil)
+	r.Header.Set(httpx.HeaderLastEventId, "0")
+	replay := NewMemoryReplayer(100, 0)
+	replay.Store(Event{Data: []byte("event1")})
+
+	stream, err := WithReplay(w, r, replay, WithHub(registrarWrapper{hub: hub}))
+	zhtest.AssertNoError(t, err)
+	defer func() { _ = stream.Close() }()
+	defer hub.Unregister(context.Background(), stream)
+
+	zhtest.AssertEqual(t, 1, hub.ConnectionCount())
+	zhtest.AssertWith(t, w).BodyContains("event1")
+}
+
+func TestWithReplay_TypedNilHubDoesNotRegister(t *testing.T) {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/sse", nil)
+	replay := NewMemoryReplayer(100, 0)
+
+	var hub *Hub
+	stream, err := WithReplay(w, r, replay, WithHub(hub))
+	zhtest.AssertNoError(t, err)
+	_ = stream.Close()
+}
+
 type broadcastDuringReplay struct {
 	*MemoryReplayer
 	hub       *Hub
