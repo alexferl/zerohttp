@@ -706,9 +706,12 @@ func TestRefreshTokenFromRequest_DefaultRefreshName(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.AddCookie(&http.Cookie{Name: DefaultCookieConfig().RefreshName, Value: "cookie-token"})
 
-	got := refreshTokenFromRequest(req, Config{Cookie: CookieConfig{Enabled: true}})
+	rr := httptest.NewRecorder()
+	got, fromCookie, err := refreshTokenFromRequest(rr, req, Config{Cookie: CookieConfig{Enabled: true}})
 
+	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, "cookie-token", got)
+	zhtest.AssertTrue(t, fromCookie)
 }
 
 func TestRefreshTokenHandler_NoStore(t *testing.T) {

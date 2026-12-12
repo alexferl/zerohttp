@@ -64,8 +64,13 @@ var (
 	}
 	errMissingRequiredClaim = &AuthError{
 		Title:  "Missing Required Claim",
-		Status: http.StatusForbidden,
+		Status: http.StatusUnauthorized,
 		Detail: "Token is missing a required claim",
+	}
+	errCrossSiteRequest = &AuthError{
+		Title:  "Cross-Site Request Rejected",
+		Status: http.StatusForbidden,
+		Detail: "cookie-authenticated token requests must originate from the same site",
 	}
 	errTokenGeneratorNotConfigured = &AuthError{
 		Title:  "Token Generator Not Configured",
@@ -396,14 +401,6 @@ func (j Claims) Raw() JWTClaims {
 	return j.claims
 }
 
-// writeJWTError writes a AuthError response
-func writeJWTError(w http.ResponseWriter, r *http.Request, jwtErr *AuthError) {
-	detail := problem.NewDetail(jwtErr.Status, jwtErr.Detail)
-	detail.Type = jwtErr.Type
-	detail.Title = jwtErr.Title
-	_ = detail.RenderAuto(w, r)
-}
-
 // extractBearerToken extracts the JWT token from the Authorization header
 func extractBearerToken(r *http.Request) string {
 	auth := r.Header.Get(httpx.HeaderAuthorization)
@@ -425,11 +422,33 @@ func handleJWTError(w http.ResponseWriter, r *http.Request, jwtErr *AuthError, h
 	ctx := context.WithValue(r.Context(), ErrorContextKey, jwtErr)
 	r = r.WithContext(ctx)
 
+	setJWTChallenge(w, jwtErr)
+
 	if handler != nil {
 		handler(w, r)
 		return
 	}
 	defaultJWTErrorHandler(w, r)
+}
+
+// setJWTChallenge sets the RFC 6750 WWW-Authenticate header for authentication
+// and authorization failures. A missing token gets a bare Bearer challenge;
+// other 401 responses advertise invalid_token and 403 responses
+// insufficient_scope.
+func setJWTChallenge(w http.ResponseWriter, jwtErr *AuthError) {
+	if jwtErr == nil {
+		return
+	}
+	switch jwtErr.Status {
+	case http.StatusUnauthorized:
+		challenge := `Bearer error="invalid_token"`
+		if jwtErr.Title == errMissingToken.Title {
+			challenge = "Bearer"
+		}
+		w.Header().Set(httpx.HeaderWWWAuthenticate, challenge)
+	case http.StatusForbidden:
+		w.Header().Set(httpx.HeaderWWWAuthenticate, `Bearer error="insufficient_scope"`)
+	}
 }
 
 // defaultJWTErrorHandler is the default error handler

@@ -25,6 +25,10 @@ var (
 // Claims may be map[string]any, HS256Claims, or another string-keyed map whose
 // values can hold any (for example jwt.MapClaims).
 // Requires Generator or Store to be configured.
+//
+// GenerateAccessToken and GenerateRefreshToken each mint their own jti when the
+// claims do not already contain one. Use GenerateTokenPair to issue a pair
+// whose tokens share a jti, so revoking either token revokes both.
 func GenerateAccessToken(r *http.Request, claims JWTClaims, cfg Config) (string, error) {
 	generator := cfg.generator()
 	if generator == nil {
@@ -59,6 +63,10 @@ func GenerateAccessToken(r *http.Request, claims JWTClaims, cfg Config) (string,
 // Claims may be map[string]any, HS256Claims, or another string-keyed map whose
 // values can hold any (for example jwt.MapClaims).
 // Requires Generator or Store to be configured.
+//
+// For a revocable access and refresh pair, use GenerateTokenPair. Calling this
+// helper separately from GenerateAccessToken mints a second jti unless the
+// caller supplies a shared one in claims.
 func GenerateRefreshToken(r *http.Request, claims JWTClaims, cfg Config) (string, error) {
 	generator := cfg.generator()
 	if generator == nil {
@@ -88,6 +96,61 @@ func GenerateRefreshToken(r *http.Request, claims JWTClaims, cfg Config) (string
 	}
 
 	return generator.Generate(r.Context(), claims, RefreshToken, ttl)
+}
+
+// GenerateTokenPair generates an access token and a refresh token that share a
+// jti. Revoking either token therefore revokes the pair, including when the
+// refresh token outlives the access token. Claims are prepared once, so the
+// pair keeps the same application claims. A nil claims value is treated as an
+// empty claims map.
+// Requires Generator or Store to be configured.
+func GenerateTokenPair(r *http.Request, claims JWTClaims, cfg Config) (string, string, error) {
+	generator := cfg.generator()
+	if generator == nil {
+		return "", "", errTokenGeneratorNotConfigured
+	}
+
+	accessTTL := cfg.AccessTokenTTL
+	if accessTTL == 0 {
+		accessTTL = DefaultConfig().AccessTokenTTL
+	}
+	refreshTTL := cfg.RefreshTokenTTL
+	if refreshTTL == 0 {
+		refreshTTL = DefaultConfig().RefreshTokenTTL
+	}
+
+	prepared, err := prepareClaimsForGeneration(claims)
+	if err != nil {
+		return "", "", err
+	}
+	prepared, err = addJTI(prepared)
+	if err != nil {
+		return "", "", err
+	}
+
+	accessClaims := addExpirationToClaims(prepared, accessTTL)
+	if err := requireExpirationClaim(accessClaims); err != nil {
+		return "", "", err
+	}
+	accessToken, err := generator.Generate(r.Context(), accessClaims, AccessToken, accessTTL)
+	if err != nil {
+		return "", "", err
+	}
+
+	refreshClaims := addExpirationToClaims(prepared, refreshTTL)
+	refreshClaims = addTypeToClaims(refreshClaims, TokenTypeRefresh)
+	if err := requireExpirationClaim(refreshClaims); err != nil {
+		return "", "", err
+	}
+	if getStringClaim(refreshClaims, JWTClaimType) != TokenTypeRefresh {
+		return "", "", errClaimsNotGenerated
+	}
+	refreshToken, err := generator.Generate(r.Context(), refreshClaims, RefreshToken, refreshTTL)
+	if err != nil {
+		return "", "", err
+	}
+
+	return accessToken, refreshToken, nil
 }
 
 // prepareClaimsForGeneration copies string-keyed claims and treats nil claims

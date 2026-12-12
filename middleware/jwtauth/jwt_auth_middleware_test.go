@@ -216,7 +216,8 @@ func TestJWTAuth_RequiredClaims(t *testing.T) {
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 
-	zhtest.AssertEqual(t, http.StatusForbidden, rr.Code)
+	zhtest.AssertEqual(t, http.StatusUnauthorized, rr.Code)
+	zhtest.AssertEqual(t, `Bearer error="invalid_token"`, rr.Header().Get(httpx.HeaderWWWAuthenticate))
 
 	var errResp AuthError
 	zhtest.AssertNoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
