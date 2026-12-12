@@ -10,11 +10,24 @@ weight: 90
 ```go
 app := zh.New()
 pp := pprof.New(app)
-
-log.Printf("pprof credentials: %s / %s", pp.Auth.Username, pp.Auth.Password)
+if pp.Auth != nil {
+    log.Printf("pprof credentials: %s / %s", pp.Auth.Username, pp.Auth.Password)
+}
 ```
 
-Profiles are available under `http://localhost:8080/debug/pprof/`. When `Auth` is nil, a random password is generated and stored in `pp.Auth`.
+Profiles are available under `http://localhost:8080/debug/pprof/`. When `Auth` is nil, a random password is generated and stored in `pp.Auth`. When authentication is disabled with `Auth: &pprof.AuthConfig{}`, `pp.Auth` is nil.
+
+## Separate admin server
+
+`NewHandler` returns a plain `http.Handler`, so pprof can run on a dedicated admin listener instead of the application server:
+
+```go
+handler, pp := pprof.NewHandler()
+admin := &http.Server{Addr: "127.0.0.1:6060", Handler: handler}
+go admin.ListenAndServe()
+```
+
+`New` accepts any router that provides `GET`, `POST`, and `Logger`; `*zh.Server` satisfies that interface.
 
 ## Endpoints
 
@@ -41,7 +54,10 @@ Each handler can be disabled with the matching `Enable*` field (`EnableIndex`, `
 | `Prefix` | `/debug/pprof` | Base path for all endpoints |
 | `Auth` | nil (generated password) | Basic auth credentials |
 | `AllowedIPs` | `127.0.0.1/8`, `::1/128` | IP and CIDR allowlist |
+| `TrustProxy` | `false` | Use forwarded client IP headers for `AllowedIPs` |
 | `Enable*` | true | Toggle individual profiles |
+
+`Prefix` is normalized: `"/debug/pprof/"`, `"/debug//pprof"`, and `"debug/pprof"` all mount at `/debug/pprof`. The normalized value is stored in `pp.Config.Prefix`.
 
 Set `Auth: &pprof.AuthConfig{}` with empty username and password to disable authentication. A partial `AuthConfig` with only one field set panics, so an account with an empty username or password cannot be created. If the random password cannot be generated, `pprof.New` panics instead of falling back to a known password. Set `AllowedIPs` to an empty slice to allow any IP, keeping auth in place.
 
@@ -60,6 +76,13 @@ pprof.New(app, pprof.Config{
 ## Security
 
 Profiles can reveal function names, file paths, and memory contents. Keep the localhost allowlist in production, or place the endpoints behind your own auth middleware and network policy.
+
+The allowlist only sees the TCP peer address. Behind a same-host reverse proxy every request arrives from `127.0.0.1`, so the default allowlist does not restrict external clients. In that setup:
+
+- Set `TrustProxy: true` only when the proxy sets or overwrites `X-Forwarded-For` or `X-Real-IP`. If clients can reach the application directly, they can spoof those headers and bypass the allowlist.
+- If the proxy does not sanitize forwarded headers, disable the IP allowlist with `AllowedIPs: []string{}` and rely on authentication and network policy instead.
+
+Run pprof on a separate admin listener with `NewHandler` when possible, so profiling endpoints are not exposed through the application server at all.
 
 ## API reference
 

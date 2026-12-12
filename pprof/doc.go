@@ -9,9 +9,20 @@
 //
 //	app := zh.New()
 //	pp := pprof.New(app)
-//	log.Printf("pprof credentials: %s / %s", pp.Auth.Username, pp.Auth.Password)
+//	if pp.Auth != nil {
+//	    log.Printf("pprof credentials: %s / %s", pp.Auth.Username, pp.Auth.Password)
+//	}
 //
 // Access profiles at http://localhost:8080/debug/pprof/
+//
+// # Separate Admin Server
+//
+// Use [NewHandler] to serve pprof on a dedicated admin listener instead of the
+// application server:
+//
+//	handler, pp := pprof.NewHandler()
+//	admin := &http.Server{Addr: "127.0.0.1:6060", Handler: handler}
+//	go admin.ListenAndServe()
 //
 // # Configuration
 //
@@ -31,13 +42,27 @@
 //	    },
 //	})
 //
+// Prefixes are normalized: leading and trailing slashes are added or removed
+// as needed, so "/debug/pprof/" and "debug/pprof" both mount at
+// "/debug/pprof".
+//
 // If Auth is nil, a secure password is auto-generated and available via pp.Auth.
 // If password generation fails, New panics instead of using a known fallback.
-// Set Auth to &AuthConfig{} with empty Username/Password to disable auth.
+// Set Auth to &AuthConfig{} with empty Username/Password to disable auth;
+// pp.Auth is nil in that case.
 // A partial AuthConfig with only one field set panics.
 //
 // Disabling a profile prevents it from being served directly or through the
 // index page. The allocs profile has its own EnableAllocs toggle.
+//
+// # Security
+//
+// The default AllowedIPs allowlist only sees the TCP peer address. Behind a
+// same-host reverse proxy every request appears to come from 127.0.0.1, so the
+// allowlist does not restrict external clients. Set TrustProxy only when the
+// proxy sets or overwrites X-Forwarded-For or X-Real-IP; otherwise clients can
+// spoof those headers. If the proxy does not sanitize them, disable the IP
+// allowlist and rely on authentication and network policy.
 //
 // # Available Endpoints
 //

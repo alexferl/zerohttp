@@ -84,6 +84,16 @@ pp := pprof.New(app, pprof.Config{
 })
 ```
 
+### Trust a reverse proxy's forwarded client IP
+```go
+pp := pprof.New(app, pprof.Config{
+    AllowedIPs: []string{"10.0.0.0/8"},
+    TrustProxy: true,
+})
+```
+
+Only enable `TrustProxy` when the proxy sets or overwrites `X-Forwarded-For` or `X-Real-IP`.
+
 ### Disable specific profiles
 ```go
 pp := pprof.New(app, pprof.Config{
@@ -95,7 +105,10 @@ pp := pprof.New(app, pprof.Config{
 ## Security Notes
 
 - pprof endpoints are **localhost-only** by default
+- The allowlist sees the TCP peer address; behind a same-host reverse proxy every request appears to come from `127.0.0.1`, so the allowlist does not restrict external clients
+- Set `TrustProxy: true` only when the proxy sets or overwrites `X-Forwarded-For` or `X-Real-IP`; otherwise clients can spoof those headers
 - A random secure password is auto-generated when no auth config is provided; generation failure stops startup
 - Partial auth configs in which only a username or only a password is set panic
 - Always use authentication in production environments
 - Consider disabling pprof entirely in production if not needed
+- Prefer a separate admin listener via `pprof.NewHandler` when profiling must stay off the application server
