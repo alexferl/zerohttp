@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -31,13 +32,26 @@ var ErrTimeoutWrite = errors.New("zerohttp: timeout middleware write failed")
 // context deadline has been reached. If you don't check this channel and return
 // appropriately, the timeout mechanism will be ineffective and the request will
 // continue processing beyond the intended timeout period.
+//
+// Response data is buffered up to Config.MaxBufferSize so a timeout can still
+// replace the response with the configured status. Once the buffer overflows or
+// the handler flushes, the response is committed and a later timeout cannot
+// append another response.
+//
+// New panics when Duration is not positive or StatusCode is outside the
+// 400-599 range.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("timeout.New", cfg); ok {
 		c = user.withDefaults()
 	}
-
+	validateConfig(c)
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Timeout")
+
+	logger := c.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +59,8 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
+
+			reg := metrics.SafeRegistry(metrics.GetRegistry(r.Context()))
 
 			// Use a stoppable timer rather than context.WithTimeout so a
 			// successful Hijack can end the request deadline without canceling
@@ -59,19 +75,35 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			defer timer.Stop()
 
 			done := make(chan struct{})
-			panicChan := make(chan any, 1)
+			panicChan := make(chan any)
+			stop := make(chan struct{})
+			defer close(stop)
 
 			tw := &timeoutWriter{
-				w:     w,
-				h:     make(http.Header),
-				req:   r,
-				timer: timer,
+				w:             w,
+				h:             make(http.Header),
+				req:           r,
+				timer:         timer,
+				maxBufferSize: c.MaxBufferSize,
 			}
 
 			go func() {
 				defer func() {
 					if p := recover(); p != nil {
-						panicChan <- p
+						select {
+						case panicChan <- p:
+						case <-stop:
+							// The middleware already returned, so there is no
+							// caller left to re-panic to. Report the panic
+							// instead of silently swallowing it.
+							if p != http.ErrAbortHandler {
+								logger.Error("timeout: handler panicked after the timeout response",
+									"panic", p,
+									"method", r.Method,
+									"path", r.URL.Path,
+								)
+							}
+						}
 					}
 				}()
 				next.ServeHTTP(tw, r.WithContext(ctx))
@@ -89,8 +121,16 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 					return
 				}
 
-				tw.writeHeaderToUnderlyingLocked()
-				_, _ = w.Write(tw.wbuf.Bytes()) // Best effort write
+				// A handler that gave up because of the deadline without
+				// producing a response must not turn into an empty 200.
+				if timedOut.Load() && !tw.hasResponseLocked() {
+					tw.err = ErrTimeoutWrite
+					reg.Counter("timeout_requests_total").Inc()
+					renderTimeout(w, r, c)
+					return
+				}
+
+				tw.flushBufferedLocked()
 			case <-ctx.Done():
 				tw.mu.Lock()
 				defer tw.mu.Unlock()
@@ -99,24 +139,50 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 					return
 				}
 
-				if timedOut.Load() {
-					metrics.SafeRegistry(metrics.GetRegistry(r.Context())).Counter("timeout_requests_total").Inc()
+				tw.err = ErrTimeoutWrite
 
-					detail := problem.NewDetail(c.StatusCode, c.Message)
-					_ = detail.RenderAuto(w, r) // Best effort - client may have disconnected
-					tw.err = ErrTimeoutWrite
+				// If the handler completed at the same moment as the deadline,
+				// prefer its response over the timeout.
+				select {
+				case <-done:
+					if tw.hasResponseLocked() {
+						tw.flushBufferedLocked()
+						return
+					}
+				default:
 				}
+
+				if !timedOut.Load() {
+					// The caller canceled the request. The handler may still be
+					// running, but its writes now fail fast.
+					return
+				}
+
+				reg.Counter("timeout_requests_total").Inc()
+
+				// A response that already reached the client cannot be
+				// replaced, and appending a 504 would corrupt the stream.
+				if tw.wroteUnderlying {
+					return
+				}
+
+				renderTimeout(w, r, c)
 			}
 		})
 	}
 }
 
+func renderTimeout(w http.ResponseWriter, r *http.Request, c Config) {
+	_ = problem.NewDetail(c.StatusCode, c.Message).RenderAuto(w, r) // Best effort - client may have disconnected
+}
+
 type timeoutWriter struct {
-	w     http.ResponseWriter
-	h     http.Header
-	wbuf  bytes.Buffer
-	req   *http.Request
-	timer *time.Timer
+	w             http.ResponseWriter
+	h             http.Header
+	wbuf          bytes.Buffer
+	req           *http.Request
+	timer         *time.Timer
+	maxBufferSize int64
 
 	mu              sync.Mutex
 	err             error
@@ -151,7 +217,72 @@ func (tw *timeoutWriter) Write(p []byte) (int, error) {
 		tw.writeHeaderLocked(http.StatusOK)
 	}
 
-	return tw.wbuf.Write(p)
+	// Once the response is committed, buffer no more: a timeout can no longer
+	// replace it, and direct writes keep memory bounded.
+	if tw.wroteUnderlying {
+		return tw.w.Write(p)
+	}
+
+	if tw.maxBufferSize <= 0 {
+		return tw.wbuf.Write(p)
+	}
+
+	total := 0
+	for len(p) > 0 {
+		if tw.wroteUnderlying {
+			n, err := tw.w.Write(p)
+			return total + n, err
+		}
+
+		remaining := tw.maxBufferSize - int64(tw.wbuf.Len())
+		if remaining <= 0 {
+			tw.flushBufferedLocked()
+			if tw.err != nil {
+				return total, tw.err
+			}
+			continue
+		}
+
+		chunk := p
+		if int64(len(chunk)) > remaining {
+			chunk = chunk[:remaining]
+		}
+
+		n, err := tw.wbuf.Write(chunk)
+		total += n
+		p = p[n:]
+		if err != nil {
+			return total, err
+		}
+		if int64(tw.wbuf.Len()) >= tw.maxBufferSize {
+			tw.flushBufferedLocked()
+			if tw.err != nil {
+				return total, tw.err
+			}
+		}
+	}
+
+	return total, nil
+}
+
+// flushBufferedLocked commits the status and headers and writes any buffered
+// body data to the wrapped writer. The caller must hold tw.mu.
+func (tw *timeoutWriter) flushBufferedLocked() {
+	tw.writeHeaderToUnderlyingLocked()
+	if tw.wbuf.Len() == 0 {
+		return
+	}
+	_, err := tw.w.Write(tw.wbuf.Bytes())
+	tw.wbuf.Reset()
+	if err != nil {
+		tw.err = err
+	}
+}
+
+// hasResponseLocked reports whether the handler produced any part of a
+// response. The caller must hold tw.mu.
+func (tw *timeoutWriter) hasResponseLocked() bool {
+	return tw.wroteUnderlying || tw.wroteHeader || tw.wbuf.Len() > 0
 }
 
 func (tw *timeoutWriter) WriteHeader(code int) {
@@ -215,13 +346,7 @@ func (tw *timeoutWriter) Flush() {
 		return
 	}
 
-	// Flush buffered content to underlying writer
-	tw.writeHeaderToUnderlyingLocked()
-	if tw.wbuf.Len() > 0 {
-		_, _ = tw.w.Write(tw.wbuf.Bytes())
-		tw.wbuf.Reset()
-	}
-
+	tw.flushBufferedLocked()
 	if f, ok := tw.w.(http.Flusher); ok {
 		f.Flush()
 	}
@@ -250,10 +375,9 @@ func (tw *timeoutWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	// a WebSocket upgrade, must not get a status line written before the
 	// handler sends its own handshake.
 	if tw.wroteHeader || tw.wbuf.Len() > 0 {
-		tw.writeHeaderToUnderlyingLocked()
-		if tw.wbuf.Len() > 0 {
-			_, _ = tw.w.Write(tw.wbuf.Bytes())
-			tw.wbuf.Reset()
+		tw.flushBufferedLocked()
+		if tw.err != nil {
+			return nil, nil, tw.err
 		}
 	}
 

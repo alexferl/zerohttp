@@ -540,6 +540,27 @@ Warm-up documentation is corrected: a failed probe can still reduce the limit
 during warm-up, although normal evaluation does not drop below the warm-up
 floor.
 
+### Timeouts
+
+`timeout.New` now panics when `Duration` is not positive or `StatusCode` is
+outside the 400-599 range instead of accepting invalid values.
+
+Response buffering is bounded by `MaxBufferSize`, defaulting to 1MB. When the
+buffer overflows, or the handler flushes, the status and headers are committed
+and later writes go directly to the client. A timeout after a committed
+response no longer appends a 504 to the stream, which previously could corrupt
+the response. Set `MaxBufferSize` to a negative value to opt into unlimited
+buffering.
+
+A handler that returns after the deadline without producing a response no
+longer turns into an empty 200; it is reported as a timeout. When the handler
+and the deadline race, an already completed response is preferred.
+
+Panics before the deadline still propagate to the caller. Panics after the
+timeout response are no longer swallowed: they are logged with `Config.Logger`,
+which defaults to `slog.Default`. The handler goroutine still runs until the
+handler returns or honors the canceled context; Go cannot terminate it.
+
 ### OpenAPI generation
 
 `SchemaSet` now follows the actual `encoding/json` encoding. Types that

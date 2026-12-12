@@ -1,6 +1,7 @@
 package timeout
 
 import (
+	"log/slog"
 	"net/http"
 	"slices"
 	"time"
@@ -8,17 +9,29 @@ import (
 
 // Config allows customization of request timeout behavior
 type Config struct {
-	// Duration for the request.
+	// Duration for the request. Must be positive.
 	// Default: 30 seconds
 	Duration time.Duration
 
-	// StatusCode to return on timeout.
+	// StatusCode to return on timeout. Must be in the 400-599 range.
 	// Default: 504 (Gateway Timeout)
 	StatusCode int
 
 	// Message to write on timeout.
 	// Default: "" (empty)
 	Message string
+
+	// MaxBufferSize is the maximum number of response body bytes buffered
+	// before the response is flushed to the client. Flushing commits the
+	// status and headers, so a later timeout can no longer replace the
+	// response with a 504. Set to a negative value to buffer without limit.
+	// Default: 1MB
+	MaxBufferSize int64
+
+	// Logger receives panics that occur after the timeout response was
+	// returned. Before the timeout, panics propagate to the caller as usual.
+	// Default: nil (slog.Default() is used)
+	Logger *slog.Logger
 
 	// ExcludedPaths contains paths that skip timeout enforcement.
 	// Supports exact matches, prefixes (ending with /), and wildcards (ending with *).
@@ -35,12 +48,17 @@ type Config struct {
 	IncludedPaths []string
 }
 
+// DefaultBufferSize is the default maximum number of response body bytes
+// buffered by the timeout middleware.
+const DefaultBufferSize = 1024 * 1024
+
 // DefaultConfig returns the default values for timeout configuration.
 func DefaultConfig() Config {
 	return Config{
 		Duration:      30 * time.Second,
 		StatusCode:    http.StatusGatewayTimeout,
 		Message:       "",
+		MaxBufferSize: DefaultBufferSize,
 		ExcludedPaths: []string{},
 		IncludedPaths: []string{},
 	}
@@ -60,6 +78,12 @@ func (c Config) withDefaults() Config {
 	if c.Message != "" {
 		d.Message = c.Message
 	}
+	if c.MaxBufferSize != 0 {
+		d.MaxBufferSize = c.MaxBufferSize
+	}
+	if c.Logger != nil {
+		d.Logger = c.Logger
+	}
 	if c.ExcludedPaths != nil {
 		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)
 	}
@@ -67,4 +91,14 @@ func (c Config) withDefaults() Config {
 		d.IncludedPaths = slices.Clone(c.IncludedPaths)
 	}
 	return d
+}
+
+// validateConfig rejects values that would make timeout behavior undefined.
+func validateConfig(c Config) {
+	if c.Duration <= 0 {
+		panic("timeout: duration must be positive")
+	}
+	if c.StatusCode < http.StatusBadRequest || c.StatusCode > 599 {
+		panic("timeout: status code must be in the 400-599 range")
+	}
 }
