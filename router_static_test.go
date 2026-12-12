@@ -445,8 +445,8 @@ func TestRouter_Static(t *testing.T) {
 	})
 
 	t.Run("Static file handler logs actual status codes", func(t *testing.T) {
-		// This test verifies statusCapture captures actual response codes
-		// rather than hardcoding 200
+		// This test verifies the static file handler reports the actual
+		// response code rather than hardcoding 200.
 		router := NewRouter()
 		router.StaticDir("testdata/static", StaticConfig{})
 

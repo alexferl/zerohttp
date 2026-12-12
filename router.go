@@ -787,30 +787,6 @@ func (r *defaultRouter) checkAndMarkRoot(caller string, h http.Handler) {
 	r.markRouteLocked()
 }
 
-// statusCapture wraps http.ResponseWriter to capture the status code.
-// Used by static file handler to log actual response status instead of hardcoded 200.
-type statusCapture struct {
-	http.ResponseWriter
-	status int
-}
-
-func (s *statusCapture) WriteHeader(code int) {
-	s.status = code
-	s.ResponseWriter.WriteHeader(code)
-}
-
-func (s *statusCapture) Flush() {
-	if f, ok := s.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-
-// Unwrap allows middleware and http.ResponseController to access the
-// underlying ResponseWriter.
-func (s *statusCapture) Unwrap() http.ResponseWriter {
-	return s.ResponseWriter
-}
-
 // serveNotFound serves the router's current NotFound handler.
 func (r *defaultRouter) serveNotFound(w http.ResponseWriter, req *http.Request) {
 	r.control.handlerMu.RLock()
@@ -925,16 +901,6 @@ func (r *defaultRouter) trackRoute(method, pattern string, chain []MiddlewareFun
 		r.routeHandlers[pattern][method] = h
 	}
 	r.markRouteLocked()
-}
-
-// shouldLogRequest returns true if request logging should be enabled.
-// It checks both the RequestLogger.Enabled setting and DisableBuiltinMiddlewares.
-func (r *defaultRouter) shouldLogRequest() bool {
-	cfg := r.config.get()
-	if cfg.DisableBuiltinMiddlewares {
-		return false
-	}
-	return cfg.RequestLogger.Enabled == nil || *cfg.RequestLogger.Enabled
 }
 
 // catchAllHandler returns a handler that processes unmatched requests.
@@ -1114,21 +1080,6 @@ var defaultMethodNotAllowedHandler http.Handler = http.HandlerFunc(func(w http.R
 	w.WriteHeader(http.StatusMethodNotAllowed)
 	_, _ = w.Write([]byte("HTTP method is not allowed\n"))
 })
-
-// jsonNotFoundHandler returns a JSON problem detail 404 response.
-func jsonNotFoundHandler(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON)
-	w.WriteHeader(http.StatusNotFound)
-	_, _ = w.Write(preEncodedNotFoundJSON)
-}
-
-// jsonMethodNotAllowedHandler returns a JSON problem detail 405 response.
-// The "Allow" header should be set by the caller to indicate which methods are allowed.
-func jsonMethodNotAllowedHandler(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON)
-	w.WriteHeader(http.StatusMethodNotAllowed)
-	_, _ = w.Write(preEncodedMethodNotAllowedJSON)
-}
 
 // allowedMethods converts a map of HTTP methods to a comma-separated string
 // suitable for the "Allow" header in 405 Method Not Allowed responses.

@@ -248,9 +248,6 @@ type Server struct {
 	// HTTPS redirects. Guarded by mu.
 	acmeServer *http.Server
 
-	// metricsServerAddr is the configured address for the metrics server.
-	metricsServerAddr string
-
 	// autocertManager handles automatic certificate provisioning and renewal
 	// using Let's Encrypt ACME protocol. If set, enables automatic TLS.
 	// Users must provide their own implementation (e.g., golang.org/x/crypto/acme/autocert.Manager).
@@ -382,7 +379,6 @@ func New(cfg ...Config) *Server {
 		sseProvider:        c.Extensions.SSEProvider,
 		metricsRegistry:    registry,
 		metricsServer:      metricsServer,
-		metricsServerAddr:  zconfig.OrDefault(c.Metrics.ServerAddr, ""),
 		validator:          c.Validator,
 		errorHandler:       c.ErrorHandler,
 		logger:             logger,

@@ -45,7 +45,6 @@ type etagResponseWriter struct {
 	*rwutil.ResponseBuffer
 	config          Config
 	hash            hash.Hash
-	written         int64
 	skipETag        bool
 	isHeadRequest   bool
 	ifNoneMatch     string
@@ -145,28 +144,20 @@ func (ew *etagResponseWriter) WriteHeader(status int) {
 // writeLocked captures the response body for New generation.
 // Caller must hold ew.mu.
 func (ew *etagResponseWriter) writeLocked(p []byte) (int, error) {
-	n := len(p)
-	ew.written += int64(n)
-
 	if ew.skipETag {
 		return ew.ResponseWriter.Write(p)
 	}
 
-	if ew.written > ew.config.MaxBufferSize {
-		// Flush buffered content first if any
+	// A negative MaxBufferSize buffers without limit, matching the other
+	// buffering middleware. Zero uses the default.
+	if ew.Buffering && ew.MaxBodySize > 0 && int64(ew.Buf.Len()+len(p)) > ew.MaxBodySize {
+		// The shared buffer commits the buffered prefix and switches to
+		// pass-through on overflow. Mark the response first so finalize does
+		// not add an ETag for content that was never fully buffered.
 		ew.skipETag = true
-		if !ew.HeaderWritten {
-			ew.ResponseWriter.WriteHeader(ew.Status)
-			ew.HeaderWritten = true
-		}
-		if ew.Buf.Len() > 0 {
-			_, _ = ew.ResponseWriter.Write(ew.Buf.Bytes())
-			ew.Buf.Reset()
-		}
-		return ew.ResponseWriter.Write(p)
 	}
 
-	return ew.Buf.Write(p)
+	return ew.ResponseBuffer.Write(p)
 }
 
 // Write captures the response body for New generation

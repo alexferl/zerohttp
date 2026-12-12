@@ -150,28 +150,6 @@ func TestResponseWriter_Header(t *testing.T) {
 	zhtest.AssertEqual(t, "value", rec.Header().Get("X-Custom-Header"))
 }
 
-func TestNewFlusherResponseWriter(t *testing.T) {
-	rec := httptest.NewRecorder()
-	frw := NewFlusherResponseWriter(rec)
-
-	zhtest.AssertEqual(t, http.StatusOK, frw.StatusCode())
-
-	// Should not panic
-	frw.Flush()
-}
-
-func TestFlusherResponseWriter_Flush(t *testing.T) {
-	rec := httptest.NewRecorder()
-	frw := NewFlusherResponseWriter(rec)
-
-	// Write some data and flush
-	_, _ = frw.Write([]byte("data"))
-	frw.Flush()
-
-	// The recorder should have the data
-	zhtest.AssertEqual(t, "data", rec.Body.String())
-}
-
 func TestResponseWriter_Flush(t *testing.T) {
 	tests := []struct {
 		name              string
@@ -342,13 +320,6 @@ func TestResponseWriter_ResponseController(t *testing.T) {
 	_, _, err := rc.Hijack()
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, hrec.hijacked)
-}
-
-func TestFlusherResponseWriter_Unwrap(t *testing.T) {
-	rec := httptest.NewRecorder()
-	frw := NewFlusherResponseWriter(rec)
-
-	zhtest.AssertTrue(t, frw.Unwrap() == rec)
 }
 
 func TestIsInformational(t *testing.T) {

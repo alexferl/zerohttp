@@ -1,0 +1,502 @@
+# P2 candidate catalog
+
+Generated from `V2_PLAN.md` Appendix B by subtracting the findings assigned to
+P0 and P1 checklist items. Entries here are candidates for P2 verification, not
+confirmed defects: some may already be fixed by P0, P1, or the v2 migration.
+
+Triage totals: 746 catalog entries, 287 assigned to P0 or P1,
+17 addressed by the v2 migration, and 442 candidates in P2 scope.
+
+The catalog is grouped by audit report:
+
+- B.1 core server and routing (report A)
+- B.2 request and response data plane (report B)
+- B.3 authentication, authorization, and security (report C)
+- B.4 traffic, caching, resilience, and protocol middleware (report D)
+- B.5 support packages and extensions (report E)
+- B.6 contrib, config, and module topology (report F)
+- B.7 migration hazards (report G)
+
+## B.1 (55 candidates)
+
+- C-09 [DOCS][CONSISTENCY] TLS default and override documentation does not match behavior
+- C-13 [DOCS] Malformed doc comment on `ExtensionsConfig`
+- C-15 [API][BUG] `Server.SetValidator(nil)` contradicts its documentation
+- S-09 [API][CONSISTENCY] `StartAutoTLS` bypasses lifecycle hooks, metrics, and unsupported extension servers
+- S-12 [API][CONSISTENCY] The start entry points have divergent semantics
+- S-13 [BUG] `ListenAndServeTLS` leaves HTTP/3 and WebTransport goroutines running when the HTTPS server returns unexpectedly
+- S-14 [CONSISTENCY][DOCS] `Start` does not run startup or post-startup hooks when no servers are configured
+- S-15 [API] Restart is implicitly unsupported and not documented
+- S-16 [CONSISTENCY] `Shutdown` is not idempotent
+- H-02 [CONSISTENCY] `SetHTTP3Server` only partially reconfigures the server
+- H-03 [CONSISTENCY] `Start` requires certificates but does not consider the autocert manager
+- H-04 [BUG] Alt-Svc and the HTTP to HTTPS redirect derive ports from configured addresses, not actual listeners
+- H-05 [PERF] Every HTTPS response takes the server lock for Alt-Svc even when HTTP/3 is not configured
+- H-06 [DOCS] Examples manually add Alt-Svc, duplicating the framework header
+- R-05 [CONSISTENCY][TEST] The 405 `Allow` header omits methods from other matching patterns
+- R-09 [API] No generic method registration and no error-returning registration
+- R-10 [PERF] Route matching and `RoutePattern` are O(number of routes) with allocations per call
+- R-11 [CONSISTENCY] `RouteMiddleware` returns the default chain for unregistered routes
+- R-12 [CONSISTENCY] Route introspection reports synthetic patterns that differ from the `ServeMux` patterns
+- R-13 [CONSISTENCY] Auto-generated OPTIONS/405 responses use the router-level chain, not route middleware, and CORS preflight discards status/body
+- R-14 [CONSISTENCY] HEAD is implicitly routed by `ServeMux` but not represented in the route table
+- E-01 [BUG] A panic on a HEAD request returns 200 before the recover middleware can write 500
+- E-02 [SECURITY][PERF] HEAD responses buffer the entire body in memory
+- E-03 [CONSISTENCY] HEAD requests bypass the body-buffering middleware that computes ETag/compression
+- E-04 [CONSISTENCY] HEAD buffering applies only to `HandlerFunc`, not to plain `http.Handler` handlers
+- E-05 [BUG] `handleHandlerError` can write a second response after the handler already wrote one
+- E-06 [BUG][CONCURRENCY] Handler errors are logged through the process-global logger, which the last-created server overwrites
+- E-07 [CONSISTENCY] `headResponseWriter` omits optional `net/http` interfaces
+- E-08 [DOCS] `HandlerFunc.ServeHTTP` claims "no panic propagation"
+- E-09 [API] There is no configurable error renderer or content negotiation for handler errors
+- F-05 [CONSISTENCY] The `".."` substring check rejects legitimate filenames and duplicates `fs.ValidPath`
+- F-08 [DOCS] `StaticCacheControl` "only called for successful responses" is not exact
+- F-09 [CONSISTENCY] The static handler captures the logger at registration time
+- A-07 [API] Missing generic `Handle`, `TRACE`, and route-prefix groups
+- A-08 [API] Naming is inconsistent across the package
+- A-09 [API] `RoutePattern` is URL-path based and cannot express the matched pattern for a request
+- A-10 [API] `Route.Middleware` is a count with no way to inspect the handlers in one call
+- N-01 [BUG] Global logger is process-wide and overwritten by each constructor/setter
+- N-02 [BUG] Unsynchronized router state: `Use`, `SetLogger`, `Logger`, `Group`, `defaultChain`
+- N-03 [BUG] `SetHTTP3Server` and `Start` mutate extension configuration without shared synchronization
+- N-04 [BUG] Runtime route registration can race with the catch-all matcher
+- N-05 [CONSISTENCY] `Server.ServeHTTP` and the actual server handler use different cached chains
+- I-01 [CONSISTENCY][DOCS] `mwutil.PathMatches` documentation example is wrong
+- I-02 [CONSISTENCY] Path configuration validation surfaces differ
+- I-03 [PERF] `mwutil.OriginalPath` reparses `RequestURI` on every call
+- I-04 [CONSISTENCY] `rwutil.ResponseWriter.Flush` can commit an implicit 200 without updating its state
+- D-01 [API][DEAD] The `finalize` type assertion in `New` is unreachable
+- D-02 [DEAD] `shouldLogRequest` is used only by tests
+- D-03 [DEAD] `jsonNotFoundHandler` and `jsonMethodNotAllowedHandler` are used only by tests
+- D-04 [DEAD] `statusCapture` is never used
+- D-05 [DEAD] `Server.metricsServerAddr` is written but never read
+- D-06 [DEAD] `FlusherResponseWriter` duplicates `ResponseWriter.Flush`
+- D-07 [DEAD] `mergeConfig`'s `Metrics.ServerAddr` special case is redundant
+- D-08 [DUPLICATION] Pattern matching and specificity live in two files and duplicate `ServeMux` semantics
+- D-09 [DUPLICATION] Start aliases add surface without behavior
+
+## B.2 (33 candidates)
+
+- B-07 [CONSISTENCY] Nested unknown JSON fields lose their path
+- B-08 [API] JSON strictness is not configurable
+- B-09 [API] Binder type support is narrow
+- B-10 [BUG] File-field tag options are not stripped and some file errors are too eager
+- B-14 [CONSISTENCY] Embedded struct expansion differs from `encoding/json`
+- B-16 [API] Exported aliases to `internal/` types
+- B-18 [API] `DefaultMultipartMaxMemory` is a mutable global
+- B-19 [SECURITY] Body-size enforcement is middleware-dependent, not binder-enforced
+- V-01 [BUG] `B`, `R`, and `V` aliases do not track reassignment
+- V-03 [API] No `Config.Binder` or `Config.Renderer`
+- V-12 [CONSISTENCY] Validation error body shape has three variants
+- V-13 [API] The generic error handler is hardcoded and bypasses the renderer
+- VA-08 [BUG] `each` on map values does not dereference pointers
+- O-01 [BUG] User type named `ProblemDetail` is overwritten
+- O-04 [CONSISTENCY/SECURITY] Hidden query binding, incomplete spec, and unconditional required body
+- O-07 [API] Pointer request types are partially supported
+- O-10 [CONSISTENCY] `hexcolor` schema constraint disagrees with the validator
+- O-11 [CONSISTENCY] Partial validation-to-schema mapping has silent precedence
+- O-13 [DOCS] Problem detail schema is incomplete
+- VR-01 [API] The middleware mutates the shared `*url.URL`
+- VR-02 [BUG] Accept quality edge cases select the wrong outcome
+- VR-07 [API] Root path rewriting is implicit
+- P-04 [CONSISTENCY] Link header construction has edge behavior worth documenting
+- S-01 [API] `Locker.Unlock` has no ownership token
+- H-01 [CONSISTENCY] OpenAPI uses hardcoded media types and `httpx` lacks common constants
+- H-02 [API] HMAC signed-URL query parameter names live in `httpx`
+- R-01 [CONSISTENCY] `RoutePattern` reimplements ServeMux matching
+- T-01 [API] `TemplateManager` is constrained and fails at init with a panic
+- T-02 [BUG] `Render.Template` writes headers before executing the template
+- X-01 [CONSISTENCY] Naming conversion has a known acronym defect and is duplicated
+- X-02 [API] No structured request/response pipeline object
+- X-03 [SECURITY] Error detail leakage policy is implicit
+- X-04 [TEST] Tests do not run with `-race` in the default workflow for mutable globals
+
+## B.3 (99 candidates)
+
+- CC-3. `config.Merge` cannot clear or disable non-zero defaults
+- CC-4. DefaultConfig pointer and map aliasing
+- CC-5. `OnSuccess` callbacks run before identity/claims are placed in the request context
+- CC-6. Challenge headers are inconsistent
+- CC-7. `ErrorHandler` shape and behavior differs by package
+- CC-8. Path filters and `ExcludedFunc` are not offered consistently
+- CC-9. Config mutation after construction is undocumented and unsafe
+- CC-10. `any` context keys allow collisions, non-comparable keys, and runtime panics
+- CC-11. Configuration failure mode is inconsistent: panic versus runtime 401
+- CC-12. Pre-authentication request body reads and buffering
+- CC-13. Package-level `AuthError` pointers are handed to custom handlers
+- CC-14. Logger access is inconsistent
+- CC-15. Module path and doc link sweep
+- A-1. Static secrets are retained in the middleware closure in plaintext
+- A-2. `OnSuccess` does not see the identity in context
+- A-3. No challenge or failure hook
+- A-4. Per-request scope cloning allocation
+- B-1. No identity context, no OnSuccess, no ErrorHandler
+- B-2. Docs omit TLS and precedence warnings
+- B-3. Challenge uses `Header.Add`
+- J-4. Claims maps are aliased between the store, `IsRevoked`, `OnSuccess`, and the request context
+- J-5. `Claims.Expiration()` disagrees with revocation parsing
+- J-7. Token responses lack `Cache-Control: no-store` and `Pragma: no-cache`
+- J-8. Missing `WWW-Authenticate` and wrong status for missing required claims
+- J-9. Access/refresh helpers do not share a `jti`, so logout may not revoke the access token
+- J-10. Cookie helpers do not apply the documented SameSite default
+- J-11. `Cookie.MaxAge` semantics differ between handler and helpers
+- J-12. Store interface forces revocation, generation, and Close on every implementation
+- J-13. `ConsumingStoreAdapter.Close` does not close the revocation store
+- J-14. Logout can be forced cross-site when cookies use SameSite=None
+- J-15. Token handlers: unbounded body, missing `Allow`, and ignored `ErrorHandler`
+- J-16. Remaining HS256 and helper API issues
+- H-2. `OptionalHeaders` is dead configuration
+- H-4. `SetHeadersToSign` is ignored by `GenerateSignature` and therefore by `PresignURL`
+- H-6. Algorithm configuration is not validated and can silently use SHA-256
+- H-7. Credential lookup contract and secret-length handling
+- H-9. Body hashing performance and pre-auth DoS
+- H-10. Presigned HMAC params remain in the request URL
+- H-11. Signer lifecycle and error details
+- H-12. Replay protection is a time window only
+- H-13. Test coverage gaps (hmacauth)
+- C-1. Tokens are not bound to the authenticated session
+- C-2. `form:` token lookup also accepts the token from the query string
+- C-3. The 32-byte HMAC key requirement is not enforced
+- C-4. Form and multipart parsing happen before validation, with large limits
+- C-5. Custom token generators must reproduce the internal token format
+- C-6. Rotating the token on every mutation breaks concurrent tabs and forms
+- C-7. Less severe csrf findings
+- C-8. Test coverage gaps (csrf)
+- M-1. The CRL signature and issuer are not verified
+- M-2. CRL reload does file I/O under the request-path mutex
+- M-3. Reload change detection can miss a rewritten CRL
+- M-4. `AllowUnverified` bypasses validity-period and identity checks
+- M-5. API consistency in mtls
+- M-6. Test coverage gaps (mtls)
+- S-1. The URL scheme is not part of the signature
+- S-2. Secret byte slices are aliased
+- S-3. API consistency
+- S-4. Query rewrite side effects and docs drift
+- S-5. Test coverage gaps (signedurl)
+- D-1. Hijacked connections are not excluded from finalization
+- D-2. Buffering and double-writing large responses
+- D-3. `SkipContentTypes` matching is case-sensitive
+- D-4. Test coverage gaps (digest)
+- O-4. `*` is not supported for methods or headers
+- O-5. `AllowedOrigins` cannot be cleared, and origin matching has no normalization
+- O-6. OPTIONS without `Origin` short-circuits to 204
+- O-7. Docs drift and security guidance
+- O-8. Test coverage gaps (cors)
+- SH-1. HSTS gating trusts client-supplied forwarded-proto headers
+- SH-2. Enabling HSTS silently enables `includeSubDomains`
+- SH-3. Default CSP lacks `base-uri` and does not set `object-src` explicitly
+- SH-4. The CSP nonce context key is `any` and is not validated
+- SH-5. Header defaults conflict (X-Frame-Options versus CSP)
+- SH-6. Docs drift (securityheaders)
+- SH-7. Test coverage gaps (securityheaders)
+- HO-1. `StrictPort` is silently ignored when `AllowedHosts` is empty
+- HO-2. The documented wildcard host example does not work
+- HO-3. Malformed Host values are accepted
+- HO-4. Allowed host normalization and panic consistency
+- HO-5. Test coverage gaps (host)
+- R-1. `Forwarded` is read leftmost-to-rightmost, so a trusted proxy that appends can be spoofed
+- R-2. `X-Real-IP` and `X-Forwarded` are trusted wholesale from a trusted peer
+- R-3. Docs overclaim spoof resistance
+- R-4. Test coverage gaps (realip)
+- N-1. Only request ETag headers are deleted; response ETags survive
+- N-2. Documentation drift
+- N-3. Shared default map and the no-empty merge issue
+- Q-1. Client-supplied request IDs are trusted, unbounded, and reflected
+- Q-2. `ContextKey any` and variadic `Get`
+- Q-3. Entropy and documentation mismatch
+- Q-4. Test coverage gaps (requestid)
+- T-1. `Config.TracerField` is ignored by `tracer.New`
+- T-2. Default span names use the raw path, creating unbounded cardinality
+- T-3. `ConfigWrapper.IsExcluded` is dead and inconsistent
+- T-4. Incoming trace context is trusted, including the sampled flag
+- T-5. `scheme` trusts `X-Forwarded-Proto`
+- T-6. Status-code attribute is missing for implicit 200 and wrong for interim responses
+- T-7. Test coverage gaps (tracer)
+
+## B.4 (72 candidates)
+
+- C10. [BUG][verified] Invalid `max-age` is ignored and treated as fresh
+- C11. [API][SECURITY] Background refresh re-executes the whole handler chain
+- C12. [PERF][BUG] Singleflight callbacks write the client response while holding the slot
+- C13. [BUG] HEAD misses never generate ETag or Last-Modified
+- C14. [BUG] `Cache-Status` overwrites existing members
+- C15. [BUG] Dynamic response headers can be stored and replayed
+- C16. [API][PERF] Explicit `MaxBodySize` zero or negative means unbounded
+- C17. [API] `cacheStatusWriter` drops optional interfaces for unsafe methods
+- C18. [DOCS][API] `CacheSetCookie` does not replay Set-Cookie
+- C19. [API][CONSISTENCY] Store lifecycle is never managed
+- C20. [API][DOCS] `Record.StoredAt` zero means "fresh forever" for custom stores
+- C21. [API][DOCS] Legacy mode silently disables CachePrivate/CacheSetCookie
+- I3. [SECURITY][BUG][verified] Idempotency key omits query string and host
+- I4. [API][BUG][verified] Body hash in the key defeats fingerprint mismatch handling
+- I6. [BUG] Record write and unlock use the request context
+- I7. [BUG][API] The response is streamed before the record is persisted
+- I8. [DOCS] Lock retry budget comment is wrong
+- I9. [DOCS][API] Replay indicator is a de facto header
+- I10. [API] Lock failure and store failure policies are implicit
+- I11. [API][DOCS] Only 2xx responses are recorded
+- R6. [BUG] `Retry-After` truncates and can become zero
+- R7. [DOCS][API] Standard headers mix draft revisions
+- R8. [PERF] Eviction is O(n) under the store lock, and all three maps are allocated
+- R10. [CONSISTENCY] Store lifecycle and configuration conventions differ
+- CB6. [PERF][API] Eviction scans the ordered key list and can reset an open circuit
+- B4. [CONSISTENCY] `MaxKeys` and other knobs differ in type from sibling packages
+- L7. [CONSISTENCY] `MaxKeys` semantics differ from cache/ratelimit/circuitbreaker
+- T7. [BUG] `done` versus `ctx.Done` race at the deadline
+- P8. [PERF] HEAD leaks pooled encoders and unused encoders retain the ResponseWriter
+- P10. [API] `SetEncoder` is not safe after the middleware is in use
+- P11. [DOCS] Package docs advertise built-in Brotli and zstd
+- E6. [BUG] HEAD responses without a handler-written body never get an ETag
+- E7. [PERF] Production buffers are not pooled and the pool is effectively dead
+- E8. [DOCS] Package docs claim MD5 is the default
+- E9. [CONSISTENCY] Conditional-request logic is duplicated between etag and cache
+- N3. [DOCS][API][CONSISTENCY] `contentcharset` has stale docs and no path controls
+- N4. [API] `contentcharset` emits `Accept-Post` with a charset parameter
+- N5. [DOCS] `contenttype` only advertises the first allowed type in `Accept-Post`
+- N9. [DOCS][API] Non-standard `Accept` response header on 406/415
+- PR1. [API] `Applied()` defaults to claiming every present preference
+- PR2. [DOCS] Known preferences with invalid values are dropped, not reported
+- RL9. [API][BUG][verified] A partial Config silently disables `LogErrors`
+- RL10. [CONSISTENCY][DOCS] `IncludedPaths` only controls body logging
+- RL13. [API][CONSISTENCY] Logger is required; path conflict panics via the logger
+- RB1. [BUG][UNVERIFIED] The custom writer hides `requestTooLarge` from `MaxBytesReader`
+- RB2. [PERF] No early rejection based on Content-Length
+- RB3. [API] The rejection metric only fires when something writes 413
+- RC3. [BUG] Upgrade detection is case-sensitive and incomplete
+- RC4. [API] `StackSize` is not validated
+- RC5. [CONSISTENCY] Request ID comes only from the request header
+- RP4. [DOCS] Package and site docs describe fields that do not exist
+- RP10. [BUG][PERF] Minor selection and cleanup issues
+- ST4. [BUG][UNVERIFIED] The writer mutex is released before the non-thread-safe buffer write
+- U7. [SECURITY][API] `value` encourages string context keys and panics on nil request
+- EH2. [SECURITY] Link values are not validated or escaped
+- EH3. [DOCS] Header persistence on the final response is intentional but under-documented
+- IN1. [BUG][API] `singleflight.Do` has no context, uses `any`, and permits `nil` results
+- IN2. [API][CONSISTENCY][verified] `config.Merge` cannot express explicit zero or empty
+- IN3. [SECURITY][API] `storage.Locker.Unlock` cannot verify ownership
+- IN4. [API][CONSISTENCY] Duplicated storage adapters, codecs, and config types
+- IN5. [API] `rwutil.ResponseBuffer` treats a non-positive `MaxBodySize` as unlimited
+- IN6. [BUG] `ResponseBuffer.Hijack` does not record that the response was hijacked
+- IN7. [API] Path configuration panic semantics and `OriginalPath` decoding
+- IN8. [SECURITY][PERF] The metrics registry has no cardinality guard
+- IN9. [DOCS] `problem.AcceptsJSON` is a good model to reuse
+- X1. [CONSISTENCY] Constructor signatures
+- X2. [CONSISTENCY] Optional scalar and collection semantics
+- X3. [CONSISTENCY] Path filtering
+- X4. [CONSISTENCY] Rejection responses and headers
+- X5. [CONSISTENCY] Storage interfaces
+- X6. [CONSISTENCY] Logging
+- X7. [CONSISTENCY] Enum validation and fallback
+
+## B.5 (84 candidates)
+
+- M3. [CONSISTENCY, low] Eviction is described as both FIFO and LRU
+- M5. [BUG, medium] `Counter.Add` truncates fractions and ignores negative values silently
+- M6. [BUG, medium] Gauge "rounded to nearest 0.001" is actually truncated
+- M7. [BUG, medium] Histogram sum and bucket handling break on negative and NaN observations
+- M9. [BUG, low] Label keys are joined with NUL and values containing NUL corrupt labels
+- M10. [API, medium] `metrics.Config` mixes server and middleware settings; `NewMiddleware` ignores half of them
+- M11. [API, medium] `Server.Metrics()` returns nil while `SafeRegistry` exists
+- M12. [API, medium] `Collector` has no registry or context and cannot supply HELP or metrics directly
+- M13. [BUG, low] `RegisterCollector(nil)` panics on scrape; `UnregisterCollector` can panic on uncomparable types
+- M14. [CONSISTENCY, low] Metrics middleware observations are incomplete and panic status can overwrite a committed status
+- M15. [CONSISTENCY, low] Exposition metadata is auto-generated and not versioned
+- M16. [TEST, medium] Metrics tests miss the failure modes above
+- H1. [API, medium] Probes cannot be disabled, and passing an empty endpoint silently keeps the default
+- H2. [API, medium] `New` is coupled to `*zh.Server`
+- H3. [DOCS, low] "Implements Kubernetes probe conventions" overstates the default behavior
+- H4. [TEST, low] No tests for duplicate endpoints, HEAD, or metric exclusion
+- P2. [BUG, medium] `Prefix` ending in `/` panics at registration
+- P6. [SECURITY, medium] The localhost allowlist is ineffective behind a same-host reverse proxy
+- P7. [API, medium] pprof has no separate admin server or listener option
+- P8. [DOCS, medium] The docs list an `allocs` endpoint that is not explicitly registered, while disabled profiles are documented as toggles
+- P9. [CONSISTENCY, low] Duplicated adapter/auth wrappers and an unreachable proxy path
+- P10. [TEST, medium] No tests for disabled-profile bypass, prefix normalization, partial auth, or proxy behavior
+- P11. [CONSISTENCY, low] Documentation dereferences `pp.Auth` unconditionally
+- S6. [CONSISTENCY, low] `Connection: keep-alive` is a connection-specific header and is invalid in HTTP/2 and HTTP/3
+- S7. [API, low] `setupResponse` detects "headers already sent" via Content-Type and treats no-op flush as streaming
+- S8. [CONSISTENCY, low] `Event.Data` is retained by reference in replay storage and broadcasts
+- S10. [CONSISTENCY, low] Exported hook fields on `Hub` are read without synchronization
+- S11. [API, low] The zero value of `Hub` panics
+- S12. [CONSISTENCY, low] Event framing is duplicated in `SSE.Send` and `Writer.WriteEvent`
+- S13. [DOCS, medium] SSE docs configure a provider but then bypass it; the replay example ignores errors
+- S14. [TEST, medium] SSE tests miss the commit-before-error, handler-leak, TTL, and race-order cases
+- T3. [CONSISTENCY, medium] `NoopTracer.Start` violates the documented context contract
+- T4. [API, medium] Span options are a closed interface that third-party adapters cannot extend
+- T5. [CONSISTENCY, low] Tracing middleware attributes and docs have small correctness gaps
+- T6. [TEST, medium] No test asserts trace propagation into the span
+- L4. [CONSISTENCY, medium] `NoopLogger.Fatal` does not exit, contrary to the interface contract
+- L5. [BUG, low] `StdLogger(nil)` returns a logger that panics on first write
+- L6. [CONSISTENCY, low] Colorization is enabled based on environment variables, not on a TTY
+- L7. [SECURITY, low] Default logger writes unescaped field values
+- L9. [CONSISTENCY, low] `DefaultLogger.WithContext` returns the same instance and ignores the context
+- L10. [API, medium] The default logger cannot be constructed with a writer, level, or format
+- L11. [TEST, medium] Logger tests do not cover concurrency, TTY behavior, or nil adapters
+- Z6. [BUG, medium] `AssertWithin` silently passes non-numeric inputs
+- Z7. [API, medium] `Assertions.fail` continues after failure, and `AssertWith` accepts only `*testing.T`
+- Z8. [CONSISTENCY, low] `IsProblemDetail` requires an exact Content-Type
+- Z10. [API, medium] Fixture response comparison ignores a fixed header list only and cannot be configured
+- Z11. [API, medium] `RequestBuilder` cannot set Host, RemoteAddr, or context
+- Z12. [API, low] `WithJSON` errors surface only if the handler reads the body
+- Z13. [API, low] `Client` does not follow redirects and mutates the caller's request
+- Z14. [API, medium] Golden files are hardcoded to `testdata` and honor any user `-update` flag
+- Z15. [BUG, low] `HasTitle` contains a dead duplicate check and does not handle whitespace or attributes
+- Z16. [DOCS, medium] Non-existent `ContainsElement` in the `AssertTemplateWith` example
+- Z17. [TEST, medium] zhtest cannot record hijacked or streaming responses, and its own tests rely on silent assertions
+- Z18. [CONSISTENCY, low] `AssertIsType` unwraps only the expected pointer type
+- E1. [BUG, medium] `Send` silently does nothing after the response is committed
+- E2. [SECURITY, medium] `Link.String` does not validate or escape values, allowing link injection
+- E3. [DOCS, low] The RFC attribution for keeping headers on the final response is imprecise
+- E4. [TEST, low] No tests for middleware interaction or post-commit sends
+- X2. [DOCS, high] Root and extensions docs show autocert examples that cannot compile
+- X3. [DOCS, medium] `ServerWithAutocert` comment falsely claims quic-go implements it
+- X9. [CONSISTENCY, low] Close-error helpers only recognize zerohttp's own error type
+- X10. [DOCS, medium] The root WebSocket example returns an error after a successful upgrade
+- X11. [DOCS, low] Malformed field comment in `ExtensionsConfig`
+- X12. [BUG, medium] Empty hostnames or certificate warm-up timeout can leave HTTP/3/WebTransport goroutines blocked forever
+- X13. [API, medium] QUIC startup failures are not propagated
+- X14. [DOCS, low] Sharing one HTTP/3 server between the HTTP3 and WebTransport extensions is not documented as unsupported
+- X15. [CONSISTENCY, trivial] Filename typo `webstransport.go`
+- X16. [TEST, medium] Extension interfaces have no tests
+- D1. [DOCS, high] v2 import path migration is incomplete by design, with many hardcoded old paths
+- D2. [DOCS, medium] Several package doc examples do not compile
+- D3. [DOCS, medium] Metrics docs omit the auto-exclusion caveat
+- D4. [DOCS, low] Metrics path-label behavior is described more absolutely than it is
+- D5. [DOCS, low] SSE docs bypass the provider and hide API composition problems
+- D6. [DOCS, low] Trace docs overclaim propagation and dereference a possibly nil span
+- D7. [DOCS, low] Healthcheck docs imply active readiness checks
+- D8. [DOCS, low] pprof docs security guidance is unsafe behind a same-host proxy
+- D9. [CONSISTENCY, low] Mutable `DefaultConfig` globals across support packages
+- D10. [CONSISTENCY, low] Package doc claims versus implementation drift in small places
+- V1. [API, high] Unify the "optional capability" extension pattern
+- V2. [API, medium] Decide the fate of global state in v2
+- V3. [API, medium] Split support-package APIs into server-facing and handler-facing halves
+- V4. [DOCS, medium] Add executable documentation to CI
+- V5. [TEST, medium] Add race, contract, and exposition-parser tests
+- V6. [DOCS, low] Go version and package features must be documented for v2
+
+## B.6 (99 candidates)
+
+- F6 [BUG] `config/config.go:405-423`, `config/config.go:160-162`: Case-insensitive key collisions are silent. Registering `Root.Key` and `root.key` with different defaults made both getters return the second default, because viper folds keys to lower case while `l.specs` stays case-sensitive.
+- F7 [API] `config/config.go:181-218`, `config/config.go:296-403`, `config/config.go:405-423`: Flag registration can panic instead of returning an error. Calling `Value("x", "a", ...)` and then `Value("x", "b", ...)` panics with `flag redefined: x` because pflag registration happens before `bind` can report the duplicate key.
+- F8 [API] `config/config.go:123-135`, `config/config.go:160-162`, `config/config.go:129`: `New("")` is accepted and produces an empty env prefix, `_CONFIG` lookup, and `/etc//`.
+- F9 [API] `config/config.go:173`, `config/config.go:19`, `config/config.go:165`: The public API exposes `*viper.Viper` and `*pflag.FlagSet` and returns the raw `any` from `Get`, so viper semantics (case folding, weak typing, defaults, env precedence) leak into user code and become hard to replace.
+- F10 [API/CONSISTENCY] `config/config.go:77-93`, `config/config.go:181-218`, `config/config.go:371-403`, `config/register.go:138-253`: Type support is inconsistent. `Value` collapses int8/int16/int32 to pflag `Int` and uint8/uint16/uint32 to `Uint`, so values can overflow and be truncated.
+- F11 [API] `config/register.go:29-48`, `config/register.go:303-318`: Untagged struct fields produce capitalized flag names. A field `Server.Addr` with no tags registers `--Server-Addr`, not `--server-addr`, because `fieldFlag` only rewrites dots and underscores.
+- F12 [API] `config/config.go:431-481`, `config/config.go:760-765`: Missing features that matter in production: no strict unknown-key mode (typos in the file are ignored), no "require a config file" option (a missing searched file is always ignored), no config-file permission check/warning for secrets, no `WithConfigFile` option (only flag/env), no append-search-path option, and no shorthand flags.
+- F13 [SECURITY] `config/unmarshal.go:141-169`: `parseMapEnv` includes the raw environment value in its error (`%q`), so a malformed secret in a map-shaped env var is written to logs.
+- F14 [DOCS] `README.md`, `config/doc.go:26`, `config/doc.go:61-62`, `docs/content/docs/config.md:105-123`, `docs/content/docs/config.md:137-143`: The docs overstate and understate behavior: the README says maps with scalar values support flags, but only string/int/int64 maps do; it also says "other slices of scalar elements" have no flags, while `register.go:138-253` registers flags for []bool, []int, []int32, []int64, []uint, []float32 and []float64; `doc.go:62` says "every supported scalar field and for string slices" while lines 12-18 list more; the primary `doc.go` example uses the deprecated `GetString`; the docs present comma/JSON env syntax as general although only `Unmarshal` implements it; typed methods are still described as "removed in the next major" when v2 is that major.
+- F15 [TEST] `config/*_test.go`: Coverage is 96.6%, but the untested paths are exactly the risky ones: generic getters with env, JSON env through getters, numeric overflow, recursive types, duplicate flags, wrong-extension search, case/env collisions, time.Time, empty app names, and repeated `Load`.
+- F25 [CONSISTENCY] Backend packages reuse core package names: `middleware/cache/redis` is `package cache`, `middleware/compress/brotli` is `package compress`, `storage/redis` is `package storage`, and `middleware/jwtauth/jwx` is `package jwtauth`.
+- F33 [BUG] `middleware/idempotency/redis/store.go:75-76,149-153`: `New` treats a negative `LockTTL` as set because it checks `!= 0`, and go-redis omits the expiry when TTL is negative.
+- F34 [BUG/CONSISTENCY] `storage/redis/redis.go:101-103`, `middleware/cache/redis/store.go:133`, `middleware/idempotency/redis/store.go:140`: For `ttl <= 0`, go-redis sends SET with no expiry, so values persist forever. Core memory stores treat a non-positive TTL as immediately expired.
+- F35 [SECURITY] `middleware/cache/redis/store.go`, `middleware/ratelimit/redis/store.go:197-215`, `middleware/idempotency/redis/store.go:95-104`: There is no cap on key cardinality or key length. Query strings, attacker-controlled rate-limit keys, and long `Idempotency-Key` headers create unbounded Redis keys; the memory stores have `MaxEntries`/`MaxKeys` but the Redis stores have no equivalent.
+- F36 [SECURITY/API] `middleware/cache/redis/store.go:33-36`, `middleware/idempotency/redis/store.go:38-42`, `middleware/ratelimit/redis/store.go:138-140`: Default namespaces are empty for cache and idempotency, and `ratelimit:` is shared by every default Store.
+- F37 [SECURITY, low] `storage/redis/redis.go:80-83`: Lock keys append `:lock` in the same namespace as data. A data key equal to another key's lock name overwrites the lock.
+- F38 [SECURITY, core] `middleware/idempotency/idempotency.go:89`, `middleware/idempotency/redis/store.go:87-97`: The idempotency key is composed by raw `":"` concatenation of header, method, path and body hash, which is not injective.
+- F39 [CONSISTENCY] `middleware/ratelimit/redis/store.go:90-95,219,275`: All algorithms use the caller-supplied `now`. Sliding-window scores and token refill therefore depend on each instance's clock; skewed instances under- or over-count and produce bad reset times.
+- F40 [API/PERF] `middleware/ratelimit/redis/store.go:20-30,219,243,275`: The `Client` interface requires seven command methods (`ZRemRangeByScore`, `ZCard`, `ZRangeWithScores`, `ZAdd`, `Expire`, `Incr`, `ExpireNX`) that the implementation never calls; only `Eval` and `Close` are used.
+- F41 [API] `middleware/ratelimit/redis/store.go:116-195`, `docs/content/docs/middleware/ratelimit/redis.md:53`: The Redis Store enforces its own Rate/Window/Algorithm, while the middleware has a separate Config.
+- F42 [API] `middleware/cache/redis/store.go:64-77`, `middleware/ratelimit/redis/store.go:164-195`, `middleware/idempotency/redis/store.go:68-85`, `storage/redis/redis.go:55-70`: Config merging uses manual zero-as-unset checks: an explicit empty prefix or zero timeout cannot be represented, negative Rate/Window are accepted (negative Window makes the token bucket allow everything), nil clients are accepted and panic on first use, and constructors return no error.
+- F43 [API/CONSISTENCY] `storage/redis/redis.go:72-78`, `middleware/cache/redis/store.go:80-85`, `middleware/idempotency/redis/store.go:88-93`, `middleware/ratelimit/redis/store.go`: Prefix semantics differ: storage and ratelimit concatenate the prefix raw, cache and idempotency insert `:`.
+- F44 [CONSISTENCY] `Close`: Every store closes the Redis client it was given. Sharing one client across cache, idempotency, ratelimit and storage means closing one store breaks the others; after `Store.Close`, a caller-owned client is unusable.
+- F46 [BUG, core] `/Users/alex/dev/go/zerohttp/middleware/idempotency/idempotency.go:91-104,151-174`: Core performs Get then Lock with no re-Get after acquiring the lock, so a response stored between the two calls is overwritten.
+- F47 [DOCS] `docs/content/docs/storage/redis.md:44`, `docs/content/docs/middleware/idempotency/redis.md:46`, `docs/content/docs/middleware/ratelimit/redis.md:57`, `docs/content/docs/storage/redis.md:54`: False claims: storage locks use a token (they do not); the idempotency store implements `zerohttp/storage.Locker` (it does not; `Lock` has no TTL parameter); ratelimit keys expire after their window (token bucket resets to full); the cache store exists because these modules "use Lua scripts" (cache does not).
+- F48 [TEST] `middleware/ratelimit/redis/store_test.go:100-108,312-338`, `middleware/cache/redis/store_test.go:141-255`, `storage/redis/redis_test.go:15-64`, `middleware/idempotency/redis/store_test.go:248-274`: Ratelimit tests mock `Eval` and never execute the scripts, so the token-bucket bugs and TTL behavior are untested.
+- F52 [BUG] `sse/redis/broadcaster.go:644-651,668-695,698-702`: `reconcile` clears retry state whenever `applySubscription` returns nil, including the no-op path `want == appliedSubs[topic]`.
+- F53 [BUG] `sse/redis/replayer.go:266-289`: A valid `Last-Event-ID` older than retained history is accepted and `XRANGE` starts at the oldest entry; the gap is never signaled, so the client silently loses events.
+- F54 [BUG, UNVERIFIED] `sse/redis/broadcaster.go:904-906,681`: `holdForReplay` calls `reconcile`, but go-redis `PubSub.Subscribe` returns after writing the command, not after the server confirms it.
+- F55 [BUG/PERF] `sse/redis/broadcaster.go:1100-1115,1168-1211`, `sse/redis/broadcaster.go:785-786,808-809`: The single Pub/Sub reader calls `handle` then local fan-out synchronously, blocking on local writes for up to `ceil(N/64)*WriteTimeout`.
+- F56 [PERF] `sse/redis/replayer.go:158-167,283-312`, `sse/redis/broadcaster.go:928-931`: A replay page is 32 entries times up to 1 MiB (about 32 MiB transient per reconnecting client).
+- F57 [PERF] `sse/redis/broadcaster.go:1172-1203`: Every inbound and outbound event takes `b.mu`, iterates the full held map, and sets the replay-buffer gauge even when no connection is catching up.
+- F58 [SECURITY] `sse/redis/replayer.go:268-279`: `Last-Event-ID` is untrusted input. Any invalid value, including `0-0`, triggers replay of up to `MaxLen` entries (default 1000 times up to 1 MiB), with no rate limit or concurrent replay cap.
+- F59 [SECURITY/DOCS] `sse/redis/broadcaster.go:124-132`, `sse/redis/replayer.go:71-76`: Default `ChannelPrefix "sse:"` and `StreamKey "sse:events"` are not namespaced per app.
+- F60 [SECURITY/DOCS] `sse/redis/broadcaster.go:1058-1060,793-810`: Topic strings are trusted config input used verbatim as Redis channel suffixes. If an app derives topics from requests, a client can publish or subscribe across tenants.
+- F61 [API] `sse/redis/broadcaster.go:486-490`: `New` returns no error and no readiness signal. A failed initial SUBSCRIBE (sticky PubSub error or dead Redis) surfaces only later through `OnError`/`ChannelCloses`; `reconcile` does not manage the global channel.
+- F62 [API] `sse/redis/broadcaster.go:410-450`, `sse/redis/replayer.go:20-22`: The zero-value merge pattern cannot express explicit zeros: `ChannelPrefix ""` cannot be configured (it still becomes `"sse:"`), and timeouts/size limits cannot be set to zero.
+- F63 [CONSISTENCY] `sse/redis/replayer.go:268-279`, `sse/replayer.go:91-99`: Invalid `Last-Event-ID`: the core memory replayer returns an error and `WithReplay` fails; the Redis replayer replays retained history and continues.
+- F64 [CONSISTENCY] `sse/redis/broadcaster.go:853-864,970-980`: Replayed and catch-up events bypass `Config.MaxEventBytes`, so a custom core replayer can send arbitrarily large events.
+- F65 [CONSISTENCY/DOCS] `sse/redis/broadcaster.go:1086-1098`, `sse/redis/replayer.go:249-257`: Stream IDs define a total order, but Pub/Sub delivery across publishers does not.
+- F66 [DOCS] `docs/content/docs/sse/redis.md:62,115-126,148`: The docs say the broadcaster's `OnError` receives invalid `Last-Event-ID` values (it is the replayer's), the multi-topic example omits the replayer-scoping caveat, and `MaxLen` being stream-wide (a hot topic evicts other topics) is not documented.
+- F67 [TEST] `sse/redis/integration_test.go:379-466`, `sse/redis/soak_test.go:139-151,186-213`, `sse/redis/broadcaster_replay_test.go`, `sse/redis/replayer_test.go`: The failover test kills a master before creating any broadcaster/replayer, so it proves cluster recovery, not library behavior during failover.
+- F68 [BUG] `middleware/jwtauth/jwx/config.go:64-67`, `middleware/jwtauth/jwx/token_store.go:140-197`, `docs/content/docs/middleware/jwtauth/jwx.md:63`: `Config.RequiredClaims` is never read by `Validate`, but the docs promise enforcement.
+- F69 [BUG/SECURITY] `middleware/jwtauth/jwx/token_store.go:153-167,416-432`, `middleware/jwtauth/jwx/token_store.go:333-352,457-468`, `storage/redis/redis.go:101-102`: `Validate` accepts tokens with no `exp` (the check only runs when the claim exists).
+- F70 [BUG] `middleware/jwtauth/jwx/token_store.go:522-535`, `middleware/jwtauth/claims.go`: `normalizeClaims` accepts only the exact type `map[string]any`. Core's `Store` contract allows any `JWTClaims` and core's own normalization handles custom string-keyed maps and `HS256Claims`.
+- F71 [BUG/SECURITY] `middleware/jwtauth/jwx/token_store.go:220-296`: `Generate` silently drops standard claims whose concrete type is unexpected (`sub`/`iss`/`jti` non-string, unsupported `aud` forms, `iat`/`nbf` unsupported types), then the presence checks suppress configured `iss`/`aud`/`iat` fallbacks.
+- F73 [API/DOCS] `middleware/jwtauth/jwx/config.go:111-134`, `middleware/jwtauth/jwx/token_store.go:309-313`: `KeySelector` is documented for per-tenant signing key selection, but `Generate` calls it with `kid=""` and no claims, so it always gets the first key and cannot choose per tenant.
+- F74 [API] `middleware/jwtauth/jwx/token_store.go:17-44`: Expiry, issuer, audience and key errors are unexported and wrapped, so callers cannot `errors.Is` them to distinguish an auth failure from a backend outage.
+- F75 [SECURITY/CONSISTENCY] `middleware/jwtauth/jwx/config.go:69-75,170-192`: `ValidateIssuer`/`ValidateAudience` default false, and setting them true with an empty issuer/audience silently skips validation.
+- F76 [CONSISTENCY] `middleware/jwtauth/jwx/token_store.go:153-167,416-432`: `WithValidate(false)` also disables jwx's `iat`-in-future check, `exp` is accepted at the exact expiry instant (`now.After`), and there is no clock-skew option.
+- F77 [SECURITY/DOCS] `middleware/jwtauth/jwx/config.go:28-38`: The JWKS story is a static `jwk.Fetch` snapshot: no cache/refresh, no HTTP client or timeout guidance, and unknown `kid` fails hard.
+- F78 [SECURITY hardening, UNVERIFIED] `middleware/jwtauth/jwx/config.go:172-192`: The default selector ignores JWK `use`/`key_ops` and the key's own `alg`. jwx checks key type against the fixed algorithm (no alg confusion), but an encryption-only or wrong-algorithm JWK can still be selected.
+- F79 [PERF] `middleware/jwtauth/jwx/token_store.go:140-160,399-412`: Every request parses the JWS twice: once with `jws.Parse` to read `kid`, then again with `jwt.ParseString`.
+- F81 [API/CONSISTENCY] `middleware/jwtauth/jwx/token_store.go:393-395`, `middleware/jwtauth/jwx/store.go:102-105`: `Close` closes the borrowed storage backend (for example a shared Redis client), breaking cache/idempotency users that share it.
+- F82 [BUG, UNVERIFIED] `middleware/jwtauth/jwx/atomic_token_store.go:90-110,132-149`: `Consume` returns true before the deferred Unlock and does not recheck `opCtx` before marker writes.
+- F83 [CONSISTENCY] `middleware/jwtauth/jwx/atomic_token_store.go:12-19`: `consumeLockTTL`, `consumeTimeout` and `consumeUnlockTimeout` duplicate core `middleware/jwtauth/adapter.go:24-28`.
+- F84 [API/CONSISTENCY] `middleware/jwtauth/jwx/atomic_token_store.go:112-149`: When `sid` is present, `Consume` revokes the whole session, invalidating every token with that session, while core's `ConsumingStore` contract says it revokes "the token identified by claims".
+- F85 [API] `middleware/jwtauth/jwx/token_store.go:94-136`, `middleware/jwtauth/jwx/atomic_token_store.go:45-62`: Constructors panic on missing key set, empty key set, missing storage, or storage without `Locker`.
+- F87 [DOCS] `middleware/jwtauth/jwx/doc.go:5-6`: The doc says behavior is the same as the previous `middleware/jwtauth` module, which now forwards here, so the statement is circular and hides known differences (RequiredClaims no-op, HS256Claims rejection, key prefixes).
+- F98 [API] `middleware/tracer/otel/tracer.go:52,85`: `NewHTTPDefault`/`NewGRPCDefault` unconditionally call `otel.SetTracerProvider`, silently overriding application instrumentation and leaking previously installed providers when called twice.
+- F99 [BUG/PERF] `middleware/tracer/otel/tracer.go:55-57,88-90`: The shutdown closure reuses the context passed at construction and swallows `provider.Shutdown` errors.
+- F100 [API/PERF] `middleware/tracer/otel/tracer.go:32-93`: Setup is a boolean insecure flag plus host:port only, with no endpoint URL, sampler, resource detectors, TLS/headers or batch options; the SDK default sampler samples every span.
+- F101 [API] `middleware/tracer/otel/tracer.go:25-27`: `New(nil)` returns a Tracer whose `Start` panics on a nil interface call.
+- F102 [PERF/API] `middleware/tracer/otel/go.mod`, `middleware/tracer/otel/tracer.go:11-16`: The adapter module imports the OTLP HTTP and gRPC exporters and the SDK, so every user of `New` (who already has a tracer) also pulls gRPC/protobuf/exporters.
+- F103 [BUG/CONSISTENCY] `middleware/compress/brotli/brotli.go:19-23`, `middleware/compress/zstd/zstd.go:18-27`, `middleware/compress/compress.go:438-450`: Both providers ignore the `level` argument passed by the core Encoder interface (`Encode(w, level)`), using only `Provider.Level`.
+- F104 [BUG/DOCS] `middleware/compress/zstd/zstd.go:23-27`, `docs/content/docs/middleware/compress/zstd.md:44-46`: The docs say other zstd levels are "rejected by the encoder", but `Encode` silently falls back to `zstd.NewWriter(w)` on error, and if that fallback errors the encoder is nil and later writes panic.
+- F105 [DOCS] `docs/content/docs/middleware/compress/brotli.md:20-45`, `docs/content/docs/middleware/compress/zstd.md:19-46`, `examples/middleware/compress/README.md:78-96`: The examples set `Config.Level: 6` next to an empty `Provider{}`, implying it controls the codec; it does not.
+- F106 [PERF, low] `middleware/compress/brotli/brotli.go:21`, `middleware/compress/zstd/zstd.go:20-26`: A new writer is allocated per response. Brotli and zstd writers carry significant buffers.
+- F107 [API] Both modules are `package compress`, requiring aliases; see section 2.
+- F108 [TEST] `middleware/compress/brotli/brotli_test.go`, `middleware/compress/zstd/zstd_test.go`: Tests explicitly pass a bogus level (`99`) and assert only that output is non-empty, so the level-ignoring behavior is codified and invisible.
+- F109 [BUG] `extensions/webtransport/server.go:43-48`, `extensions/webtransport/server.go:84-92`: `ListenAndServeTLS` delegates cert-file startup to webtransport-go, which builds `&tls.Config{}` and never sets `NextProtos`.
+- F111 [SECURITY] `extensions/websocket/server.go:12-53`, `extensions/websocket/websocket.go:14-28`: Neither the adapter nor the core interface exposes `SetReadLimit`, `SetReadDeadline` or `SetWriteDeadline`; the underlying connection is unexported.
+- F112 [SECURITY] `docs/content/docs/extensions/websocket.md:25`, `docs/content/docs/extensions/webtransport.md:34`, `examples/extensions/websocket/main.go:16`, `examples/extensions/webtransport/main.go:45`: Allow-all origin checks are taught with little or no warning. This overrides gorilla/webtransport-go's safe same-origin defaults and enables cross-site connection abuse because browsers send cookies on the handshake.
+- F113 [BUG, core] `extensions/webtransport/server.go:51-53`, `extensions/webtransport/webtransport.go:12-19`, `server.go:712-716`: Core's WebTransport interface has only `Close`; core Shutdown calls it directly, killing all sessions.
+- F114 [BUG, core] `core server.go:491-516,430-445`: Core starts HTTP/3 and WebTransport with bare `go func()`, excluded from `wg`, `serverCount` and `errCh`.
+- F115 [BUG] `extensions/autocert/manager.go:22-31`, `extensions/autocert/manager_test.go:55-61`: `New` accepts empty hostnames, and the test codifies it. Core's warm-up then returns without closing `certReady`, so HTTP/3 and WebTransport wait forever and silently never start while StartAutoTLS serves only HTTPS.
+- F116 [BUG] `extensions/autocert/manager.go:22`: `New` accepts a nil cache. autocert then never persists certificates (cacheGet returns ErrCacheMiss, cachePut is a no-op), so every restart re-issues and can hit Let's Encrypt duplicate-certificate rate limits.
+- F117 [CONSISTENCY, core] `core server.go:1004-1007`, `extensions/webtransport/server.go`: Core applies TLS options to an existing QUIC config but deliberately leaves `NextProtos`.
+- F118 [CONSISTENCY, core] `core server_altsvc.go:21-22`, `config.go:348-351`, `server.go:491-516`: Alt-Svc is derived only from `Extensions.HTTP3Server`. WebTransport-only apps get no advertisement, and registering wrappers over one shared `h3.Server` as both extensions makes core start two QUIC listeners on the same address, so one fails.
+- F120 [API] `extensions/http3/server.go:28-31`, `extensions/webtransport/server.go:28-31`, `extensions/autocert/manager.go:22`, `extensions/http3/server.go:108-116`, `extensions/webtransport/server.go:84-92`: Validation is inconsistent: webtransport `New` panics on nil, http3/autocert silently accept nil handler/empty hosts/nil cache, and `NewWithAutocert(nil)` panics on method-value creation.
+- F121 [API/SECURITY] `extensions/autocert/manager.go:16-19,22-30,44-48`: The adapter embeds `*autocert.Manager`, exposing post-construction mutation of `HostPolicy` (setting it nil re-enables arbitrary-SNI issuance) and `Cache`.
+- F122 [DOCS, core] `extensions/http3/http3.go:29-30`, `extensions/http3/doc.go:17`, `config.go:336`: Core docs claim quic-go's `http3.Server` implements `ServerWithAutocert`; it has no `ListenAndServeTLSWithAutocert`, `GetTLSConfig` or `SetTLSConfig` (confirmed against quic-go v0.66.0).
+- F123 [DOCS] `extensions/http3/server.go:95-97,108-116`, `docs/content/docs/extensions/http3.md:38`, `docs/content/docs/extensions/webtransport.md:36,52`: The adapter says an existing TLSConfig "will be used as-is", but `NewWithAutocert` cannot receive a server that already has one.
+- F124 [TEST] `extensions/http3/server_test.go:56-119`, `extensions/webtransport/server_test.go:89-133`, `extensions/websocket/server_test.go:15-46`, `extensions/autocert/manager_test.go`: HTTP/3 tests ignore returned errors and use nonexistent certs; the shutdown test is a sleep plus close with no handshake.
+- F125 [BUG] `.gitignore:1-27`, `examples/config/config.toml`, `examples/config/README.md:13-25`: `.gitignore` ignores everything and whitelists only selected extensions; it does not whitelist `*.toml`.
+- F126 [TEST/CI] `.github/workflows/test.yaml:25`, `.github/workflows/lint.yaml:32`, `.github/workflows/codeql.yaml:50`: The unit test matrix excludes examples; lint and CodeQL do include their directories, so examples are compiled/linted but never run.
+- F127 [DOCS] `github.com/alexferl/zerohttp-contrib`, `alexferl.github.io/zerohttp`, `README.md:1,5,12,30`, `docs/hugo.toml:1,37,46,50,55`, `.github/workflows/release.yaml:63`: All install paths, badges, pkg.go.dev links, API references, edit URLs, menu links and the release module check point at the old GitHub org and site.
+- F128 [DOCS] `docs/content/docs/config.md:117-123,137-143,147-149`, `docs/content/docs/storage/redis.md:44,54`, `docs/content/docs/middleware/idempotency/redis.md:46`, `docs/content/docs/middleware/ratelimit/redis.md:57`, `docs/content/docs/middleware/compress/zstd.md:44-46`, `docs/content/docs/sse/redis.md:62,115-126`: The docs contain the false behavior claims detailed in sections 1, 3, 4 and 6 (JSON env for getters, token-owned locks, idempotency `storage.Locker`, ratelimit expiry, zstd level rejection, SSE `OnError` ownership, replay dedup).
+- F129 [DOCS] `docs/content/docs/*/_index.md`, `README.md`: Docs say every directory is an independent module and the shim modules remain available.
+- F130 [CI] `.github/workflows/test.yaml:52,146`, `Makefile:29,64`: `gotest.tools/gotestsum@latest` and `govulncheck@latest` are executed in CI/local with repository token access.
+- F131 [CI] `.github/workflows/test.yaml:90-146`: Only `sse/redis` has a real-Redis integration job. The storage, cache, idempotency and ratelimit modules are mock-only, and the Redis Cluster job is not reused.
+- F132 [CI] `.github/workflows/codeql.yaml:45-52`, `lint.yaml:54`, `test.yaml:48,93`, `release.yaml:38`: Five separate steps across four workflows delete `go.work` to avoid a missing sibling checkout.
+- F133 [CI/RELEASE] `.github/workflows/test.yaml:60-78`, `coverage`: Coverage artifacts are produced for each OS and module, but only ubuntu artifacts matching `coverage-ubuntu-latest-1.27.x-*` are merged.
+- F134 [CONSISTENCY] `.golangci.yml:1-4`: Only the gofumpt formatter is configured. For security-sensitive modules (JWT, Redis, autocert, TLS extensions) the default lint set is thin.
+- F135 [DOCS/API] `CONTRIBUTING.md`, `SECURITY.md`, `CODEOWNERS`: A multi-module project with security-sensitive adapters has no documented contribution, security reporting or review ownership process.
+- F136 [DOCS, low] `examples/README.md`, `examples/*/README.md`: Example READMEs still show old import paths, per-module run instructions, and Redis `docker run ...
+- F144 [DOCS] `docs/content/_index.md:30`, `docs/content/docs/examples.md:6`, `examples/README.md:9-36`: Docs say every module has a runnable example, but there is no `examples/storage/redis`, and the examples README omits the existing `sse/redis` example.
+- F145 [API] The README recommends the leaf modules (`middleware/cache/redis`, `compress/brotli`, `compress/zstd`, `idempotency/redis`, `jwtauth/jwx`, `ratelimit/redis`, `tracer/otel`, `sse/redis`, `storage/redis`) while every leaf is tagged only v0.1.0 and the deprecated shims are the v1.x modules.
+- F147 [CONSISTENCY, low] There are 143 tags for 23 tagged library modules. All tag prefixes map to directories containing go.mod, and every declared module path matches its tag prefix; there are no orphan or wrong-prefix tags.
+
+## B.7 (0 candidates)
+
+None. All entries are assigned to P0, P1, or the migration.
+
+## Addressed by the v2 migration without a checklist entry
+
+- F16: Go requires a `/vN` suffix for major version N >= 2. Tagging `v2.0.0` on `go.zerohttp.dev/zerohttp` or on any `go.zerohttp.dev/contrib/...` path without `/v2` is rejected by the module proxy ("module path must match major version").
+- F17: `go.mod:3`, `go.work:1`, `docs/go.mod:3`, `go.mod:3`: The root module declares `go 1.25.0`; every library and example module declares `go 1.27.0`; the docs module declares `go 1.27.4`; `go.work` declares `go 1.27.0`.
+- F18: `go.mod`: Every module requires zerohttp v1.7.0 except `sse/redis` and `examples/sse/redis`, which require v1.9.1.
+- F19: `go.mod`: This is a large maintenance surface: 957 lines of go.sum, five `rm go.work` steps across four workflows, a release for each module, and many dependency pins to keep aligned.
+- F20: `go.work`, `go.work.sum`, `.github/workflows/{test,lint,codeql,release}.yaml`: A committed `go.work` replaces core with `../zerohttp`, a sibling checkout that does not exist in CI or in a fresh clone.
+- F21: `middleware/{cache,compress,idempotency,jwtauth,ratelimit,tracer}/shim.go`, `storage/shim.go`: Seven deprecated forwarding modules duplicate the leaf modules, add tags and release jobs, and have subtle default-copy differences (for example the shims copy `DefaultConfig` into a mutable var while the leaves already apply defaults, so mutating one does not affect the other; the storage shim exposes no default var at all).
+- F22: `go.mod:1`, `doc.go`: The root module has no tags, is not importable through a versioned `go get`, and contains only package documentation.
+- F26: Sixteen example modules, each with its own go.mod, go.sum and replace directives, none tagged, none released, and the config example's config.toml is not tracked (section 8).
+- F27: `README.md`, `docs/content/docs/_index.md`: Both say each directory is an independent module and describe the shim modules as still available.
+- F45: `middleware/{cache,idempotency,ratelimit}/shim.go`, `storage/shim.go`: The shims copy defaults into mutable package vars and inject them when no config is passed, while the leaves already apply defaults; mutating a shim default and calling `NewRedisStore(Config{})` produces different results.
+- F86: `middleware/jwtauth/shim.go:26-27,45-52`: `DefaultStorageAdapterConfig` is copied by value, so mutating either the legacy or leaf var silently diverges; `NewStorageAdapter` reimplements default handling instead of forwarding `cfg...`.
+- F137: `docs/go.mod:3`: Docs module go 1.27.4, workspace 1.27.0, everything else 1.27.0. Not a build break today because docs is outside the workspace, but it is another version to track.
+- F138: `Makefile:35,38`: Both module-discovery expressions include `./docs`, which is deliberately absent from `go.work`.
+- F139: `Makefile:86,92,95`, `docs/go.mod:5`: `make tidy` and `make update-deps` run `go mod tidy` in docs, which removes the `github.com/imfing/hextra` requirement and its go.sum entries.
+- F141: `examples/*/go.mod`: Examples pin stale sibling versions: adapters/huma, adapters/zerolog and all extension examples require v1.0.1 while the latest tag is v1.0.5 (the Redis/JWX/OTel leaves are at their current v0.1.0).
+- F142: `examples/extensions/webtransport_autocert/main.go:48-57`: The example creates an `http3.Server`, wraps it with the WebTransport adapter, and never calls `webtransport.ConfigureHTTP3Server(h3)`.
+- F146: `.github/workflows/test.yaml:60-78,161-175`, `Makefile:72-73`: Coverage artifacts are uploaded for both macOS and Ubuntu, but only Ubuntu artifacts matching the literal pattern `coverage-ubuntu-latest-1.27.x-*` are downloaded and merged; macOS coverage is wasted.

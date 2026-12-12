@@ -33,6 +33,7 @@ type Config struct {
 	Weak *bool
 
 	// MaxBufferSize is the maximum response body size to buffer for ETag generation.
+	// A negative value buffers without limit. Zero uses the default.
 	// Default: 1MB
 	MaxBufferSize int64
 

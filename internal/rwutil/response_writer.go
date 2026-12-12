@@ -128,35 +128,6 @@ func (rw *ResponseWriter) ReadFrom(r io.Reader) (int64, error) {
 	return io.Copy(struct{ io.Writer }{rw}, r)
 }
 
-// FlusherResponseWriter wraps ResponseWriter and implements http.Flusher.
-// Use this when the underlying ResponseWriter may support flushing.
-type FlusherResponseWriter struct {
-	*ResponseWriter
-	flusher http.Flusher
-}
-
-// NewFlusherResponseWriter creates a new FlusherResponseWriter.
-// It checks if the underlying writer implements http.Flusher.
-func NewFlusherResponseWriter(w http.ResponseWriter) *FlusherResponseWriter {
-	rw := NewResponseWriter(w)
-	var flusher http.Flusher
-	if f, ok := w.(http.Flusher); ok {
-		flusher = f
-	}
-	return &FlusherResponseWriter{
-		ResponseWriter: rw,
-		flusher:        flusher,
-	}
-}
-
-// Flush implements http.Flusher. If the underlying ResponseWriter does not
-// support flushing, this is a no-op.
-func (frw *FlusherResponseWriter) Flush() {
-	if frw.flusher != nil {
-		frw.flusher.Flush()
-	}
-}
-
 // Ensure interface compliance at compile time.
 var (
 	_ http.ResponseWriter                       = (*ResponseWriter)(nil)
@@ -165,8 +136,4 @@ var (
 	_ http.Pusher                               = (*ResponseWriter)(nil)
 	_ io.ReaderFrom                             = (*ResponseWriter)(nil)
 	_ interface{ Unwrap() http.ResponseWriter } = (*ResponseWriter)(nil)
-	_ http.Flusher                              = (*FlusherResponseWriter)(nil)
-	_ http.Hijacker                             = (*FlusherResponseWriter)(nil)
-	_ http.Pusher                               = (*FlusherResponseWriter)(nil)
-	_ io.ReaderFrom                             = (*FlusherResponseWriter)(nil)
 )
