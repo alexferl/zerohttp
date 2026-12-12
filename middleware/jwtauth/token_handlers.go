@@ -3,37 +3,92 @@ package jwtauth
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
-	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/log"
-	"go.zerohttp.dev/zerohttp/v2/problem"
 )
 
+// maxTokenRequestBytes bounds the JSON body accepted by the token handlers.
+// Refresh tokens are small; anything larger is a malformed or hostile request.
+const maxTokenRequestBytes int64 = 64 << 10
+
 // refreshTokenFromRequest reads the refresh token from the request body, or
-// from the refresh cookie when cookies are enabled.
-func refreshTokenFromRequest(r *http.Request, cfg Config) string {
+// from the refresh cookie when cookies are enabled. It also reports whether
+// the token came from the cookie, so callers can require a same-site request.
+func refreshTokenFromRequest(w http.ResponseWriter, r *http.Request, cfg Config) (string, bool, error) {
 	if r.Body != nil {
 		var req struct {
 			RefreshToken string `json:"refresh_token"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err == nil && req.RefreshToken != "" {
-			return req.RefreshToken
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTokenRequestBytes))
+		err := decoder.Decode(&req)
+		if err == nil && req.RefreshToken != "" {
+			return req.RefreshToken, false, nil
+		}
+		if maxBytesErr, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			return "", false, maxBytesErr
 		}
 	}
 
 	if cfg.Cookie.Enabled {
-		name := cfg.Cookie.RefreshName
-		if name == "" {
-			name = DefaultCookieConfig().RefreshName
-		}
+		name := cfg.Cookie.withDefaults().RefreshName
 		if cookie, err := r.Cookie(name); err == nil && cookie.Value != "" {
-			return cookie.Value
+			return cookie.Value, true, nil
 		}
 	}
 
-	return ""
+	return "", false, nil
+}
+
+// sameSiteRequest reports whether a cookie-authenticated token request
+// originates from the same site. Browsers send Sec-Fetch-Site or Origin on
+// cross-site POSTs; when neither is present, older clients are allowed.
+func sameSiteRequest(r *http.Request) bool {
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))) {
+	case "cross-site":
+		return false
+	case "same-origin", "same-site", "none":
+		return true
+	}
+
+	origin := r.Header.Get(httpx.HeaderOrigin)
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return normalizeHost(u.Host) == normalizeHost(r.Host)
+}
+
+// normalizeHost lowercases a host and drops a default HTTP or HTTPS port so
+// the Origin header can be compared with the request Host.
+func normalizeHost(hostport string) string {
+	hostport = strings.ToLower(strings.TrimSpace(hostport))
+	if host, port, err := net.SplitHostPort(hostport); err == nil {
+		if port == "80" || port == "443" {
+			return host
+		}
+		return net.JoinHostPort(host, port)
+	}
+	return strings.TrimSuffix(hostport, ".")
+}
+
+// setTokenResponseHeaders prevents caches from storing token responses.
+func setTokenResponseHeaders(w http.ResponseWriter) {
+	w.Header().Set(httpx.HeaderCacheControl, "no-store")
+	w.Header().Set(httpx.HeaderPragma, "no-cache")
+}
+
+// handleTokenError renders a token handler error through the configured
+// ErrorHandler, matching the middleware failure path.
+func handleTokenError(w http.ResponseWriter, r *http.Request, cfg Config, jwtErr *AuthError) {
+	handleJWTError(w, r, jwtErr, cfg.ErrorHandler)
 }
 
 // tokenHandlerRequest parses and validates the refresh token from the request
@@ -42,20 +97,36 @@ func refreshTokenFromRequest(r *http.Request, cfg Config) string {
 // minting the replacement pair.
 func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (map[string]any, bool) {
 	if r.Method != http.MethodPost {
-		detail := problem.NewDetail(http.StatusMethodNotAllowed, "Method not allowed")
-		_ = detail.RenderAuto(w, r)
+		w.Header().Set(httpx.HeaderAllow, http.MethodPost)
+		handleTokenError(w, r, cfg, &AuthError{
+			Title:  "Method Not Allowed",
+			Status: http.StatusMethodNotAllowed,
+			Detail: "Method not allowed",
+		})
 		return nil, false
 	}
 
 	validator := cfg.validator()
 	if validator == nil {
-		writeJWTError(w, r, errTokenStoreNotConfigured)
+		handleTokenError(w, r, cfg, errTokenStoreNotConfigured)
 		return nil, false
 	}
 
-	refreshToken := refreshTokenFromRequest(r, cfg)
+	refreshToken, fromCookie, err := refreshTokenFromRequest(w, r, cfg)
+	if err != nil {
+		handleTokenError(w, r, cfg, &AuthError{
+			Title:  "Request Body Too Large",
+			Status: http.StatusRequestEntityTooLarge,
+			Detail: "request body exceeds the token request limit",
+		})
+		return nil, false
+	}
+	if fromCookie && !sameSiteRequest(r) {
+		handleTokenError(w, r, cfg, errCrossSiteRequest)
+		return nil, false
+	}
 	if refreshToken == "" {
-		writeJWTError(w, r, &AuthError{
+		handleTokenError(w, r, cfg, &AuthError{
 			Title:  "Missing Refresh Token",
 			Status: http.StatusUnprocessableEntity,
 			Detail: "refresh_token is required",
@@ -65,7 +136,7 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (ma
 
 	claims, err := validator.Validate(r.Context(), refreshToken)
 	if err != nil {
-		writeJWTError(w, r, errInvalidToken)
+		handleTokenError(w, r, cfg, errInvalidToken)
 		return nil, false
 	}
 
@@ -73,17 +144,17 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (ma
 	// non-map result is unusable and must not authenticate.
 	normalizedClaims := normalizeClaims(claims)
 	if normalizedClaims == nil {
-		writeJWTError(w, r, errInvalidToken)
+		handleTokenError(w, r, cfg, errInvalidToken)
 		return nil, false
 	}
 
 	if expirationFromClaims(normalizedClaims).IsZero() {
-		writeJWTError(w, r, errMissingExpiration)
+		handleTokenError(w, r, cfg, errMissingExpiration)
 		return nil, false
 	}
 
 	if tokenType := getStringClaim(normalizedClaims, JWTClaimType); tokenType != TokenTypeRefresh {
-		writeJWTError(w, r, &AuthError{
+		handleTokenError(w, r, cfg, &AuthError{
 			Title:  "Invalid Token Type",
 			Status: http.StatusUnprocessableEntity,
 			Detail: "Provided token is not a refresh token",
@@ -100,14 +171,14 @@ func tokenHandlerRequest(w http.ResponseWriter, r *http.Request, cfg Config) (ma
 func consumeRefreshToken(w http.ResponseWriter, r *http.Request, cfg Config, claims map[string]any) bool {
 	revoker := cfg.revoker()
 	if revoker == nil {
-		writeJWTError(w, r, errTokenRevokerNotConfigured)
+		handleTokenError(w, r, cfg, errTokenRevokerNotConfigured)
 		return false
 	}
 	if consumer, ok := revoker.(ConsumingStore); ok {
 		consumed, err := consumer.Consume(r.Context(), claims)
 		if err != nil {
 			if errors.Is(err, ErrTokenNotConsumable) {
-				writeJWTError(w, r, &AuthError{
+				handleTokenError(w, r, cfg, &AuthError{
 					Title:  "Invalid Refresh Token",
 					Status: http.StatusUnprocessableEntity,
 					Detail: "refresh token cannot be consumed",
@@ -115,15 +186,15 @@ func consumeRefreshToken(w http.ResponseWriter, r *http.Request, cfg Config, cla
 				return false
 			}
 			if errors.Is(err, ErrConsumeInProgress) {
-				writeJWTError(w, r, errConsumeInProgress)
+				handleTokenError(w, r, cfg, errConsumeInProgress)
 				return false
 			}
 			log.FromContext(r.Context()).Error("JWT token consumption failed", "error", err)
-			writeJWTError(w, r, errConsumptionFailed)
+			handleTokenError(w, r, cfg, errConsumptionFailed)
 			return false
 		}
 		if !consumed {
-			writeJWTError(w, r, &AuthError{
+			handleTokenError(w, r, cfg, &AuthError{
 				Title:  "Token Revoked",
 				Status: http.StatusUnauthorized,
 				Detail: "token has been revoked",
@@ -136,11 +207,11 @@ func consumeRefreshToken(w http.ResponseWriter, r *http.Request, cfg Config, cla
 	revoked, err := revoker.IsRevoked(r.Context(), deepCopyMap(claims))
 	if err != nil {
 		log.FromContext(r.Context()).Error("JWT revocation check failed", "error", err)
-		writeJWTError(w, r, errRevocationCheckFailed)
+		handleTokenError(w, r, cfg, errRevocationCheckFailed)
 		return false
 	}
 	if revoked {
-		writeJWTError(w, r, &AuthError{
+		handleTokenError(w, r, cfg, &AuthError{
 			Title:  "Token Revoked",
 			Status: http.StatusUnauthorized,
 			Detail: "token has been revoked",
@@ -150,7 +221,7 @@ func consumeRefreshToken(w http.ResponseWriter, r *http.Request, cfg Config, cla
 
 	if err := revoker.Revoke(r.Context(), claims); err != nil {
 		log.FromContext(r.Context()).Error("JWT token revocation failed", "error", err)
-		writeJWTError(w, r, errRevocationFailed)
+		handleTokenError(w, r, cfg, errRevocationFailed)
 		return false
 	}
 
@@ -168,13 +239,13 @@ func buildRefreshClaims(w http.ResponseWriter, r *http.Request, cfg Config, clai
 		hooked, err := cfg.RefreshClaims(r.Context(), deepCopyMap(claims))
 		if err != nil {
 			log.FromContext(r.Context()).Error("JWT refresh claims hook failed", "error", err)
-			writeJWTError(w, r, errRefreshClaimsFailed)
+			handleTokenError(w, r, cfg, errRefreshClaimsFailed)
 			return nil, false
 		}
 		nextClaims = normalizeClaims(hooked)
 		if nextClaims == nil {
 			log.FromContext(r.Context()).Error("JWT refresh claims hook returned unusable claims")
-			writeJWTError(w, r, errRefreshClaimsFailed)
+			handleTokenError(w, r, cfg, errRefreshClaimsFailed)
 			return nil, false
 		}
 	}
@@ -186,7 +257,7 @@ func buildRefreshClaims(w http.ResponseWriter, r *http.Request, cfg Config, clai
 
 	jti, err := generateJTI()
 	if err != nil {
-		writeJWTError(w, r, errTokenGenerationFailed)
+		handleTokenError(w, r, cfg, errTokenGenerationFailed)
 		return nil, false
 	}
 	nextClaims[JWTClaimJWTID] = jti
@@ -210,12 +281,12 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 
 		generator := cfg.generator()
 		if generator == nil {
-			writeJWTError(w, r, errTokenGeneratorNotConfigured)
+			handleTokenError(w, r, cfg, errTokenGeneratorNotConfigured)
 			return
 		}
 		revoker := cfg.revoker()
 		if revoker == nil {
-			writeJWTError(w, r, errTokenRevokerNotConfigured)
+			handleTokenError(w, r, cfg, errTokenRevokerNotConfigured)
 			return
 		}
 
@@ -227,12 +298,12 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 		if err != nil {
 			if _, atomic := revoker.(ConsumingStore); !atomic {
 				log.FromContext(r.Context()).Error("JWT revocation check failed", "error", err)
-				writeJWTError(w, r, errRevocationCheckFailed)
+				handleTokenError(w, r, cfg, errRevocationCheckFailed)
 				return
 			}
 			log.FromContext(r.Context()).Warn("JWT revocation pre-check failed", "error", err)
 		} else if revoked {
-			writeJWTError(w, r, &AuthError{
+			handleTokenError(w, r, cfg, &AuthError{
 				Title:  "Token Revoked",
 				Status: http.StatusUnauthorized,
 				Detail: "token has been revoked",
@@ -249,15 +320,9 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 			return
 		}
 
-		accessToken, err := GenerateAccessToken(r, pairClaims, cfg)
+		accessToken, refreshToken, err := GenerateTokenPair(r, pairClaims, cfg)
 		if err != nil {
-			writeJWTError(w, r, errTokenGeneratorNotConfigured)
-			return
-		}
-
-		refreshToken, err := GenerateRefreshToken(r, pairClaims, cfg)
-		if err != nil {
-			writeJWTError(w, r, errTokenGeneratorNotConfigured)
+			handleTokenError(w, r, cfg, errTokenGeneratorNotConfigured)
 			return
 		}
 
@@ -273,72 +338,22 @@ func RefreshTokenHandler(cfg Config) http.HandlerFunc {
 			expiresIn = DefaultConfig().AccessTokenTTL
 		}
 
-		// Set both cookies if enabled (access token with Path: /, refresh token with RefreshPath)
+		// Set both cookies if enabled. The helpers honor Cookie.MaxAge and
+		// apply the documented Secure, HttpOnly, and SameSite defaults.
 		if cfg.Cookie.Enabled {
-			cookieCfg := cfg.Cookie
-			if cookieCfg.Name == "" {
-				cookieCfg.Name = DefaultCookieConfig().Name
-			}
-
-			// Access token cookie with Path: /
-			accessTTL := cfg.AccessTokenTTL
-			if accessTTL == 0 {
-				accessTTL = DefaultConfig().AccessTokenTTL
-			}
-			accessPath := cookieCfg.Path
-			if accessPath == "" {
-				accessPath = DefaultCookieConfig().Path
-			}
-			accessCookie := &http.Cookie{
-				Name:     cookieCfg.Name,
-				Value:    accessToken,
-				Path:     accessPath,
-				Domain:   cookieCfg.Domain,
-				MaxAge:   int(accessTTL.Seconds()),
-				Secure:   zconfig.OrDefault(cookieCfg.Secure, true),
-				HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
-				SameSite: cookieCfg.SameSite,
-			}
-			// Secure defaults to true; it can be disabled explicitly for local
-			// HTTP development, so the unconditional check reports a false
-			// positive here.
-			// codeql[go/cookie-secure-not-set]
-			http.SetCookie(w, accessCookie)
-
-			// Refresh token cookie with RefreshPath
-			refreshTTL := cfg.RefreshTokenTTL
-			if refreshTTL == 0 {
-				refreshTTL = DefaultConfig().RefreshTokenTTL
-			}
-			refreshPath := cookieCfg.RefreshPath
-			if refreshPath == "" {
-				refreshPath = DefaultCookieConfig().RefreshPath
-			}
-			refreshName := cookieCfg.RefreshName
-			if refreshName == "" {
-				refreshName = DefaultCookieConfig().RefreshName
-			}
-			refreshCookie := &http.Cookie{
-				Name:     refreshName,
-				Value:    refreshToken,
-				Path:     refreshPath,
-				Domain:   cookieCfg.Domain,
-				MaxAge:   int(refreshTTL.Seconds()),
-				Secure:   zconfig.OrDefault(cookieCfg.Secure, true),
-				HttpOnly: zconfig.OrDefault(cookieCfg.HttpOnly, true),
-				SameSite: cookieCfg.SameSite,
-			}
-			// codeql[go/cookie-secure-not-set]
-			http.SetCookie(w, refreshCookie)
+			SetCookie(w, accessToken, cfg)
+			SetRefreshCookie(w, refreshToken, cfg)
 		}
 
 		// Cookie-only mode keeps the tokens out of the response body, where
 		// JavaScript could read them. It is only meaningful with cookies on.
 		if cfg.Cookie.Enabled && cfg.CookieOnly {
+			setTokenResponseHeaders(w)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 
+		setTokenResponseHeaders(w)
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -363,23 +378,39 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 	validateTokenTTLs(cfg)
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			detail := problem.NewDetail(http.StatusMethodNotAllowed, "Method not allowed")
-			_ = detail.RenderAuto(w, r)
+			w.Header().Set(httpx.HeaderAllow, http.MethodPost)
+			handleTokenError(w, r, cfg, &AuthError{
+				Title:  "Method Not Allowed",
+				Status: http.StatusMethodNotAllowed,
+				Detail: "Method not allowed",
+			})
 			return
 		}
 
 		validator := cfg.validator()
 		revoker := cfg.revoker()
 		if validator == nil {
-			writeJWTError(w, r, errTokenStoreNotConfigured)
+			handleTokenError(w, r, cfg, errTokenStoreNotConfigured)
 			return
 		}
 		if revoker == nil {
-			writeJWTError(w, r, errTokenRevokerNotConfigured)
+			handleTokenError(w, r, cfg, errTokenRevokerNotConfigured)
 			return
 		}
 
-		token := refreshTokenFromRequest(r, cfg)
+		token, fromCookie, err := refreshTokenFromRequest(w, r, cfg)
+		if err != nil {
+			handleTokenError(w, r, cfg, &AuthError{
+				Title:  "Request Body Too Large",
+				Status: http.StatusRequestEntityTooLarge,
+				Detail: "request body exceeds the token request limit",
+			})
+			return
+		}
+		if fromCookie && !sameSiteRequest(r) {
+			handleTokenError(w, r, cfg, errCrossSiteRequest)
+			return
+		}
 		if token == "" {
 			// Do not clear cookies here: without a token this may be a
 			// cross-site request. A real client with stale cookies presents
@@ -411,7 +442,7 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 					// able to record it. Do not report success on failure.
 					if revErr := revoker.Revoke(r.Context(), normalizedClaims); revErr != nil {
 						log.FromContext(r.Context()).Error("JWT token revocation failed", "error", revErr)
-						writeJWTError(w, r, errRevocationFailed)
+						handleTokenError(w, r, cfg, errRevocationFailed)
 						return
 					}
 					clearAuthCookies(w, cfg)
@@ -419,11 +450,11 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 					return
 				}
 				if errors.Is(err, ErrConsumeInProgress) {
-					writeJWTError(w, r, errConsumeInProgress)
+					handleTokenError(w, r, cfg, errConsumeInProgress)
 					return
 				}
 				log.FromContext(r.Context()).Error("JWT token consumption failed", "error", err)
-				writeJWTError(w, r, errConsumptionFailed)
+				handleTokenError(w, r, cfg, errConsumptionFailed)
 				return
 			}
 			clearAuthCookies(w, cfg)
@@ -434,7 +465,7 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 		revoked, err := revoker.IsRevoked(r.Context(), normalizedClaims)
 		if err != nil {
 			log.FromContext(r.Context()).Error("JWT revocation check failed", "error", err)
-			writeJWTError(w, r, errRevocationCheckFailed)
+			handleTokenError(w, r, cfg, errRevocationCheckFailed)
 			return
 		}
 		if revoked {
@@ -446,7 +477,7 @@ func LogoutTokenHandler(cfg Config) http.HandlerFunc {
 		if err := revoker.Revoke(r.Context(), normalizedClaims); err != nil {
 			// Leave cookies in place so the client can retry logout.
 			log.FromContext(r.Context()).Error("JWT token revocation failed", "error", err)
-			writeJWTError(w, r, errRevocationFailed)
+			handleTokenError(w, r, cfg, errRevocationFailed)
 			return
 		}
 
