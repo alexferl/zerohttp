@@ -213,19 +213,19 @@ logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
 
 Change the level at runtime with `level.Set(...)`.
 
-### Middleware constructors
+### Middleware logging
 
-`recover.Config` and `requestlogger.Config` now have a `Logger *slog.Logger`
-field. The constructors take only configuration, and a nil logger uses
+`recover`, `requestlogger`, and `timeout` no longer accept a logger in their
+configuration. They use the request-scoped logger from `log.FromContext`,
+which the server populates from `Config.Logger`. Standalone use falls back to
 `slog.Default()`:
 
 ```go
-app.Use(recover.New(recover.Config{Logger: logger}))
-app.Use(requestlogger.New(requestlogger.Config{Logger: logger}))
+app.Use(recover.New())
+app.Use(requestlogger.New())
 ```
 
-When the middleware is installed by `zh.New`, the server's configured logger is
-used automatically.
+Configure logging once on the server instead of per middleware.
 
 ### Router configuration and logging
 

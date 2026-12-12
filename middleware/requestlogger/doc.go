@@ -12,7 +12,6 @@
 //
 //	// Custom configuration
 //	app.Use(requestlogger.New(requestlogger.Config{
-//	    Logger: logger,
 //	    Fields: []requestlogger.LogField{
 //	        requestlogger.FieldMethod,
 //	        requestlogger.FieldPath,

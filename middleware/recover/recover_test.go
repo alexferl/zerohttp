@@ -17,7 +17,12 @@ import (
 
 func newCaptureLogger() (*slogtest.Handler, *slog.Logger) {
 	handler := slogtest.New()
-	return handler, handler.Logger()
+	logger := handler.Logger()
+	// The middleware reads the request-scoped logger, falling back to
+	// slog.Default when the request carries none. Tests set the default so
+	// they can assert log output without wrapping every request.
+	slog.SetDefault(logger)
+	return handler, logger
 }
 
 func panicHandler(panicValue any) http.Handler {
@@ -34,8 +39,8 @@ func normalHandler() http.Handler {
 }
 
 func TestRecover_NoPanic(t *testing.T) {
-	capture, logger := newCaptureLogger()
-	handler := New(Config{Logger: logger})(normalHandler())
+	capture, _ := newCaptureLogger()
+	handler := New()(normalHandler())
 	req := zhtest.NewRequest(http.MethodGet, "/").Build()
 	w := zhtest.Serve(handler, req)
 
@@ -44,9 +49,9 @@ func TestRecover_NoPanic(t *testing.T) {
 }
 
 func TestRecover_WithPanic(t *testing.T) {
-	capture, logger := newCaptureLogger()
+	capture, _ := newCaptureLogger()
 	panicMsg := "test panic"
-	handler := New(Config{Logger: logger})(panicHandler(panicMsg))
+	handler := New()(panicHandler(panicMsg))
 	req := zhtest.NewRequest(http.MethodGet, "/").WithHeader("X-Request-Id", "test-req-123").Build()
 	w := zhtest.Serve(handler, req)
 
@@ -62,8 +67,8 @@ func TestRecover_WithPanic(t *testing.T) {
 }
 
 func TestRecover_HTTPAbortHandler(t *testing.T) {
-	_, logger := newCaptureLogger()
-	handler := New(Config{Logger: logger})(panicHandler(http.ErrAbortHandler))
+	newCaptureLogger()
+	handler := New()(panicHandler(http.ErrAbortHandler))
 	req := zhtest.NewRequest(http.MethodGet, "/").Build()
 	defer func() {
 		r := recover()
@@ -74,8 +79,8 @@ func TestRecover_HTTPAbortHandler(t *testing.T) {
 }
 
 func TestRecover_UpgradeConnection(t *testing.T) {
-	capture, logger := newCaptureLogger()
-	handler := New(Config{Logger: logger})(panicHandler("websocket panic"))
+	capture, _ := newCaptureLogger()
+	handler := New()(panicHandler("websocket panic"))
 	req := zhtest.NewRequest(http.MethodGet, "/").
 		WithHeader("Connection", "keep-alive, Upgrade").
 		WithHeader("Upgrade", "websocket").
@@ -124,9 +129,8 @@ func TestRecover_NegativeStackSizePanics(t *testing.T) {
 }
 
 func TestRecover_UsesRequestIDFromContext(t *testing.T) {
-	capture, logger := newCaptureLogger()
+	capture, _ := newCaptureLogger()
 	recoverMw := New(Config{
-		Logger:           logger,
 		EnableStackTrace: new(false),
 	})(panicHandler("boom"))
 
@@ -150,9 +154,8 @@ func TestRecover_UsesRequestIDFromContext(t *testing.T) {
 }
 
 func TestRecover_CustomConfig(t *testing.T) {
-	capture, logger := newCaptureLogger()
+	capture, _ := newCaptureLogger()
 	handler := New(Config{
-		Logger:           logger,
 		StackSize:        1024,
 		EnableStackTrace: new(true),
 	})(panicHandler("custom config panic"))
@@ -167,9 +170,8 @@ func TestRecover_CustomConfig(t *testing.T) {
 }
 
 func TestRecover_DisabledStackTrace(t *testing.T) {
-	capture, logger := newCaptureLogger()
+	capture, _ := newCaptureLogger()
 	handler := New(Config{
-		Logger:           logger,
 		StackSize:        4096,
 		EnableStackTrace: new(false),
 	})(panicHandler("no stack panic"))
@@ -183,9 +185,8 @@ func TestRecover_DisabledStackTrace(t *testing.T) {
 }
 
 func TestRecover_InvalidStackSize(t *testing.T) {
-	capture, logger := newCaptureLogger()
+	capture, _ := newCaptureLogger()
 	handler := New(Config{
-		Logger:           logger,
 		StackSize:        0,
 		EnableStackTrace: new(true),
 	})(panicHandler("invalid stack size"))
@@ -200,9 +201,9 @@ func TestRecover_InvalidStackSize(t *testing.T) {
 }
 
 func TestRecover_ErrorValue(t *testing.T) {
-	capture, logger := newCaptureLogger()
+	capture, _ := newCaptureLogger()
 	testError := errors.New("test error panic")
-	handler := New(Config{Logger: logger})(panicHandler(testError))
+	handler := New()(panicHandler(testError))
 	req := zhtest.NewRequest(http.MethodGet, "/").Build()
 	zhtest.Serve(handler, req)
 
@@ -213,9 +214,9 @@ func TestRecover_ErrorValue(t *testing.T) {
 }
 
 func TestRecover_StringPanic(t *testing.T) {
-	capture, logger := newCaptureLogger()
+	capture, _ := newCaptureLogger()
 	panicMsg := "string panic message"
-	handler := New(Config{Logger: logger})(panicHandler(panicMsg))
+	handler := New()(panicHandler(panicMsg))
 	req := zhtest.NewRequest(http.MethodGet, "/").Build()
 	zhtest.Serve(handler, req)
 
@@ -233,9 +234,8 @@ func TestDefaultRecoverConfig(t *testing.T) {
 }
 
 func TestRecover_MultipleOptions(t *testing.T) {
-	capture, logger := newCaptureLogger()
+	capture, _ := newCaptureLogger()
 	handler := New(Config{
-		Logger:           logger,
 		StackSize:        1024,
 		EnableStackTrace: new(true),
 	})(panicHandler("multiple options"))
@@ -250,9 +250,9 @@ func TestRecover_MultipleOptions(t *testing.T) {
 }
 
 func TestRecover_PanicFieldLogging(t *testing.T) {
-	capture, logger := newCaptureLogger()
+	capture, _ := newCaptureLogger()
 	panicValue := "test panic for field check"
-	handler := New(Config{Logger: logger})(panicHandler(panicValue))
+	handler := New()(panicHandler(panicValue))
 	req := zhtest.NewRequest(http.MethodGet, "/").Build()
 	zhtest.Serve(handler, req)
 
@@ -263,9 +263,9 @@ func TestRecover_PanicFieldLogging(t *testing.T) {
 }
 
 func TestRecover_NonHandlerError(t *testing.T) {
-	capture, logger := newCaptureLogger()
+	capture, _ := newCaptureLogger()
 	// Regular panic (not a handler error wrapper)
-	handler := New(Config{Logger: logger})(panicHandler("random panic"))
+	handler := New()(panicHandler("random panic"))
 
 	// Test JSON response with Accept header
 	req := zhtest.NewRequest(http.MethodGet, "/").WithHeader("Accept", "application/json").Build()
@@ -286,8 +286,8 @@ func TestRecover_NonHandlerError(t *testing.T) {
 	zhtest.AssertTrue(t, strings.Contains(body, `"title":"Internal Server Error"`))
 
 	// Test JSON response without Accept header (defaults to JSON)
-	_, logger = newCaptureLogger() // Reset logger
-	handler = New(Config{Logger: logger})(panicHandler("random panic"))
+	newCaptureLogger() // Reset logger
+	handler = New()(panicHandler("random panic"))
 	req = zhtest.NewRequest(http.MethodGet, "/").Build()
 	w = zhtest.Serve(handler, req)
 
@@ -297,8 +297,8 @@ func TestRecover_NonHandlerError(t *testing.T) {
 
 func TestRecover_Metrics(t *testing.T) {
 	reg := metrics.NewRegistry()
-	_, logger := newCaptureLogger()
-	mw := New(Config{Logger: logger})
+	newCaptureLogger()
+	mw := New()
 
 	// Wrap with metrics middleware to provide registry in context
 	metricsMw := metrics.NewMiddleware(metrics.Config{
@@ -328,7 +328,7 @@ func TestRecover_Metrics(t *testing.T) {
 }
 
 func TestRecover_CustomRequestIDHeader(t *testing.T) {
-	capture, logger := newCaptureLogger()
+	capture, _ := newCaptureLogger()
 	customHeader := "X-Custom-Request-ID"
 
 	cfg := Config{
@@ -336,7 +336,6 @@ func TestRecover_CustomRequestIDHeader(t *testing.T) {
 		EnableStackTrace: new(false),
 	}
 
-	cfg.Logger = logger
 	handler := New(cfg)(panicHandler("test panic"))
 
 	// Test 1: Request with custom header should log that request ID
@@ -374,7 +373,7 @@ func TestRecover_CustomRequestIDHeader(t *testing.T) {
 }
 
 func TestRecover_DoesNotAppendToCommittedResponse(t *testing.T) {
-	handler := New(Config{Logger: slogtest.New().Logger()})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("partial"))
 		panic("boom")
@@ -388,7 +387,7 @@ func TestRecover_DoesNotAppendToCommittedResponse(t *testing.T) {
 }
 
 func TestRecover_DoesNotAppendAfterFlush(t *testing.T) {
-	handler := New(Config{Logger: slogtest.New().Logger()})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("partial"))
 		w.(http.Flusher).Flush()
 		panic("boom")
@@ -402,7 +401,7 @@ func TestRecover_DoesNotAppendAfterFlush(t *testing.T) {
 }
 
 func TestRecover_ClearsFramingHeaders(t *testing.T) {
-	handler := New(Config{Logger: slogtest.New().Logger()})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(httpx.HeaderContentLength, "999")
 		w.Header().Set(httpx.HeaderTransferEncoding, "chunked")
 		w.Header().Set(httpx.HeaderTrailer, "X-Trailer")

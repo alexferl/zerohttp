@@ -14,9 +14,12 @@ app.Use(recover.New())
 
 ## Configuration
 
+Panics are logged through the request-scoped logger from `log.FromContext`,
+falling back to `slog.Default()`. The server populates the request context from
+`Config.Logger`.
+
 | Field | Default | Description |
 |---|---|---|
-| `Logger` | `slog.Default()` | Logger used to report recovered panics. |
 | `StackSize` | 4KB | StackSize is the maximum size of the stack trace in bytes. It must not be negative; `New` panics otherwise. |
 | `EnableStackTrace` | true | EnableStackTrace determines if stack traces should be included. Use a pointer to distinguish between "not set" and "explicitly false". |
 | `RequestIDHeader` | "X-Request-Id" | Fallback header name for the request ID. The `requestid` middleware's context value takes precedence when present. |

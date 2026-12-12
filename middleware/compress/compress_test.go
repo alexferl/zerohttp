@@ -1788,3 +1788,9 @@ func TestCompress_EarlyHintsDoNotCommitFinalStatus(t *testing.T) {
 	zhtest.AssertEqual(t, []int{http.StatusEarlyHints}, resp.oneXX)
 	zhtest.AssertEqual(t, "missing", resp.body)
 }
+
+func TestNewCompressor_UnknownAlgorithmPanics(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		_ = NewCompressor(Config{Algorithms: []Algorithm{"unknown"}})
+	})
+}

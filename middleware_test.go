@@ -5,15 +5,13 @@ import (
 	"slices"
 	"testing"
 
-	"go.zerohttp.dev/zerohttp/v2/internal/slogtest"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestDefaultMiddlewares(t *testing.T) {
 	cfg := DefaultConfig()
-	logger := slogtest.New().Logger()
 
-	middlewares := BuiltinMiddlewares(cfg, logger)
+	middlewares := BuiltinMiddlewares(cfg)
 
 	zhtest.AssertEqual(t, len(middlewares), 5)
 
@@ -41,13 +39,11 @@ func TestDefaultMiddlewares(t *testing.T) {
 }
 
 func TestDefaultMiddlewares_NilInputs(t *testing.T) {
-	t.Run("nil logger", func(t *testing.T) {
-		cfg := Config{}
+	cfg := Config{}
 
-		var middlewares []MiddlewareFunc
-		zhtest.AssertNoPanic(t, func() {
-			middlewares = BuiltinMiddlewares(cfg, nil)
-		})
-		zhtest.AssertNotEmpty(t, middlewares)
+	var middlewares []MiddlewareFunc
+	zhtest.AssertNoPanic(t, func() {
+		middlewares = BuiltinMiddlewares(cfg)
 	})
+	zhtest.AssertNotEmpty(t, middlewares)
 }

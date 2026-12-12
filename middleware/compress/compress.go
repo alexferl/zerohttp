@@ -114,6 +114,8 @@ func NewCompressor(cfg ...Config) *Compressor {
 			case Deflate:
 				compressor.SetEncoder(httpx.ContentEncodingDeflate, encoderDeflate)
 				algorithmOrder = append(algorithmOrder, alg)
+			default:
+				panic("compress: unknown algorithm " + string(alg))
 			}
 		}
 	}

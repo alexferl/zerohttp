@@ -1,17 +1,11 @@
 package recover
 
 import (
-	"log/slog"
-
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // Config allows customization of panic recovery
 type Config struct {
-	// Logger is the logger used to report recovered panics.
-	// Default: nil (slog.Default() is used)
-	Logger *slog.Logger
-
 	// StackSize is the maximum size of the stack trace in bytes.
 	// Default: 4KB
 	StackSize int64
@@ -41,9 +35,6 @@ func DefaultConfig() Config {
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c Config) WithDefaults() Config {
 	d := DefaultConfig()
-	if c.Logger != nil {
-		d.Logger = c.Logger
-	}
 	if c.StackSize != 0 {
 		d.StackSize = c.StackSize
 	}

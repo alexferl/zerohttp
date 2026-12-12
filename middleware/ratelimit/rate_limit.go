@@ -60,7 +60,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	switch c.HeaderStyle {
 	case HeaderStyleLegacy, HeaderStyleStandard, HeaderStyleBoth:
 	default:
-		c.HeaderStyle = HeaderStyleStandard
+		panic("ratelimit: unknown header style " + string(c.HeaderStyle))
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "RateLimit")

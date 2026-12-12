@@ -2,7 +2,6 @@ package recover
 
 import (
 	"fmt"
-	"log/slog"
 	"net/http"
 	"runtime"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
+	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/middleware/requestid"
 	"go.zerohttp.dev/zerohttp/v2/problem"
@@ -18,8 +18,8 @@ import (
 
 // New creates a recover middleware with the provided configuration that recovers from panics,
 // logs the panic (and a backtrace), and returns HTTP 500 if possible.
-// It prints a request ID if one is provided. The logger comes from
-// [Config.Logger] and defaults to [slog.Default].
+// It prints a request ID if one is provided. The logger comes from the
+// request context ([log.FromContext]) and defaults to [slog.Default].
 //
 // Note: Handler errors are handled directly by the router without panic.
 // This middleware only catches actual panics from unexpected errors or explicit panic() calls.
@@ -31,11 +31,6 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 	if c.StackSize < 0 {
 		panic("recover: StackSize must not be negative")
-	}
-
-	logger := c.Logger
-	if logger == nil {
-		logger = slog.Default()
 	}
 
 	return func(next http.Handler) http.Handler {
@@ -74,7 +69,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 						attrs = append(attrs, "stack", string(stack[:length]))
 					}
 
-					logger.Error("Recovered from panic", attrs...)
+					log.FromContext(r.Context()).Error("Recovered from panic", attrs...)
 
 					if !isUpgradeRequest(r) {
 						// A committed response cannot be replaced: appending a

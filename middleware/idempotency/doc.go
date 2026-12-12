@@ -59,7 +59,10 @@
 // Only responses with a final 2xx status are recorded. A replayed response
 // carries the X-Idempotency-Replay header, and reusing an idempotency key with
 // a different request body returns 422 Unprocessable Entity without executing
-// the handler again. Store failures fail open: the request is processed without
+// the handler again. The record is persisted before the buffered response is
+// written to the client, so a client that saw success can retry safely. A
+// response larger than MaxResponseSize, or one that flushes, is streamed and
+// not recorded. Store failures fail open: the request is processed without
 // replay and the error is logged. Lock contention that outlasts LockMaxRetries
 // returns 409 Conflict.
 package idempotency

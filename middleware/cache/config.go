@@ -178,7 +178,7 @@ type Config struct {
 	CacheStatusHeader *string
 
 	// HeaderStyle selects which cache status headers are sent. Unknown values
-	// fall back to HeaderStyleStandard.
+	// panic.
 	// Default: HeaderStyleStandard
 	HeaderStyle HeaderStyle
 

@@ -28,8 +28,9 @@ during matching. Requests without a body are not validated.
 Patterns support `*` wildcards in the type or subtype, including suffix forms
 such as `application/*+json`.
 
-Rejected requests receive 415 Unsupported Media Type with an `Accept-Post`
-header listing every configured media range, not just the first type.
+Rejected requests receive a 415 Unsupported Media Type Problem Details
+response. The `supportedTypes` extension lists every configured media range,
+matching the rejection format used by the other negotiation middleware.
 
 ## Configuration
 

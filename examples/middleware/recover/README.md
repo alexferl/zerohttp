@@ -92,7 +92,7 @@ Or disable built-in middlewares and add your own:
 app := zh.New(zh.Config{
     DisableBuiltinMiddlewares: true,
 })
-app.Use(recover.New(recover.Config{Logger: app.Logger()}))
+app.Use(recover.New())
 ```
 
 ## Security Note

@@ -23,7 +23,7 @@
 // forms such as "application/*+json". Content-Type parameters are ignored
 // during matching.
 //
-// Rejected requests receive 415 Unsupported Media Type with an Accept-Post
-// header listing every configured media range, so clients can discover all
-// accepted types.
+// Rejected requests receive a 415 Unsupported Media Type Problem Details
+// response. The supportedTypes extension lists every configured media range,
+// matching the rejection format used by the other negotiation middleware.
 package contenttype

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
+	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/problem"
 )
@@ -47,11 +47,6 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	}
 	validateConfig(c)
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Timeout")
-
-	logger := c.Logger
-	if logger == nil {
-		logger = slog.Default()
-	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +92,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 							// caller left to re-panic to. Report the panic
 							// instead of silently swallowing it.
 							if p != http.ErrAbortHandler {
-								logger.Error("timeout: handler panicked after the timeout response",
+								log.FromContext(r.Context()).Error("timeout: handler panicked after the timeout response",
 									"panic", p,
 									"method", r.Method,
 									"path", r.URL.Path,
