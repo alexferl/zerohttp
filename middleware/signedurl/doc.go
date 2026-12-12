@@ -1,10 +1,10 @@
 // Package signedurl provides HMAC-signed URL generation and validation.
 //
 // A signed URL carries an expiry and a signature over the request method, the
-// host, the path, the remaining query parameters, and the expiry. Possession
-// of a valid URL grants access until it expires, which makes signed URLs useful
-// for downloads, direct uploads, and share links where the client has no
-// session or credentials.
+// scheme, the host, the path, the remaining query parameters, and the expiry.
+// Possession of a valid URL grants access until it expires, which makes signed
+// URLs useful for downloads, direct uploads, and share links where the client
+// has no session or credentials.
 //
 // # Usage
 //
@@ -31,14 +31,16 @@
 // Requests missing the expiry or signature, carrying an expired URL, or
 // carrying a signature that does not match receive 403 Forbidden with a
 // Problem Details response. On success, the expiry and signature parameters
-// are removed before the handler runs, so they do not reach caches or upstream
-// services.
+// are removed before the handler runs, without re-encoding the rest of the
+// query, so they do not reach caches or upstream services.
 //
-// The signature is bound to the HTTP method and host by default. A URL signed
-// for a GET cannot be replayed as a DELETE, and a URL signed for one host
-// cannot be used against another. Disable host binding with BindHost when the
-// public host differs from the host seen by the server, for example behind a
-// proxy that rewrites Host. Leeway tolerates clock skew between systems.
+// The signature is bound to the HTTP method, scheme, and host by default. A
+// URL signed for a GET cannot be replayed as a DELETE, an https URL cannot be
+// replayed over http, and a URL signed for one host cannot be used against
+// another. Disable host or scheme binding when the public host or scheme
+// differs from what the server sees, for example behind a proxy that rewrites
+// Host. A TLS-terminating proxy can enable TrustForwardedProto instead of
+// disabling scheme binding. Leeway tolerates clock skew between systems.
 //
 // Rejected requests increment signedurl_rejected_total with a reason label of
 // "missing", "expired", or "invalid".
