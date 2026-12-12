@@ -63,14 +63,17 @@ type Config struct {
 	TTL time.Duration
 
 	// MaxBodySize is the maximum request body size to hash (in bytes).
-	// Requests with larger bodies are not cached.
+	// Requests with larger bodies are not cached. Nil uses the default; an
+	// explicit 0 means unlimited; a negative value panics.
+	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 1MB
-	MaxBodySize int64
+	MaxBodySize *int64
 
 	// MaxResponseSize is the maximum response body size to cache (in bytes).
-	// Larger responses are streamed to the client but not cached.
-	// Set to 0 for unlimited (not recommended). Use a pointer to distinguish
-	// between "not set" and an explicit 0.
+	// Larger responses are streamed to the client but not cached. Nil uses the
+	// default; an explicit 0 means unlimited (not recommended); a negative
+	// value panics.
+	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 10MB
 	MaxResponseSize *int64
 
@@ -99,7 +102,8 @@ type Config struct {
 	IncludedPaths []string
 
 	// MaxKeys limits the number of unique keys stored in the default
-	// in-memory store. Set to 0 for unlimited (not recommended).
+	// in-memory store. Nil uses the default; an explicit 0 means unlimited
+	// (not recommended); a negative value panics.
 	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 10000
 	MaxKeys *int
@@ -131,7 +135,7 @@ func DefaultConfig() Config {
 	return Config{
 		HeaderName:            "Idempotency-Key",
 		TTL:                   24 * time.Hour,
-		MaxBodySize:           1024 * 1024,
+		MaxBodySize:           new(int64(1024 * 1024)),
 		MaxResponseSize:       new(int64(10 * 1024 * 1024)),
 		Required:              false,
 		ExcludedPaths:         []string{},
@@ -155,8 +159,8 @@ func (c Config) withDefaults() Config {
 	if c.TTL != 0 {
 		d.TTL = c.TTL
 	}
-	if c.MaxBodySize != 0 {
-		d.MaxBodySize = c.MaxBodySize
+	if c.MaxBodySize != nil {
+		d.MaxBodySize = zconfig.ClonePtr(c.MaxBodySize)
 	}
 	if c.MaxResponseSize != nil {
 		d.MaxResponseSize = zconfig.ClonePtr(c.MaxResponseSize)

@@ -296,7 +296,7 @@ func (m *cacheMiddleware) writeRevalidateOutcome(w http.ResponseWriter, r *http.
 func (m *cacheMiddleware) doRevalidate(w http.ResponseWriter, r *http.Request, base, key string, record Record, reason string, allowSIE bool) revalidateOutcome {
 	req := conditionalRequest(r, record)
 	recorder := &cacheResponseRecorder{
-		ResponseBuffer:     rwutil.NewResponseBuffer(w, m.cfg.MaxBodySize),
+		ResponseBuffer:     rwutil.NewResponseBuffer(w, *m.cfg.MaxBodySize),
 		statusCodeMap:      m.statusCodeMap,
 		cacheStatusHeader:  m.cacheStatusHeader,
 		legacyStatusHeader: m.legacyStatusHeader,

@@ -80,7 +80,7 @@ func Start(ctx context.Context, name string) func() {
 // The middleware buffers responses up to Config.MaxBufferSize so the header
 // can include metrics recorded during the handler. Responses that exceed the
 // buffer, or that call Flush, are sent with the metrics collected so far. A
-// negative MaxBufferSize buffers without limit; zero uses the default.
+// nil MaxBufferSize uses the default; an explicit 0 buffers without limit.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("servertiming.New", cfg); ok {
@@ -88,6 +88,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "ServerTiming")
+
+	if c.MaxBufferSize != nil && *c.MaxBufferSize < 0 {
+		panic("servertiming: MaxBufferSize must not be negative")
+	}
 
 	includeTotal := zconfig.OrDefault(c.IncludeTotal, true)
 
@@ -105,7 +109,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			col := &collector{}
 			tw := &timingWriter{
-				ResponseBuffer: rwutil.NewResponseBuffer(w, max(c.MaxBufferSize, 0)),
+				ResponseBuffer: rwutil.NewResponseBuffer(w, *c.MaxBufferSize),
 				col:            col,
 				start:          time.Now(),
 				includeTotal:   includeTotal,

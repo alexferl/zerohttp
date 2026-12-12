@@ -31,6 +31,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "RequestLogger")
 
+	if c.MaxBodySize != nil && *c.MaxBodySize < 0 {
+		panic("RequestLogger: MaxBodySize must not be negative")
+	}
+
 	if c.Enabled != nil && !*c.Enabled {
 		return func(next http.Handler) http.Handler {
 			return next

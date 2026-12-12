@@ -90,7 +90,7 @@ func TestServerTiming_BufferOverflow(t *testing.T) {
 	})
 	req := zhtest.NewRequest(http.MethodGet, "/").Build()
 	w := zhtest.TestMiddlewareWithHandler(New(Config{
-		MaxBufferSize: 4,
+		MaxBufferSize: new(int64(4)),
 	}), handler, req)
 
 	zhtest.AssertWith(t, w).Status(http.StatusOK).Body("this body is larger than the buffer")
@@ -228,12 +228,18 @@ func TestEscapeDescription(t *testing.T) {
 }
 
 func TestServerTiming_MaxBufferSizeConfig(t *testing.T) {
-	if got := (Config{MaxBufferSize: 0}).withDefaults(); got.MaxBufferSize != DefaultConfig().MaxBufferSize {
-		t.Fatalf("zero MaxBufferSize = %d, want default %d", got.MaxBufferSize, DefaultConfig().MaxBufferSize)
+	if got := (Config{}).withDefaults(); *got.MaxBufferSize != *DefaultConfig().MaxBufferSize {
+		t.Fatalf("unset MaxBufferSize = %d, want default %d", *got.MaxBufferSize, *DefaultConfig().MaxBufferSize)
 	}
-	if got := (Config{MaxBufferSize: -1}).withDefaults(); got.MaxBufferSize != -1 {
-		t.Fatalf("negative MaxBufferSize = %d, want -1", got.MaxBufferSize)
+	if got := (Config{MaxBufferSize: new(int64(0))}).withDefaults(); *got.MaxBufferSize != 0 {
+		t.Fatalf("zero MaxBufferSize = %d, want 0", *got.MaxBufferSize)
 	}
+}
+
+func TestNewNegativeMaxBufferSizePanics(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		_ = New(Config{MaxBufferSize: new(int64(-1))})
+	})
 }
 
 func TestServerTiming_UnlimitedBuffer(t *testing.T) {
@@ -243,7 +249,7 @@ func TestServerTiming_UnlimitedBuffer(t *testing.T) {
 		AddDuration(r.Context(), "after", time.Millisecond)
 	})
 	req := zhtest.NewRequest(http.MethodGet, "/").Build()
-	w := zhtest.TestMiddlewareWithHandler(New(Config{MaxBufferSize: -1}), handler, req)
+	w := zhtest.TestMiddlewareWithHandler(New(Config{MaxBufferSize: new(int64(0))}), handler, req)
 
 	value := w.Header().Get(httpx.HeaderServerTiming)
 	zhtest.AssertTrue(t, strings.Contains(value, "before;dur=1"))

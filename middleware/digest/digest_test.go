@@ -162,13 +162,19 @@ func TestDigest_Unwrap(t *testing.T) {
 	zhtest.AssertNotNil(t, unwrapped)
 }
 
+func TestNewNegativeMaxBufferSizePanics(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		_ = New(Config{MaxBufferSize: new(int64(-1))})
+	})
+}
+
 func TestDigest_BufferOverflow(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("this body is larger than the buffer"))
 	})
 	req := zhtest.NewRequest(http.MethodGet, "/").Build()
 	w := zhtest.TestMiddlewareWithHandler(New(Config{
-		MaxBufferSize: 4,
+		MaxBufferSize: new(int64(4)),
 	}), handler, req)
 
 	zhtest.AssertWith(t, w).Status(http.StatusOK).Body("this body is larger than the buffer")

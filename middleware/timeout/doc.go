@@ -9,7 +9,7 @@
 // can still replace it. Once the buffer overflows, or the handler flushes, the
 // status and headers are committed. A timeout after that point cannot append a
 // 504 to the stream; the committed response is left as-is. Set MaxBufferSize to
-// a negative value to buffer without limit.
+// an explicit 0 to buffer without limit.
 //
 // A handler that returns without producing any response after the deadline is
 // reported as a timeout, not as an empty 200.

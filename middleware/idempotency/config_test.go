@@ -15,7 +15,7 @@ func TestDefaultIdempotencyConfig(t *testing.T) {
 
 		zhtest.AssertEqual(t, "Idempotency-Key", cfg.HeaderName)
 		zhtest.AssertEqual(t, 24*time.Hour, cfg.TTL)
-		zhtest.AssertEqual(t, 1024*1024, cfg.MaxBodySize)
+		zhtest.AssertEqual(t, int64(1024*1024), *cfg.MaxBodySize)
 		zhtest.AssertEqual(t, int64(10*1024*1024), *cfg.MaxResponseSize)
 		zhtest.AssertFalse(t, cfg.Required)
 		zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))
@@ -34,6 +34,21 @@ func TestIdempotencyConfig_ExplicitZeroMaxResponseSize(t *testing.T) {
 
 	zhtest.AssertNotNil(t, c.MaxResponseSize)
 	zhtest.AssertEqual(t, int64(0), *c.MaxResponseSize)
+}
+
+func TestNewNegativeLimitsPanic(t *testing.T) {
+	tests := map[string]Config{
+		"MaxBodySize":     {MaxBodySize: new(int64(-1))},
+		"MaxResponseSize": {MaxResponseSize: new(int64(-1))},
+		"MaxKeys":         {MaxKeys: new(-1)},
+	}
+	for name, cfg := range tests {
+		t.Run(name, func(t *testing.T) {
+			zhtest.AssertPanic(t, func() {
+				_ = New(cfg)
+			})
+		})
+	}
 }
 
 func TestIdempotencyRecord(t *testing.T) {
@@ -57,7 +72,7 @@ func TestIdempotencyConfigCustomization(t *testing.T) {
 		cfg := Config{
 			HeaderName:    "X-Idempotency-Key",
 			TTL:           time.Hour,
-			MaxBodySize:   512 * 1024,
+			MaxBodySize:   new(int64(512 * 1024)),
 			Store:         customStore,
 			Required:      true,
 			ExcludedPaths: []string{"/webhook", "/callback"},
@@ -67,7 +82,7 @@ func TestIdempotencyConfigCustomization(t *testing.T) {
 
 		zhtest.AssertEqual(t, "X-Idempotency-Key", cfg.HeaderName)
 		zhtest.AssertEqual(t, time.Hour, cfg.TTL)
-		zhtest.AssertEqual(t, 512*1024, cfg.MaxBodySize)
+		zhtest.AssertEqual(t, int64(512*1024), *cfg.MaxBodySize)
 		zhtest.AssertEqual(t, customStore, cfg.Store)
 		zhtest.AssertTrue(t, cfg.Required)
 		zhtest.AssertEqual(t, 2, len(cfg.ExcludedPaths))

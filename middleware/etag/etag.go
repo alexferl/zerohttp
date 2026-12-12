@@ -23,6 +23,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "ETag")
 
+	if c.MaxBufferSize != nil && *c.MaxBufferSize < 0 {
+		panic("etag: MaxBufferSize must not be negative")
+	}
+
 	if c.Algorithm != FNV && c.Algorithm != MD5 {
 		c.Algorithm = DefaultConfig().Algorithm
 	}

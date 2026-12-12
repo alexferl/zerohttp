@@ -63,7 +63,7 @@ ETag describes the uncompressed representation while the response is compressed.
 |---|---|---|
 | `Algorithm` | FNV | Algorithm selects the hashing function. |
 | `Weak` | false | Weak determines if ETags should be prefixed with "W/". Use a pointer to distinguish between "not set" and "explicitly set to false". |
-| `MaxBufferSize` | 1MB | MaxBufferSize is the maximum response body size to buffer for ETag generation. |
+| `MaxBufferSize` | 1MB | MaxBufferSize is the maximum response body size to buffer for ETag generation. Nil uses the default; an explicit 0 buffers without limit; a negative value panics. |
 | `SkipStatusCodes` | error status codes (4xx, 5xx, redirects) | SkipStatusCodes contains status codes that should not have ETags generated. |
 | `SkipContentTypes` | [text/event-stream] | SkipContentTypes contains content types that should not have ETags generated. |
 | `ExcludedPaths` | [] | ExcludedPaths contains paths to skip ETag generation. Supports exact matches, prefixes (ending with /), and wildcards (ending with *). Cannot be used with IncludedPaths - setting both will panic. |

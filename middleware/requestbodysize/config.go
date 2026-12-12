@@ -4,7 +4,8 @@ import "slices"
 
 // Config allows customization of request size limiting.
 type Config struct {
-	// MaxBytes is the maximum request body size in bytes.
+	// MaxBytes is the maximum request body size in bytes. A zero value uses
+	// the default; a negative value panics.
 	// Default: 1MB
 	MaxBytes int64
 

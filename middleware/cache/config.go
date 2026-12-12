@@ -83,13 +83,15 @@ type Config struct {
 	Singleflight *bool
 
 	// MaxBodySize is the maximum response body size to cache (in bytes).
-	// Responses larger than this are not cached. Zero uses the default; a
-	// negative value panics.
+	// Responses larger than this are not cached. Nil uses the default; an
+	// explicit 0 means unlimited; a negative value panics.
+	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 10MB
-	MaxBodySize int64
+	MaxBodySize *int64
 
 	// MaxEntries is the maximum number of entries to keep in the in-memory cache.
-	// Set to 0 for unlimited (not recommended for production).
+	// Nil uses the default; an explicit 0 means unlimited (not recommended for
+	// production); a negative value panics.
 	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 10000
 	MaxEntries *int
@@ -204,7 +206,7 @@ func DefaultConfig() Config {
 		StaleTTL:             0,
 		RefreshTimeout:       DefaultRefreshTimeout,
 		Singleflight:         new(true),
-		MaxBodySize:          10 * 1024 * 1024,
+		MaxBodySize:          new(int64(10 * 1024 * 1024)),
 		MaxEntries:           new(DefaultMaxEntries),
 		ETag:                 new(true),
 		LastModified:         new(true),
@@ -241,8 +243,8 @@ func (c Config) withDefaults() Config {
 	if c.Singleflight != nil {
 		d.Singleflight = zconfig.ClonePtr(c.Singleflight)
 	}
-	if c.MaxBodySize != 0 {
-		d.MaxBodySize = c.MaxBodySize
+	if c.MaxBodySize != nil {
+		d.MaxBodySize = zconfig.ClonePtr(c.MaxBodySize)
 	}
 	if c.MaxEntries != nil {
 		d.MaxEntries = zconfig.ClonePtr(c.MaxEntries)

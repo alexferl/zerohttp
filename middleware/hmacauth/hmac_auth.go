@@ -125,6 +125,9 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	if !c.Algorithm.valid() {
 		panic(fmt.Sprintf("HMACAuth: unsupported algorithm %q", c.Algorithm))
 	}
+	if c.MaxBodySize < 0 {
+		panic("HMACAuth: MaxBodySize must not be negative")
+	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "HMACAuth")
 

@@ -70,8 +70,9 @@ type Config struct {
 	LogResponseBody bool
 
 	// MaxBodySize is the maximum number of bytes to log for request/response
-	// bodies. Body logging is enabled only when this is positive. Zero and
-	// negative values disable it, so a body log buffer is never unbounded.
+	// bodies. Body logging is enabled only when this is positive. Nil uses the
+	// default; an explicit 0 disables body logging, so a body log buffer is
+	// never unbounded; a negative value panics.
 	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 1024 (1KB)
 	MaxBodySize *int

@@ -943,7 +943,7 @@ func TestCache_BodyOverflow(t *testing.T) {
 
 		cacheMiddleware := New(Config{
 			DefaultTTL:   time.Minute,
-			MaxBodySize:  10, // Very small to force overflow
+			MaxBodySize:  new(int64(10)), // Very small to force overflow
 			StatusCodes:  []int{http.StatusOK, http.StatusPartialContent},
 			CacheControl: "public, max-age=60",
 		})
@@ -970,7 +970,7 @@ func TestCache_BodyOverflow(t *testing.T) {
 
 		cacheMiddleware := New(Config{
 			DefaultTTL:  time.Minute,
-			MaxBodySize: 10,
+			MaxBodySize: new(int64(10)),
 			StatusCodes: []int{http.StatusOK, http.StatusPartialContent},
 		})
 
@@ -1079,7 +1079,7 @@ func TestCache_OverflowDoesNotPoison(t *testing.T) {
 		callCount++
 		_, _ = w.Write([]byte("larger than the cache limit"))
 	})
-	middleware := New(Config{DefaultTTL: time.Minute, MaxBodySize: 4})(handler)
+	middleware := New(Config{DefaultTTL: time.Minute, MaxBodySize: new(int64(4))})(handler)
 
 	for range 2 {
 		rec := httptest.NewRecorder()

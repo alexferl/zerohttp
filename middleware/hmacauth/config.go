@@ -105,7 +105,8 @@ type Config struct {
 
 	// MaxBodySize is the maximum body size in bytes that will be read for computing
 	// the body hash. Requests with bodies larger than this will be rejected with
-	// 413 Payload Too Large unless AllowUnsignedPayload is true.
+	// 413 Payload Too Large unless AllowUnsignedPayload is true. A zero value
+	// uses the default; a negative value panics.
 	// Default: 10MB
 	MaxBodySize int64
 }

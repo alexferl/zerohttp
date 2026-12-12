@@ -18,8 +18,8 @@ app.Use(idempotency.New())
 |---|---|---|
 | `HeaderName` | "Idempotency-Key" | HeaderName is the header to read the idempotency key from. |
 | `TTL` | 24h | TTL is the cache duration for idempotent responses. |
-| `MaxBodySize` | 1MB | MaxBodySize is the maximum request body size to hash (in bytes). Requests with larger bodies are not cached. |
-| `MaxResponseSize` | 10MB | MaxResponseSize is the maximum response body size to cache (in bytes). Larger responses are streamed to the client but not cached. Set to 0 for unlimited (not recommended). Use a pointer to distinguish between "not set" and an explicit 0. |
+| `MaxBodySize` | 1MB | MaxBodySize is the maximum request body size to hash (in bytes). Requests with larger bodies are not cached. Nil uses the default; an explicit 0 means unlimited; a negative value panics. |
+| `MaxResponseSize` | 10MB | MaxResponseSize is the maximum response body size to cache (in bytes). Larger responses are streamed to the client but not cached. Nil uses the default; an explicit 0 means unlimited (not recommended); a negative value panics. |
 | `Store` | nil | Store is a custom idempotency store implementation. If nil, an in-memory store is used. |
 | `Required` | false | Required makes the idempotency key required on state-changing methods. If true and no key is provided, returns 400 Bad Request. |
 | `ExcludedPaths` | [] | ExcludedPaths are paths that should skip idempotency check. Supports exact matches, prefixes (ending with /), and wildcards (ending with *). Cannot be used with IncludedPaths - setting both will panic. |

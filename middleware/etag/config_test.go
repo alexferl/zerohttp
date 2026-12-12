@@ -7,13 +7,19 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
+func TestNewNegativeMaxBufferSizePanics(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		_ = New(Config{MaxBufferSize: new(int64(-1))})
+	})
+}
+
 func TestDefaultETagConfig(t *testing.T) {
 	cfg := DefaultConfig()
 
 	zhtest.AssertEqual(t, FNV, cfg.Algorithm)
 	zhtest.AssertNotNil(t, cfg.Weak)
 	zhtest.AssertFalse(t, *cfg.Weak)
-	zhtest.AssertEqual(t, 1024*1024, cfg.MaxBufferSize)
+	zhtest.AssertEqual(t, int64(1024*1024), *cfg.MaxBufferSize)
 	zhtest.AssertNotNil(t, cfg.SkipStatusCodes)
 	zhtest.AssertNotNil(t, cfg.SkipContentTypes)
 	zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))
@@ -50,9 +56,9 @@ func TestETagConfig_StructAssignment(t *testing.T) {
 
 	t.Run("max buffer size assignment", func(t *testing.T) {
 		cfg := Config{
-			MaxBufferSize: 512 * 1024,
+			MaxBufferSize: new(int64(512 * 1024)),
 		}
-		zhtest.AssertEqual(t, 512*1024, cfg.MaxBufferSize)
+		zhtest.AssertEqual(t, int64(512*1024), *cfg.MaxBufferSize)
 	})
 
 	t.Run("skip status codes assignment", func(t *testing.T) {
@@ -137,7 +143,7 @@ func TestETagConfig_MultipleFields(t *testing.T) {
 	cfg := Config{
 		Algorithm:     MD5,
 		Weak:          new(false),
-		MaxBufferSize: 2 * 1024 * 1024,
+		MaxBufferSize: new(int64(2 * 1024 * 1024)),
 		ExcludedPaths: excludedPaths,
 		IncludedPaths: includedPaths,
 	}
@@ -145,7 +151,7 @@ func TestETagConfig_MultipleFields(t *testing.T) {
 	zhtest.AssertEqual(t, MD5, cfg.Algorithm)
 	zhtest.AssertNotNil(t, cfg.Weak)
 	zhtest.AssertFalse(t, *cfg.Weak)
-	zhtest.AssertEqual(t, 2*1024*1024, cfg.MaxBufferSize)
+	zhtest.AssertEqual(t, int64(2*1024*1024), *cfg.MaxBufferSize)
 	zhtest.AssertEqual(t, 1, len(cfg.ExcludedPaths))
 	zhtest.AssertEqual(t, 1, len(cfg.IncludedPaths))
 }

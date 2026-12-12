@@ -305,7 +305,7 @@ func TestETag_MaxBufferSize(t *testing.T) {
 	content := strings.Repeat("a", 100)
 
 	// Small buffer that will be exceeded
-	handler := New(Config{MaxBufferSize: 50})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := New(Config{MaxBufferSize: new(int64(50))})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(content))
 	}))
 
@@ -1020,7 +1020,7 @@ func TestETag_NilSkipStatusCodes(t *testing.T) {
 	cfg := Config{
 		Algorithm:        FNV,
 		Weak:             new(true),
-		MaxBufferSize:    1024 * 1024,
+		MaxBufferSize:    new(int64(1024 * 1024)),
 		SkipStatusCodes:  nil, // nil
 		SkipContentTypes: nil, // nil
 	}
@@ -1088,7 +1088,7 @@ func TestServeContentWithETag_NilContent(t *testing.T) {
 
 func TestETag_BufferExceedsMaxSize(t *testing.T) {
 	// Small max buffer size
-	handler := New(Config{MaxBufferSize: 10})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := New(Config{MaxBufferSize: new(int64(10))})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Write in two parts - first within limit, second exceeds
 		_, _ = w.Write([]byte("0123456789")) // 10 bytes - at limit
 		_, _ = w.Write([]byte("more"))       // exceeds limit
@@ -1203,7 +1203,7 @@ func TestETag_NilConfigMaps(t *testing.T) {
 	cfg := Config{
 		Algorithm:       FNV,
 		Weak:            new(true),
-		MaxBufferSize:   1024,
+		MaxBufferSize:   new(int64(1024)),
 		SkipStatusCodes: nil,
 		ExcludedPaths:   []string{},
 	}
@@ -1312,7 +1312,7 @@ func TestETag_NilSkipContentTypes(t *testing.T) {
 	cfg := Config{
 		Algorithm:        FNV,
 		Weak:             new(true),
-		MaxBufferSize:    1024,
+		MaxBufferSize:    new(int64(1024)),
 		SkipStatusCodes:  map[int]struct{}{},
 		SkipContentTypes: nil, // nil
 		ExcludedPaths:    []string{},

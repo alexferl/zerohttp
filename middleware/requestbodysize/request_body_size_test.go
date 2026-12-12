@@ -114,26 +114,22 @@ func TestRequestBodySize_EmptyExcludedPaths(t *testing.T) {
 }
 
 func TestRequestBodySize_ConfigFallbacks(t *testing.T) {
-	tests := []struct {
-		name     string
-		maxBytes int64
-	}{
-		{"invalid negative", -1},
-		{"zero max bytes", 0},
-	}
+	t.Run("zero max bytes uses the default", func(t *testing.T) {
+		handler := &requestBodySizeTestHandler{}
+		middleware := New(Config{MaxBytes: 0})(handler)
+		smallBody := bytes.NewReader([]byte("small body"))
+		req := zhtest.NewRequest(http.MethodPost, "/").WithBody(smallBody).Build()
+		zhtest.Serve(middleware, req)
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			handler := &requestBodySizeTestHandler{}
-			middleware := New(Config{MaxBytes: tt.maxBytes})(handler)
-			smallBody := bytes.NewReader([]byte("small body"))
-			req := zhtest.NewRequest(http.MethodPost, "/").WithBody(smallBody).Build()
-			zhtest.Serve(middleware, req)
+		zhtest.AssertTrue(t, handler.called)
+		zhtest.AssertNoError(t, handler.bodyError)
+	})
 
-			zhtest.AssertTrue(t, handler.called)
-			zhtest.AssertNoError(t, handler.bodyError)
+	t.Run("negative max bytes panics", func(t *testing.T) {
+		zhtest.AssertPanic(t, func() {
+			_ = New(Config{MaxBytes: -1})
 		})
-	}
+	})
 }
 
 func TestRequestBodySize_NilExcludedPaths(t *testing.T) {

@@ -348,7 +348,7 @@ func TestIdempotency_MaxBodySize(t *testing.T) {
 
 		idempotencyMiddleware := New(Config{
 			TTL:         time.Hour,
-			MaxBodySize: 10, // Very small
+			MaxBodySize: new(int64(10)), // Very small
 		})
 
 		// First request with large body
