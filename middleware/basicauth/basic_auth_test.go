@@ -331,7 +331,7 @@ func TestBasicAuthNilExcludedPathsFallback(t *testing.T) {
 func TestBasicAuthFailedFunction(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/test", nil)
 	w := httptest.NewRecorder()
-	basicAuthFailed(w, req, "Test Realm")
+	basicAuthFailed(w, req, "Test Realm", defaultErrorHandler, ErrMissingCredentials)
 
 	zhtest.AssertWith(t, w).
 		Status(http.StatusUnauthorized).
@@ -392,10 +392,95 @@ func TestBasicAuth_RealmIsEscaped(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 
-	basicAuthFailed(rec, req, `Evil"realm\`)
+	New(Config{
+		Realm:       `Evil"realm\`,
+		Credentials: map[string]string{"admin": "secret"},
+	})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(rec, req)
 
 	zhtest.AssertWith(t, rec).Header(
 		httpx.HeaderWWWAuthenticate,
 		`Basic realm="Evil\"realm\\"`,
 	)
+}
+
+func TestBasicAuth_OnSuccessSeesIdentity(t *testing.T) {
+	var (
+		callbackUsername  string
+		callbackFromCtx   string
+		callbackHadID     bool
+		handlerUsername   string
+		handlerHadID      bool
+		handlerCalledWith bool
+	)
+	mw := New(Config{
+		Credentials: map[string]string{"admin": "secret"},
+		OnSuccess: func(r *http.Request, username string) {
+			callbackUsername = username
+			callbackFromCtx, callbackHadID = GetIdentity(r)
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(httpx.HeaderAuthorization, createAuthHeader("admin", "secret"))
+	w := httptest.NewRecorder()
+	mw(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		handlerCalledWith = true
+		handlerUsername, handlerHadID = GetIdentity(r)
+		rw.WriteHeader(http.StatusOK)
+	})).ServeHTTP(w, req)
+
+	zhtest.AssertEqual(t, http.StatusOK, w.Code)
+	zhtest.AssertTrue(t, handlerCalledWith)
+	zhtest.AssertEqual(t, "admin", callbackUsername)
+	zhtest.AssertTrue(t, callbackHadID)
+	zhtest.AssertEqual(t, "admin", callbackFromCtx)
+	zhtest.AssertTrue(t, handlerHadID)
+	zhtest.AssertEqual(t, "admin", handlerUsername)
+}
+
+func TestBasicAuth_ErrorHandler(t *testing.T) {
+	tests := []struct {
+		name    string
+		header  string
+		wantErr error
+	}{
+		{"missing credentials", "", ErrMissingCredentials},
+		{"invalid credentials", createAuthHeader("admin", "wrong"), ErrInvalidCredentials},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotErr error
+			mw := New(Config{
+				Credentials: map[string]string{"admin": "secret"},
+				ErrorHandler: func(w http.ResponseWriter, r *http.Request) {
+					gotErr = GetError(r)
+					w.WriteHeader(http.StatusTeapot)
+				},
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			if tt.header != "" {
+				req.Header.Set(httpx.HeaderAuthorization, tt.header)
+			}
+			w := httptest.NewRecorder()
+			mw(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(w, req)
+
+			zhtest.AssertEqual(t, http.StatusTeapot, w.Code)
+			zhtest.AssertEqual(t, tt.wantErr, gotErr)
+			zhtest.AssertEqual(t, `Basic realm="Restricted"`, w.Header().Get(httpx.HeaderWWWAuthenticate))
+		})
+	}
+}
+
+func TestBasicAuth_ChallengeReplacesExistingValue(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	w := httptest.NewRecorder()
+	w.Header().Set(httpx.HeaderWWWAuthenticate, "stale")
+
+	New(Config{Credentials: map[string]string{"admin": "secret"}})(
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+	).ServeHTTP(w, req)
+
+	zhtest.AssertEqual(t, []string{`Basic realm="Restricted"`}, w.Header().Values(httpx.HeaderWWWAuthenticate))
 }

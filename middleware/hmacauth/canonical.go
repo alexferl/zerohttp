@@ -170,3 +170,35 @@ func requiredHeaderError(name, reason string) *AuthError {
 		Detail: "Required header " + reason + ": " + name,
 	}
 }
+
+// validateOptionalHeaders verifies that configured optional headers are covered
+// by the signature when the request includes them. A header that is absent does
+// not need to be signed, which lets clients omit optional headers they do not
+// send.
+func validateOptionalHeaders(r *http.Request, optionalHeaders, signedHeaders []string) *AuthError {
+	if len(optionalHeaders) == 0 {
+		return nil
+	}
+
+	signed := make(map[string]bool, len(signedHeaders))
+	for _, header := range signedHeaders {
+		signed[strings.ToLower(strings.TrimSpace(header))] = true
+	}
+
+	for _, name := range optionalHeaders {
+		present := r.Header.Get(name) != ""
+		if name == "host" {
+			present = r.Host != ""
+		}
+		if present && !signed[name] {
+			return &AuthError{
+				Type:   errUnsignedHeader.Type,
+				Title:  errUnsignedHeader.Title,
+				Status: errUnsignedHeader.Status,
+				Detail: "Header present but not signed: " + name,
+			}
+		}
+	}
+
+	return nil
+}

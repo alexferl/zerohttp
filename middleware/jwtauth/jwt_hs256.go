@@ -247,13 +247,6 @@ func (s *HS256Store) Close() error {
 // kept secure. Use a cryptographically secure random key with at least 256 bits
 // (32 bytes) of entropy. Do not hardcode secrets in source code.
 type HS256Config struct {
-	// Secret is ignored; pass the secret to NewHS256Store, HS256Validator, or
-	// HS256Generator instead.
-	//
-	// Deprecated: this field was never read by the package and remains only
-	// for source compatibility.
-	Secret []byte
-
 	// Issuer is the JWT issuer (iss claim)
 	Issuer string
 

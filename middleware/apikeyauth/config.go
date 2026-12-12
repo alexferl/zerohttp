@@ -63,7 +63,8 @@ type Config struct {
 	// Default: 401 for missing or invalid keys, 500 for lookup failures.
 	ErrorHandler http.HandlerFunc
 
-	// OnSuccess is called after a key is accepted.
+	// OnSuccess is called after a key is accepted. The identity is already
+	// available through [GetIdentity] on the request passed to the callback.
 	OnSuccess func(r *http.Request, identity Identity)
 
 	// ExcludedPaths contains paths that skip API key authentication.

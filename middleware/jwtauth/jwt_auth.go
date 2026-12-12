@@ -139,6 +139,9 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 	onSuccess := c.OnSuccess
 	validator := c.validator()
+	if validator == nil {
+		panic("jwtauth: Validator or Store is required")
+	}
 	revoker := c.revoker()
 
 	return func(next http.Handler) http.Handler {
@@ -157,12 +160,6 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			if !mwutil.ShouldProcessRequest(r, c.IncludedPaths, c.ExcludedPaths) {
 				next.ServeHTTP(w, r)
-				return
-			}
-
-			if validator == nil {
-				reg.Counter("jwt_auth_requests_total", "result").WithLabelValues("not_configured").Inc()
-				handleJWTError(w, r, errTokenStoreNotConfigured, errorHandler)
 				return
 			}
 
@@ -245,14 +242,14 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			reg.Counter("jwt_auth_requests_total", "result").WithLabelValues("valid").Inc()
 
-			if onSuccess != nil {
-				onSuccess(r, deepCopyMap(normalizedClaims))
-			}
-
 			ctx := r.Context()
 			ctx = context.WithValue(ctx, ClaimsContextKey, normalizedClaims)
 			ctx = context.WithValue(ctx, TokenContextKey, tokenString)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			r = r.WithContext(ctx)
+			if onSuccess != nil {
+				onSuccess(r, deepCopyMap(normalizedClaims))
+			}
+			next.ServeHTTP(w, r)
 		})
 	}
 }
@@ -418,11 +415,13 @@ func extractBearerToken(r *http.Request) string {
 
 // handleJWTError sends an error response
 func handleJWTError(w http.ResponseWriter, r *http.Request, jwtErr *AuthError, handler http.HandlerFunc) {
-	// Add error to context so custom handlers can access it
-	ctx := context.WithValue(r.Context(), ErrorContextKey, jwtErr)
+	// Store a copy so a custom handler cannot mutate the package-level error
+	// values shared by every request.
+	errCopy := *jwtErr
+	ctx := context.WithValue(r.Context(), ErrorContextKey, &errCopy)
 	r = r.WithContext(ctx)
 
-	setJWTChallenge(w, jwtErr)
+	setJWTChallenge(w, &errCopy)
 
 	if handler != nil {
 		handler(w, r)

@@ -224,13 +224,18 @@ func TestAPIKeyAuth_Paths(t *testing.T) {
 }
 
 func TestAPIKeyAuth_OnSuccess(t *testing.T) {
-	var called atomic.Bool
-	var got Identity
+	var (
+		called         atomic.Bool
+		got            Identity
+		ctxIdentity    Identity
+		ctxHadIdentity bool
+	)
 	h := New(Config{
 		Keys: staticKeys(),
-		OnSuccess: func(_ *http.Request, identity Identity) {
+		OnSuccess: func(r *http.Request, identity Identity) {
 			called.Store(true)
 			got = identity
+			ctxIdentity, ctxHadIdentity = GetIdentity(r)
 		},
 	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -239,10 +244,33 @@ func TestAPIKeyAuth_OnSuccess(t *testing.T) {
 	serve(t, h, "/", map[string]string{httpx.HeaderXAPIKey: "secret-a"})
 	zhtest.AssertTrue(t, called.Load())
 	zhtest.AssertEqual(t, "svc-a", got.KeyID)
+	zhtest.AssertTrue(t, ctxHadIdentity)
+	zhtest.AssertEqual(t, "svc-a", ctxIdentity.KeyID)
 
 	called.Store(false)
 	serve(t, h, "/", map[string]string{httpx.HeaderXAPIKey: "wrong"})
 	zhtest.AssertFalse(t, called.Load())
+}
+
+func TestAPIKeyAuth_IdentityScopesAreIsolated(t *testing.T) {
+	var (
+		seen  [][]string
+		calls int
+	)
+	h := New(Config{Keys: staticKeys()})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity, _ := GetIdentity(r)
+		seen = append(seen, append([]string(nil), identity.Scopes...))
+		identity.Scopes[0] = "mutated"
+		calls++
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	serve(t, h, "/", map[string]string{httpx.HeaderXAPIKey: "secret-a"})
+	serve(t, h, "/", map[string]string{httpx.HeaderXAPIKey: "secret-a"})
+
+	zhtest.AssertEqual(t, 2, calls)
+	zhtest.AssertEqual(t, []string{"read"}, seen[0])
+	zhtest.AssertEqual(t, []string{"read"}, seen[1])
 }
 
 func TestAPIKeyAuth_Metrics(t *testing.T) {

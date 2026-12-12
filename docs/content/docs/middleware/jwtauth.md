@@ -32,7 +32,7 @@ requires `exp`.
 | `Extractor` | extracts from "Authorization: Bearer <token>" header, then checks CookieName | Extractor extracts the JWT token from the request. |
 | `Cookie` | sensible defaults with HttpOnly, Secure, SameSite=Strict | Cookie configures JWT cookie settings. Used by SetCookie, SetRefreshCookie, DeleteCookie, and DeleteRefreshCookie helpers. |
 | `CookieOnly` | `false` | Deliver tokens only through cookies in the built-in token handlers. `RefreshTokenHandler` responds with 204 instead of a JSON body. Requires `Cookie.Enabled`. |
-| `Validator` | - | Validates tokens. Required for authentication. Falls back to `Store` when nil. |
+| `Validator` | - | Validates tokens. Required for authentication. Falls back to `Store` when nil; `New` panics when neither is set. |
 | `Generator` | - | Issues tokens for the token helpers and refresh handler. Falls back to `Store` when nil. |
 | `Revoker` | - | Records and checks revocation. Optional for middleware-only authentication; required by the refresh and logout handlers. Falls back to `Store` when nil. |
 | `Store` | - | Convenience composite of `Validator`, `Generator`, and `Revoker` for implementations that support all three. |
@@ -41,8 +41,8 @@ requires `exp`.
 | `ExcludedPaths` | [] | ExcludedPaths are paths that skip JWT validation. Supports exact matches, prefixes (ending with /), and wildcards (ending with *). Cannot be used with IncludedPaths - setting both will panic. |
 | `IncludedPaths` | [] | IncludedPaths contains paths where JWT validation is explicitly applied. If set, JWT validation will only occur for paths matching these patterns. Supports exact matches, prefixes (ending with /), and wildcards (ending with *). If empty, JWT validation applies to all paths (subject to ExcludedPaths). Cannot be used with ExcludedPaths - setting both will panic. |
 | `ExcludedMethods` | [] (OPTIONS is always excluded) | ExcludedMethods are HTTP methods that skip JWT validation. |
-| `ErrorHandler` | Returns 401/403 with [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) Problem Details | ErrorHandler is called when JWT validation fails. |
-| `OnSuccess` | - | OnSuccess is called after successful validation (optional). Use for audit logging, metrics, etc. |
+| `ErrorHandler` | Returns 401/403 with [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) Problem Details | ErrorHandler is called when JWT validation fails. The failure is available through `GetError`, and the RFC 6750 challenge is set before the handler runs. |
+| `OnSuccess` | - | OnSuccess is called after successful validation (optional). Use for audit logging, metrics, etc. The claims and token are already available through `GetClaims` and `GetToken`. |
 | `RefreshClaims` | - | Builds replacement claims for `RefreshTokenHandler`. Receives a deep copy of the validated refresh claims. When nil, application claims are preserved except `type`, `exp`, `iat`, and `jti`. |
 | `AccessTokenTTL` | 15 minutes | AccessTokenTTL is the time-to-live for access tokens. |
 | `RefreshTokenTTL` | 7 days | RefreshTokenTTL is the time-to-live for refresh tokens. |

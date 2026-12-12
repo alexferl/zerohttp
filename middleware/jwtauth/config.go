@@ -162,7 +162,8 @@ type Config struct {
 	CookieOnly bool
 
 	// Validator validates tokens for the middleware and token handlers.
-	// Required for authentication. When nil, Store is used if set.
+	// Required for authentication. When nil, Store is used if set. New panics
+	// when neither is set.
 	Validator Validator
 
 	// Generator issues tokens for GenerateAccessToken, GenerateRefreshToken,
@@ -208,12 +209,16 @@ type Config struct {
 	// Default: [] (OPTIONS is always excluded)
 	ExcludedMethods []string
 
-	// ErrorHandler is called when JWT validation fails.
+	// ErrorHandler is called when JWT validation fails. The failure is
+	// available through [GetError], and the RFC 6750 challenge is set before
+	// the handler is called.
 	// Default: Returns 401/403 with RFC 9457 Problem Details
 	ErrorHandler http.HandlerFunc
 
 	// OnSuccess is called after successful validation (optional).
-	// Use for audit logging, metrics, etc.
+	// Use for audit logging, metrics, etc. The validated claims and raw token
+	// are already available through [GetClaims] and [GetToken] on the request
+	// passed to the callback.
 	OnSuccess func(r *http.Request, claims JWTClaims)
 
 	// RefreshClaims builds the claims for the replacement token pair issued by
