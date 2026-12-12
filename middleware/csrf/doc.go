@@ -7,22 +7,17 @@
 //
 //	import "go.zerohttp.dev/zerohttp/v2/middleware/csrf"
 //
-//	// Use defaults
-//	app.Use(csrf.New())
-//
-//	// Custom configuration
 //	app.Use(csrf.New(csrf.Config{
-//	    CookieName: "csrf",
-//	    CookieMaxAge: new(86400),
-//	    HMACKey:    []byte("your-secret-32-byte-key-here!!"),
+//	    HMACKey: []byte("a-32-byte-secret-from-your-config"),
 //	}))
+//
+// HMACKey is required and must be at least 32 bytes. Using a random key would
+// invalidate all tokens on server restart.
 //
 // # Single-Page Apps
 //
 // The CSRF cookie is HttpOnly, so JavaScript cannot read it. Set
-// TokenResponseHeader to mirror the current token (including the rotated
-// token on validated mutations and a usable token on rejected mutations) into
-// a response header:
+// TokenResponseHeader to mirror the current token into a response header:
 //
 //	app.Use(csrf.New(csrf.Config{
 //	    HMACKey:             key,
@@ -31,7 +26,9 @@
 //
 // On safe requests the middleware reuses the cookie only when its signature
 // matches HMACKey. After a key rotation the stale cookie is replaced instead of
-// being mirrored until it expires.
+// being mirrored until it expires. Validated mutating requests reuse the
+// current token instead of rotating it, so concurrent tabs and in-flight forms
+// that share the cookie jar stay valid.
 //
 // # Token Lookup
 //
@@ -39,18 +36,23 @@
 //
 //	// Extract from header
 //	app.Use(csrf.New(csrf.Config{
+//	    HMACKey:     key,
 //	    TokenLookup: "header:X-CSRF-Token",
 //	}))
 //
 //	// Extract from form field
 //	app.Use(csrf.New(csrf.Config{
+//	    HMACKey:     key,
 //	    TokenLookup: "form:_csrf",
 //	}))
 //
 //	// Extract from query parameter
 //	app.Use(csrf.New(csrf.Config{
+//	    HMACKey:     key,
 //	    TokenLookup: "query:csrf_token",
 //	}))
 //
-// HMACKey is required and must be 32 bytes. Set it via CSRFConfig.
+// The form source reads only the request body, never the URL query string, and
+// bounds the body with MaxFormSize (default 1 MiB). Custom token formats can
+// pair TokenGenerator with TokenValidator.
 package csrf

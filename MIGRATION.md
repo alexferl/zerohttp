@@ -789,6 +789,26 @@ The presigned URL query parameter names moved from `httpx` to `hmacauth`:
 `hmacauth.QueryCredential`, `hmacauth.QuerySignedHeaders`, and
 `hmacauth.QuerySignature`. Only the HMAC signer and authenticator use them.
 
+### CSRF
+
+`csrf.New` now requires an `HMACKey` of at least 32 bytes and panics on
+shorter keys. The documented length was already 32 bytes, but only non-empty
+keys were enforced.
+
+Validated mutating requests no longer rotate the CSRF token. The existing
+token is reused and mirrored through `TokenResponseHeader`, so concurrent tabs
+and in-flight forms that share the cookie jar keep working. A missing or
+invalid cookie is still replaced, including after an `HMACKey` rotation.
+
+The `form:` token lookup now reads only the request body. It no longer falls
+back to URL query values through `FormValue`, so a token in the query string
+is rejected for `form:` lookups. `MaxFormSize` bounds the body read for form
+lookups (default 1 MiB).
+
+`TokenValidator` pairs with `TokenGenerator` for custom token formats. The
+built-in validator still requires the HMAC-signed format, so existing custom
+generators that produce that format continue to work.
+
 ### Security headers, host, and request IDs
 
 `securityheaders.StrictTransportSecurity.ExcludeSubdomains` is replaced by

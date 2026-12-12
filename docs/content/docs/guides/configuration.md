@@ -129,6 +129,7 @@ Fields that use pointers distinguish "not set" from an explicit zero:
 
 ```go
 app.Use(csrf.New(csrf.Config{
+    HMACKey:      key,
     CookieMaxAge: new(0), // session cookie instead of 24 hours
 }))
 ```

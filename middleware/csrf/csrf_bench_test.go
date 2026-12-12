@@ -80,23 +80,25 @@ func BenchmarkCSRF_ExtractToken(b *testing.B) {
 	b.Run("Header", func(b *testing.B) {
 		req := httptest.NewRequest(http.MethodPost, "/", nil)
 		req.Header.Set(httpx.HeaderXCSRFToken, "test-token-value")
+		w := httptest.NewRecorder()
 
 		b.ReportAllocs()
 		b.ResetTimer()
 
 		for b.Loop() {
-			_ = extractToken(req, "header", "X-CSRF-Token")
+			_ = extractToken(w, req, "header", "X-CSRF-Token", 1<<20)
 		}
 	})
 
 	b.Run("Query", func(b *testing.B) {
 		req := httptest.NewRequest(http.MethodGet, "/?csrf_token=test-token-value", nil)
+		w := httptest.NewRecorder()
 
 		b.ReportAllocs()
 		b.ResetTimer()
 
 		for b.Loop() {
-			_ = extractToken(req, "query", "csrf_token")
+			_ = extractToken(w, req, "query", "csrf_token", 1<<20)
 		}
 	})
 
@@ -105,12 +107,13 @@ func BenchmarkCSRF_ExtractToken(b *testing.B) {
 		body := strings.NewReader(formData.Encode())
 		req := httptest.NewRequest(http.MethodPost, "/", body)
 		req.Header.Set(httpx.HeaderContentType, "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
 
 		b.ReportAllocs()
 		b.ResetTimer()
 
 		for b.Loop() {
-			_ = extractToken(req, "form", "csrf_token")
+			_ = extractToken(w, req, "form", "csrf_token", 1<<20)
 		}
 	})
 }

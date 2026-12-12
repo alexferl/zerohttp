@@ -40,10 +40,16 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
-	// HMAC key is required - fail fast if not provided
+	// HMAC key is required and must be at least 32 bytes - fail fast if not provided
 	if len(c.HMACKey) == 0 {
-		panic("CSRF: HMACKey is required. Set a fixed key in CSRFConfig{HMACKey: []byte(\"your-secret-32-bytes!!\")} " +
-			"or load from environment variables. Using a random key would invalidate all tokens on server restart.")
+		panic("CSRF: HMACKey is required. Set a fixed key of at least 32 bytes in csrf.Config{HMACKey: ...} " +
+			"or load it from environment variables. Using a random key would invalidate all tokens on server restart.")
+	}
+	if len(c.HMACKey) < 32 {
+		panic(fmt.Sprintf("CSRF: HMACKey must be at least 32 bytes, got %d bytes", len(c.HMACKey)))
+	}
+	if c.MaxFormSize < 0 {
+		panic("CSRF: MaxFormSize must not be negative")
 	}
 	hmacKey := c.HMACKey
 
@@ -51,6 +57,11 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	tokenGenerator := c.TokenGenerator
 	if tokenGenerator == nil {
 		tokenGenerator = generateToken
+	}
+
+	tokenValidator := c.TokenValidator
+	if tokenValidator == nil {
+		tokenValidator = compareTokens
 	}
 
 	excludedMethodMap := make(map[string]bool)
@@ -77,7 +88,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			}
 
 			if excludedMethodMap[strings.ToUpper(r.Method)] {
-				token, err := ensureToken(w, r, c, tokenGenerator, hmacKey)
+				token, err := ensureToken(w, r, c, tokenGenerator, tokenValidator, hmacKey)
 				if err != nil {
 					// Fail closed: reject request if we can't generate a token
 					log.FromContext(r.Context()).Error("CSRF token generation failed", "error", err)
@@ -96,41 +107,33 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			cookie, err := r.Cookie(c.CookieName)
 			if err != nil || cookie.Value == "" {
 				reg.Counter("csrf_rejected_total", "reason").WithLabelValues("missing_token").Inc()
-				setErrorToken(w, r, c, tokenGenerator, hmacKey)
+				setErrorToken(w, r, c, tokenGenerator, tokenValidator, hmacKey)
 				errorHandler(w, r)
 				return
 			}
 
-			requestToken := extractToken(r, lookupSource, lookupName)
+			requestToken := extractToken(w, r, lookupSource, lookupName, c.MaxFormSize)
 			if requestToken == "" {
 				reg.Counter("csrf_rejected_total", "reason").WithLabelValues("missing_token").Inc()
-				setErrorToken(w, r, c, tokenGenerator, hmacKey)
+				setErrorToken(w, r, c, tokenGenerator, tokenValidator, hmacKey)
 				errorHandler(w, r)
 				return
 			}
 
 			cookieToken := cookie.Value
-			if !compareTokens(cookieToken, requestToken, hmacKey) {
+			if !tokenValidator(cookieToken, requestToken, hmacKey) {
 				reg.Counter("csrf_rejected_total", "reason").WithLabelValues("invalid_token").Inc()
-				setErrorToken(w, r, c, tokenGenerator, hmacKey)
+				setErrorToken(w, r, c, tokenGenerator, tokenValidator, hmacKey)
 				errorHandler(w, r)
 				return
 			}
 
-			newToken, err := tokenGenerator(hmacKey)
-			if err != nil {
-				// Fail closed: reject request if we can't generate a token
-				log.FromContext(r.Context()).Error("CSRF token generation failed", "error", err)
-				reg.Counter("csrf_rejected_total", "reason").WithLabelValues("token_generation_failed").Inc()
-				setErrorToken(w, r, c, tokenGenerator, hmacKey)
-				errorHandler(w, r)
-				return
-			}
-			setCSRFCookie(w, c, newToken)
-
-			setTokenHeader(w, c, newToken)
+			// Reuse the validated token instead of rotating it on every
+			// mutation. Rotation invalidates tokens held by other tabs and
+			// in-flight forms that share the cookie jar.
+			setTokenHeader(w, c, cookieToken)
 			ctx := r.Context()
-			ctx = context.WithValue(ctx, ContextKey, newToken)
+			ctx = context.WithValue(ctx, ContextKey, cookieToken)
 
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
@@ -141,8 +144,15 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 // missing or was signed with a different key, it issues and stores a new one.
 // This lets a browser recover after an HMACKey rotation instead of reusing a
 // token that can never validate.
-func ensureToken(w http.ResponseWriter, r *http.Request, c Config, tokenGenerator func([]byte) (string, error), key []byte) (string, error) {
-	if cookie, err := r.Cookie(c.CookieName); err == nil && compareTokens(cookie.Value, cookie.Value, key) {
+func ensureToken(
+	w http.ResponseWriter,
+	r *http.Request,
+	c Config,
+	tokenGenerator func([]byte) (string, error),
+	tokenValidator func(string, string, []byte) bool,
+	key []byte,
+) (string, error) {
+	if cookie, err := r.Cookie(c.CookieName); err == nil && tokenValidator(cookie.Value, cookie.Value, key) {
 		return cookie.Value, nil
 	}
 
@@ -157,12 +167,19 @@ func ensureToken(w http.ResponseWriter, r *http.Request, c Config, tokenGenerato
 // setErrorToken mirrors a usable CSRF token into the configured response
 // header when a mutating request is rejected. An SPA can retry with the
 // header's value instead of making a separate safe request.
-func setErrorToken(w http.ResponseWriter, r *http.Request, c Config, tokenGenerator func([]byte) (string, error), key []byte) {
+func setErrorToken(
+	w http.ResponseWriter,
+	r *http.Request,
+	c Config,
+	tokenGenerator func([]byte) (string, error),
+	tokenValidator func(string, string, []byte) bool,
+	key []byte,
+) {
 	if c.TokenResponseHeader == "" {
 		return
 	}
 
-	token, err := ensureToken(w, r, c, tokenGenerator, key)
+	token, err := ensureToken(w, r, c, tokenGenerator, tokenValidator, key)
 	if err != nil {
 		log.FromContext(r.Context()).Error("CSRF token generation failed", "error", err)
 		return
@@ -245,12 +262,19 @@ func parseTokenLookup(lookup string) (source, name string) {
 	return strings.ToLower(parts[0]), parts[1]
 }
 
-// extractToken extracts the CSRF token from the request based on source and name
-func extractToken(r *http.Request, source, name string) string {
+// extractToken extracts the CSRF token from the request based on source and
+// name. maxFormSize bounds the body read for the form source.
+func extractToken(w http.ResponseWriter, r *http.Request, source, name string, maxFormSize int64) string {
 	switch source {
 	case "header":
 		return r.Header.Get(name)
 	case "form":
+		// The token is compared only after the form is parsed, so bound the
+		// body first to keep an unauthenticated request from forcing an
+		// arbitrarily large read.
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, maxFormSize)
+		}
 		contentType := r.Header.Get(httpx.HeaderContentType)
 		if strings.HasPrefix(contentType, httpx.MIMEMultipartFormData) {
 			if err := r.ParseMultipartForm(defaultMaxMultipartMemory); err != nil {
@@ -267,7 +291,9 @@ func extractToken(r *http.Request, source, name string) string {
 		if err := r.ParseForm(); err != nil {
 			return ""
 		}
-		return r.FormValue(name)
+		// PostForm excludes the URL query string. FormValue would also accept
+		// a token supplied in the query.
+		return r.PostForm.Get(name)
 	case "query":
 		return r.URL.Query().Get(name)
 	default:
