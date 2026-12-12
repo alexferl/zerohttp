@@ -584,9 +584,20 @@
 //	        return err
 //	    }
 //	    defer ws.Close()
-//	    // Handle connection...
-//	    return nil
+//
+//	    for {
+//	        mt, msg, err := ws.ReadMessage(r.Context())
+//	        if err != nil {
+//	            return err
+//	        }
+//	        if err := ws.WriteMessage(r.Context(), mt, msg); err != nil {
+//	            return err
+//	        }
+//	    }
 //	}))
+//
+// Connection implementations must honor the context passed to ReadMessage
+// and WriteMessage and map its deadline to the underlying library.
 //
 // # WebTransport
 //

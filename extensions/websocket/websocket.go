@@ -1,6 +1,7 @@
 package websocket
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -11,16 +12,21 @@ import (
 // Connection represents a WebSocket connection.
 // This is a minimal interface that can be implemented by wrapping
 // any WebSocket library (e.g., gorilla/websocket, nhooyr/websocket).
+// Implementations should honor the context passed to ReadMessage and
+// WriteMessage and return promptly when it is canceled.
 type Connection interface {
 	// ReadMessage reads a message from the connection.
-	// Returns message type (text=1, binary=2), payload, and error.
-	ReadMessage() (int, []byte, error)
+	// It blocks until a message arrives, the context is canceled, or the
+	// connection fails.
+	ReadMessage(ctx context.Context) (MessageType, []byte, error)
 
 	// WriteMessage writes a message to the connection.
-	// messageType is 1 for text, 2 for binary.
-	WriteMessage(messageType int, data []byte) error
+	// It returns when the message is written, the context is canceled, or the
+	// connection fails.
+	WriteMessage(ctx context.Context, messageType MessageType, data []byte) error
 
-	// Close closes the connection gracefully.
+	// Close sends a close frame when the implementation supports it and then
+	// closes the connection.
 	Close() error
 
 	// RemoteAddr returns the remote network address.
@@ -60,7 +66,7 @@ const (
 
 // CloseError represents a WebSocket close error.
 type CloseError struct {
-	Code   int
+	Code   CloseCode
 	Reason string
 }
 
@@ -86,7 +92,7 @@ const (
 
 // IsCloseError returns true if the error is a WebSocket close error
 // with one of the specified codes.
-func IsCloseError(err error, codes ...int) bool {
+func IsCloseError(err error, codes ...CloseCode) bool {
 	if err == nil {
 		return false
 	}
@@ -100,7 +106,7 @@ func IsCloseError(err error, codes ...int) bool {
 
 // IsUnexpectedCloseError returns true if the error is a close error
 // with a code not in the expected list.
-func IsUnexpectedCloseError(err error, expectedCodes ...int) bool {
+func IsUnexpectedCloseError(err error, expectedCodes ...CloseCode) bool {
 	if err == nil {
 		return false
 	}

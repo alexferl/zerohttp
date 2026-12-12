@@ -35,4 +35,8 @@
 // WebTransport when the manager also implements HostnamesProvider. Managers
 // without it, such as golang.org/x/crypto/acme/autocert.Manager, are used
 // directly; their QUIC servers fetch the certificate on the first handshake.
+//
+// HTTP/3 and WebTransport servers that let zerohttp manage their TLS config
+// implement [TLSConfigServer], which exposes the shared TLS options and
+// certificate hook to both extensions.
 package autocert

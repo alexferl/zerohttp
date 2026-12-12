@@ -924,6 +924,7 @@ type quicTLSConfigServer struct {
 	tlsConfig *tls.Config
 }
 
+func (s *quicTLSConfigServer) ListenAndServe() error                  { return nil }
 func (s *quicTLSConfigServer) ListenAndServeTLS(string, string) error { return nil }
 func (s *quicTLSConfigServer) Shutdown(ctx context.Context) error     { return nil }
 func (s *quicTLSConfigServer) Close() error                           { return nil }

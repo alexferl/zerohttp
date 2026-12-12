@@ -740,19 +740,28 @@ func (s *Server) Start(ctx context.Context) error {
 				}
 				// Servers without autocert support use the TLS config prepared
 				// by configureAutoTLS, which fetches certificates on handshake.
-				if err := s.http3Server.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				if err := s.http3Server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 					errCh <- fmt.Errorf("HTTP/3 server error: %w", err)
 				}
 				return
 			}
 
-			s.logger.Info("Starting HTTP/3 server...",
-				"cert_file", s.certFile,
-				"key_file", s.keyFile)
-			// Pass the certificate files: quic-go's ListenAndServeTLS loads them
-			// itself and ignores the TLS config's Certificates. Adapters fall
-			// back to the TLS config when no files are configured.
-			if err := s.http3Server.ListenAndServeTLS(s.certFile, s.keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if s.certFile != "" && s.keyFile != "" {
+				s.logger.Info("Starting HTTP/3 server...",
+					"cert_file", s.certFile,
+					"key_file", s.keyFile)
+				// Pass the certificate files: quic-go's ListenAndServeTLS loads
+				// them itself and ignores the TLS config's Certificates.
+				if err := s.http3Server.ListenAndServeTLS(s.certFile, s.keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					errCh <- fmt.Errorf("HTTP/3 server error: %w", err)
+				}
+				return
+			}
+
+			// No certificate files: the server's own TLS config must provide
+			// the certificate, for example from a secret manager.
+			s.logger.Info("Starting HTTP/3 server with its TLS config...")
+			if err := s.http3Server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("HTTP/3 server error: %w", err)
 			}
 		})
@@ -775,16 +784,26 @@ func (s *Server) Start(ctx context.Context) error {
 					}
 					return
 				}
-				if err := s.webTransportServer.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				if err := s.webTransportServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 					errCh <- fmt.Errorf("WebTransport server error: %w", err)
 				}
 				return
 			}
 
-			s.logger.Info("Starting WebTransport server...",
-				"cert_file", s.certFile,
-				"key_file", s.keyFile)
-			if err := s.webTransportServer.ListenAndServeTLS(s.certFile, s.keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if s.certFile != "" && s.keyFile != "" {
+				s.logger.Info("Starting WebTransport server...",
+					"cert_file", s.certFile,
+					"key_file", s.keyFile)
+				if err := s.webTransportServer.ListenAndServeTLS(s.certFile, s.keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					errCh <- fmt.Errorf("WebTransport server error: %w", err)
+				}
+				return
+			}
+
+			// No certificate files: the server's own TLS config must provide
+			// the certificate, for example from a secret manager.
+			s.logger.Info("Starting WebTransport server with its TLS config...")
+			if err := s.webTransportServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("WebTransport server error: %w", err)
 			}
 		})
@@ -1030,12 +1049,25 @@ func (s *Server) shutdown(ctx context.Context) error {
 	// Shutdown WebTransport and HTTP/3 concurrently.
 	if s.webTransportServer != nil {
 		wg.Go(func() {
-			s.logger.Info("Closing WebTransport server")
-			if err := s.webTransportServer.Close(); err != nil {
-				s.logger.Error("Error closing WebTransport server", "error", err)
+			s.logger.Info("Shutting down WebTransport server")
+
+			var err error
+			if forceClose {
+				err = s.webTransportServer.Close()
+			} else if graceful, ok := s.webTransportServer.(webtransport.ServerWithShutdown); ok {
+				err = graceful.Shutdown(ctx)
+				if err != nil && ctx.Err() != nil {
+					_ = s.webTransportServer.Close()
+				}
+			} else {
+				err = s.webTransportServer.Close()
+			}
+
+			if err != nil {
+				s.logger.Error("Error shutting down WebTransport server", "error", err)
 				errCh <- err
 			} else {
-				s.logger.Info("WebTransport server closed")
+				s.logger.Info("WebTransport server shutdown complete")
 			}
 		})
 	}
@@ -1400,14 +1432,8 @@ func needsTLSServer(c Config) bool {
 		c.TLS.KeyFile != "" ||
 		c.Extensions.AutocertManager != nil ||
 		c.TLS.Listener != nil ||
-		c.Extensions.HTTP3Server != nil
-}
-
-// quicTLSServer is the union of the HTTP/3 and WebTransport optional
-// interfaces used to configure the TLS config of a QUIC server.
-type quicTLSServer interface {
-	GetTLSConfig() *tls.Config
-	SetTLSConfig(*tls.Config)
+		c.Extensions.HTTP3Server != nil ||
+		c.Extensions.WebTransportServer != nil
 }
 
 // applyQUICTLSConfig copies the TLSConfig options to an HTTP/3 or WebTransport
@@ -1430,7 +1456,7 @@ type quicTLSServer interface {
 // ECDSA-only normalization and let HTTP/3 clients trigger RSA issuance.
 // Without a manager the hook is left alone; setting it to a nil manager's
 // method would panic.
-func applyQUICTLSConfig(cfg TLSConfig, srv quicTLSServer, manager autocert.Manager) {
+func applyQUICTLSConfig(cfg TLSConfig, srv autocert.TLSConfigServer, manager autocert.Manager) {
 	// The HTTPS ALPN protocols must not leak into the QUIC server, which
 	// negotiates "h3" itself.
 	quicCfg := cfg

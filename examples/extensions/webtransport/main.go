@@ -11,8 +11,13 @@ import (
 	"github.com/quic-go/quic-go/http3"
 	"github.com/quic-go/webtransport-go"
 	zh "go.zerohttp.dev/zerohttp/v2"
+	zwebtransport "go.zerohttp.dev/zerohttp/v2/extensions/webtransport"
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
+
+// webtransport-go's server satisfies the base interface; AutoTLS, managed TLS
+// options, and graceful shutdown require an adapter.
+var _ zwebtransport.Server = (*webtransport.Server)(nil)
 
 func main() {
 	certFile, keyFile := "localhost+2.pem", "localhost+2-key.pem"

@@ -27,6 +27,12 @@
 //	// Start with TLS - HTTP/3 starts automatically alongside HTTPS
 //	log.Fatal(app.Start(ctx))
 //
-// HTTP/3 servers that support autocert can implement ServerWithAutocert
-// for automatic certificate management.
+// quic-go's http3.Server satisfies the base Server interface. When no
+// certificate files are configured, Start calls ListenAndServe, which uses the
+// server's own TLS config; this supports certificates loaded in memory, for
+// example from a secret manager.
+//
+// AutoTLS and zerohttp-managed TLS options require an adapter that implements
+// ServerWithAutocert or ServerWithTLSConfig. quic-go's server does not
+// implement those optional interfaces directly.
 package http3

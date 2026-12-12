@@ -539,6 +539,31 @@ to float64, so integers above 2^53 no longer compare equal by accident.
 Recorded fixtures store `Authorization`, `Proxy-Authorization`, `Cookie`, and
 `Set-Cookie` values as `zhtest.RedactedHeaderValue`.
 
+## Extension interfaces
+
+HTTP/3 and WebTransport servers must now implement `ListenAndServe() error` in
+addition to `ListenAndServeTLS`. When `TLS.CertFile` and `TLS.KeyFile` are
+empty, zerohttp calls `ListenAndServe`, so certificates can come from an
+in-memory TLS config such as a secret manager.
+
+`ServerWithTLSConfig` uses the shared `autocert.TLSConfigServer` interface, so
+HTTP/3 and WebTransport no longer define duplicate accessors. quic-go's
+servers satisfy the base interfaces but not the optional AutoTLS or managed
+TLS interfaces; use an adapter for those.
+
+WebTransport servers can implement `webtransport.ServerWithShutdown` to drain
+sessions during a graceful shutdown. Do not configure `HTTP3Server` and
+`WebTransportServer` with wrappers over the same HTTP/3 server, because
+zerohttp starts each extension and the second QUIC listener would fail.
+
+`websocket.Connection.ReadMessage` and `WriteMessage` now take a
+`context.Context`, and message and close-code values are typed (`MessageType`
+and `CloseCode`). Adapters convert gorilla's `int` values and map context
+deadlines to the library's read and write deadlines.
+
+The `extensions/webtransport/webstransport.go` file was renamed to
+`webtransport.go`.
+
 ### Circuit breaking
 
 `circuitbreaker.NewBreaker` exports a breaker whose per-key state can be

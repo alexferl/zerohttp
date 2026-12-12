@@ -27,6 +27,10 @@ type http3AutocertServer struct {
 	server *http3.Server
 }
 
+func (h *http3AutocertServer) ListenAndServe() error {
+	return h.server.ListenAndServe()
+}
+
 func (h *http3AutocertServer) ListenAndServeTLS(certFile, keyFile string) error {
 	return h.server.ListenAndServeTLS(certFile, keyFile)
 }

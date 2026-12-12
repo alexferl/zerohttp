@@ -27,3 +27,18 @@ type HostnamesProvider interface {
 	// an empty list skips the warm-up.
 	Hostnames() []string
 }
+
+// TLSConfigServer is an optional interface for QUIC servers whose *tls.Config
+// zerohttp manages. HTTP/3 and WebTransport servers implement it so zerohttp
+// can apply the shared TLS options and install the autocert certificate hook.
+//
+// quic-go's http3.Server exposes its TLS config as a field instead of these
+// methods, so use an adapter that implements this interface when zerohttp
+// should manage its TLS settings.
+type TLSConfigServer interface {
+	// GetTLSConfig returns the server's TLS config, or nil if it has none yet.
+	GetTLSConfig() *tls.Config
+
+	// SetTLSConfig sets the server's TLS config.
+	SetTLSConfig(cfg *tls.Config)
+}
