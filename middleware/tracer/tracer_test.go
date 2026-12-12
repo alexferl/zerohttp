@@ -40,12 +40,7 @@ func (m *mockTracer) Start(ctx context.Context, name string, opts ...trace.SpanO
 	}
 	m.spans = append(m.spans, span)
 
-	// Capture initial attributes from options
-	for _, opt := range opts {
-		// We can't call apply directly since it's unexported,
-		// but we can verify options work through integration tests
-		_ = opt
-	}
+	span.attributes = trace.AttributesFromSpanOptions(opts...)
 
 	return trace.ContextWithSpan(ctx, span), span
 }
@@ -245,6 +240,9 @@ func TestScheme(t *testing.T) {
 		{"forwarded ignored by default", false, "https", false, "http"},
 		{"trusted forwarded https", false, "https", true, "https"},
 		{"trusted forwarded http", false, "http", true, "http"},
+		{"trusted forwarded first value", false, "https, http", true, "https"},
+		{"trusted forwarded case and spaces", false, " HTTPS , http", true, "https"},
+		{"trusted forwarded invalid", false, "ftp", true, "http"},
 	}
 
 	for _, tt := range tests {
@@ -542,4 +540,80 @@ func TestTrace_TrustIncomingTraceContext(t *testing.T) {
 		handler.ServeHTTP(httptest.NewRecorder(), req)
 		zhtest.AssertFalse(t, mock.sawTraceContext)
 	})
+}
+
+func attributesOf(span *mockSpan) map[string]any {
+	attrs := make(map[string]any, len(span.attributes))
+	for _, attr := range span.attributes {
+		attrs[attr.Key] = attr.Value
+	}
+	return attrs
+}
+
+func TestTrace_HTTPAttributes(t *testing.T) {
+	mock := &mockTracer{}
+	handler := newTracerMiddleware(mock)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodPost, "http://example.com/api/users?active=true", strings.NewReader("body"))
+	req.ContentLength = 4
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	attrs := attributesOf(mock.spans[0])
+	zhtest.AssertEqual(t, http.MethodPost, attrs["http.method"])
+	zhtest.AssertEqual(t, "/api/users?active=true", attrs["http.target"])
+	zhtest.AssertEqual(t, "http", attrs["http.scheme"])
+	zhtest.AssertEqual(t, "example.com", attrs["http.host"])
+	zhtest.AssertEqual(t, int64(4), attrs["http.request_content_length"])
+	zhtest.AssertEqual(t, http.StatusOK, attrs["http.status_code"])
+}
+
+func TestTrace_TrustForwardedProto(t *testing.T) {
+	for _, trust := range []bool{false, true} {
+		mock := &mockTracer{}
+		handler := newTracerMiddleware(mock, Config{
+			TrustForwardedProto: new(trust),
+		})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+
+		req := httptest.NewRequest(http.MethodGet, "/test", nil)
+		req.Header.Set(httpx.HeaderXForwardedProto, "https")
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+
+		want := "http"
+		if trust {
+			want = "https"
+		}
+		zhtest.AssertEqual(t, want, attributesOf(mock.spans[0])["http.scheme"])
+	}
+}
+
+func TestTrace_IncomingTraceContextIsParent(t *testing.T) {
+	mock := &mockTracer{}
+	mw := newTracerMiddleware(mock)
+
+	const (
+		traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
+		spanID  = "00f067aa0ba902b7"
+	)
+
+	var handlerSpan trace.Span
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlerSpan = trace.SpanFromContext(r.Context())
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header.Set(httpx.HeaderTraceparent, "00-"+traceID+"-"+spanID+"-01")
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	zhtest.AssertEqual(t, 1, len(mock.spans))
+	zhtest.AssertEqual(t, mock.spans[0], handlerSpan)
+	zhtest.AssertTrue(t, mock.sawTraceContext)
+	zhtest.AssertEqual(t, traceID, mock.startedWith.TraceID)
+	zhtest.AssertEqual(t, spanID, mock.startedWith.SpanID)
+	zhtest.AssertEqual(t, traceID, mock.spans[0].parent.TraceID)
+	zhtest.AssertEqual(t, spanID, mock.spans[0].parent.SpanID)
 }

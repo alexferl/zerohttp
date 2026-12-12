@@ -3,6 +3,7 @@ package tracer
 import (
 	"io"
 	"net/http"
+	"strings"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
@@ -53,7 +54,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			ctx, span := tracer.Start(ctx, spanName,
 				trace.WithAttributes(
 					trace.String("http.method", r.Method),
-					trace.String("http.target", r.URL.Path),
+					trace.String("http.target", r.URL.RequestURI()),
 					trace.String("http.scheme", scheme(r, trustForwarded)),
 					trace.String("http.host", r.Host),
 				),
@@ -135,14 +136,18 @@ func (w *tracingResponseWriter) Write(p []byte) (int, error) {
 }
 
 // scheme returns the request scheme. A forwarded protocol header is honored
-// only when trustForwarded is set, because any client can send it.
+// only when trustForwarded is set, because any client can send it. The first
+// comma-separated value is used and only "http" or "https" is accepted.
 func scheme(r *http.Request, trustForwarded bool) string {
 	if r.TLS != nil {
 		return "https"
 	}
 	if trustForwarded {
-		if scheme := r.Header.Get(httpx.HeaderXForwardedProto); scheme != "" {
-			return scheme
+		if proto, _, _ := strings.Cut(r.Header.Get(httpx.HeaderXForwardedProto), ","); proto != "" {
+			proto = strings.ToLower(strings.TrimSpace(proto))
+			if proto == "http" || proto == "https" {
+				return proto
+			}
 		}
 	}
 	return "http"

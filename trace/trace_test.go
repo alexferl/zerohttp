@@ -75,26 +75,54 @@ func TestContextWithSpan(t *testing.T) {
 }
 
 func TestSpanConfig(t *testing.T) {
-	cfg := &spanConfig{}
+	cfg := &SpanConfig{}
 
 	// Apply WithAttributes
 	opt := WithAttributes(
 		String("key1", "val1"),
 		Int("key2", 42),
 	)
-	opt.apply(cfg)
+	opt(cfg)
 
-	zhtest.AssertEqual(t, 2, len(cfg.attributes))
+	zhtest.AssertEqual(t, 2, len(cfg.Attributes))
 }
 
 func TestErrorConfig(t *testing.T) {
-	cfg := &errorConfig{}
+	cfg := &ErrorConfig{}
 
 	// Apply WithErrorAttributes
 	opt := WithErrorAttributes(String("error.type", "test"))
-	opt.applyError(cfg)
+	opt(cfg)
 
-	zhtest.AssertEqual(t, 1, len(cfg.attributes))
+	zhtest.AssertEqual(t, 1, len(cfg.Attributes))
+}
+
+func TestThirdPartySpanOption(t *testing.T) {
+	custom := SpanOption(func(cfg *SpanConfig) {
+		cfg.Attributes = append(cfg.Attributes, String("custom", "value"))
+	})
+
+	attrs := AttributesFromSpanOptions(
+		WithAttributes(String("builtin", "yes")),
+		custom,
+	)
+	zhtest.AssertEqual(t, 2, len(attrs))
+	zhtest.AssertEqual(t, "builtin", attrs[0].Key)
+	zhtest.AssertEqual(t, "custom", attrs[1].Key)
+}
+
+func TestThirdPartyErrorOption(t *testing.T) {
+	custom := ErrorOption(func(cfg *ErrorConfig) {
+		cfg.Attributes = append(cfg.Attributes, String("custom", "value"))
+	})
+
+	attrs := AttributesFromErrorOptions(
+		WithErrorAttributes(String("builtin", "yes")),
+		custom,
+	)
+	zhtest.AssertEqual(t, 2, len(attrs))
+	zhtest.AssertEqual(t, "builtin", attrs[0].Key)
+	zhtest.AssertEqual(t, "custom", attrs[1].Key)
 }
 
 func TestAttributesFromSpanOptions(t *testing.T) {
@@ -137,12 +165,7 @@ func (m *mockTracer) Start(ctx context.Context, name string, opts ...SpanOption)
 	span := &mockSpan{name: name}
 	m.spans = append(m.spans, span)
 
-	// Apply options
-	cfg := &spanConfig{}
-	for _, opt := range opts {
-		opt.apply(cfg)
-	}
-	span.attributes = cfg.attributes
+	span.attributes = AttributesFromSpanOptions(opts...)
 
 	return ContextWithSpan(ctx, span), span
 }

@@ -67,6 +67,7 @@
 //	    // When present, tc is the remote parent from the incoming traceparent.
 //	    tc, _ := trace.TraceContextFromContext(ctx)
 //	    span := &MySpan{name: name, parent: tc}
+//	    span.SetAttributes(trace.AttributesFromSpanOptions(opts...)...)
 //	    return trace.ContextWithSpan(ctx, span), span
 //	}
 //
@@ -76,6 +77,20 @@
 //	func (s *MySpan) SetStatus(code trace.Code, description string) {}
 //	func (s *MySpan) SetAttributes(attrs ...trace.Attribute) {}
 //	func (s *MySpan) RecordError(err error, opts ...trace.ErrorOption) {}
+//
+// # Span Options
+//
+// SpanOption and ErrorOption are function types over exported [SpanConfig] and
+// [ErrorConfig]. Third-party tracers can define their own options:
+//
+//	func WithRequestID(id string) trace.SpanOption {
+//	    return func(cfg *trace.SpanConfig) {
+//	        cfg.Attributes = append(cfg.Attributes, trace.String("request.id", id))
+//	    }
+//	}
+//
+// Tracer implementations apply the built-in and third-party options with
+// [AttributesFromSpanOptions] and [AttributesFromErrorOptions].
 //
 // # Using OpenTelemetry
 //

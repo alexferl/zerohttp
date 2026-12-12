@@ -43,7 +43,9 @@ Or install it manually:
 app.Use(tracer.New(tracer.Config{TracerField: myTracer}))
 ```
 
-The middleware creates a span per request, records the method, path, status, and duration, and propagates the trace context.
+The middleware creates a span per request and records `http.method`, `http.target` (path and query), `http.scheme`, `http.host`, `http.status_code`, and the request content length. It propagates the trace context to the tracer.
+
+`http.scheme` is `https` when the request uses TLS. When `TrustForwardedProto` is enabled, the first valid `X-Forwarded-Proto` value (`http` or `https`) is used instead; invalid values fall back to `http`.
 
 ## W3C trace context
 
@@ -96,6 +98,20 @@ app.GET("/users/{id}", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Reques
 ```
 
 Attribute helpers include `String`, `Int`, `Int64`, `Float64`, and `Bool`. `WithAttributes` and `WithErrorAttributes` pass attributes through span options.
+
+## Span options
+
+`SpanOption` and `ErrorOption` are function types over exported `SpanConfig` and `ErrorConfig`, so third-party tracers can define their own options:
+
+```go
+func WithRequestID(id string) trace.SpanOption {
+    return func(cfg *trace.SpanConfig) {
+        cfg.Attributes = append(cfg.Attributes, trace.String("request.id", id))
+    }
+}
+```
+
+Tracer implementations apply options with `trace.AttributesFromSpanOptions(opts...)` and `trace.AttributesFromErrorOptions(opts...)`.
 
 ## OpenTelemetry
 

@@ -1,6 +1,9 @@
 package trace
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // Tracer is the interface for creating spans in distributed traces.
 // Implementations should be safe for concurrent use.
@@ -87,74 +90,70 @@ func Bool(key string, value bool) Attribute {
 	return Attribute{Key: key, Value: value}
 }
 
-// SpanOption applies a configuration to a span.
-type SpanOption interface {
-	apply(*spanConfig)
+// SpanConfig is the configuration applied by [SpanOption] values.
+type SpanConfig struct {
+	// Attributes are added to the span at creation.
+	Attributes []Attribute
 }
 
-type spanConfig struct {
-	attributes []Attribute
-}
+// SpanOption configures a span. Tracer implementations apply options when
+// creating a span. Third-party tracers can define their own options by
+// returning a function that modifies [SpanConfig].
+type SpanOption func(*SpanConfig)
 
 // WithAttributes returns a SpanOption that sets attributes on the span.
 func WithAttributes(attrs ...Attribute) SpanOption {
-	return withAttributes(attrs)
+	return func(cfg *SpanConfig) {
+		cfg.Attributes = append(cfg.Attributes, attrs...)
+	}
 }
 
-type withAttributes []Attribute
-
-func (w withAttributes) apply(cfg *spanConfig) {
-	cfg.attributes = append(cfg.attributes, w...)
+// ErrorConfig is the configuration applied by [ErrorOption] values.
+type ErrorConfig struct {
+	// Attributes are added to the recorded error.
+	Attributes []Attribute
 }
 
-// ErrorOption applies a configuration when recording an error.
-type ErrorOption interface {
-	applyError(*errorConfig)
-}
-
-type errorConfig struct {
-	attributes []Attribute
-}
+// ErrorOption configures error recording. Third-party tracers can define
+// their own options by returning a function that modifies [ErrorConfig].
+type ErrorOption func(*ErrorConfig)
 
 // WithErrorAttributes returns an ErrorOption that sets attributes on the error.
 func WithErrorAttributes(attrs ...Attribute) ErrorOption {
-	return withErrorAttributes(attrs)
-}
-
-type withErrorAttributes []Attribute
-
-func (w withErrorAttributes) applyError(cfg *errorConfig) {
-	cfg.attributes = append(cfg.attributes, w...)
+	return func(cfg *ErrorConfig) {
+		cfg.Attributes = append(cfg.Attributes, attrs...)
+	}
 }
 
 // AttributesFromSpanOptions returns the attributes configured by opts.
 //
 // Tracer implementations that map zerohttp spans onto another tracing system
-// can use it to apply WithAttributes options. The returned slice is a copy;
-// modifying it does not affect the options.
+// can use it to apply WithAttributes options and any third-party span options.
+// The returned slice is a copy; modifying it does not affect the options.
 func AttributesFromSpanOptions(opts ...SpanOption) []Attribute {
-	var cfg spanConfig
+	var cfg SpanConfig
 	for _, opt := range opts {
 		if opt != nil {
-			opt.apply(&cfg)
+			opt(&cfg)
 		}
 	}
-	return cfg.attributes
+	return slices.Clone(cfg.Attributes)
 }
 
 // AttributesFromErrorOptions returns the attributes configured by opts.
 //
 // Tracer implementations that map zerohttp spans onto another tracing system
-// can use it to apply WithErrorAttributes options. The returned slice is a
-// copy; modifying it does not affect the options.
+// can use it to apply WithErrorAttributes options and any third-party error
+// options. The returned slice is a copy; modifying it does not affect the
+// options.
 func AttributesFromErrorOptions(opts ...ErrorOption) []Attribute {
-	var cfg errorConfig
+	var cfg ErrorConfig
 	for _, opt := range opts {
 		if opt != nil {
-			opt.applyError(&cfg)
+			opt(&cfg)
 		}
 	}
-	return cfg.attributes
+	return slices.Clone(cfg.Attributes)
 }
 
 // contextKey is the type for context keys used by this package.
