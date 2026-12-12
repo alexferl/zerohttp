@@ -426,6 +426,18 @@ func TestNewTrustedProxiesExtractor(t *testing.T) {
 			expected:   "2001:db8::5",
 		},
 		{
+			name:       "Forwarded header rightmost untrusted entry wins",
+			remoteAddr: "192.168.1.1:1234",
+			headers:    map[string]string{httpx.HeaderForwarded: `for=1.2.3.4, for=198.51.100.1, for=192.168.1.2`},
+			expected:   "198.51.100.1",
+		},
+		{
+			name:       "Forwarded header all trusted hops fall back to leftmost",
+			remoteAddr: "192.168.1.1:1234",
+			headers:    map[string]string{httpx.HeaderForwarded: `for=10.0.0.5, for=192.168.1.2`},
+			expected:   "10.0.0.5",
+		},
+		{
 			name:       "trusted peer without headers",
 			remoteAddr: "192.168.1.1:1234",
 			expected:   "192.168.1.1",

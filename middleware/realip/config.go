@@ -20,6 +20,11 @@ type Config struct {
 	// X-Forwarded, Forwarded) are only honored when the request's immediate
 	// peer (r.RemoteAddr) is one of these proxies.
 	//
+	// Each trusted proxy must overwrite X-Real-IP and X-Forwarded rather than
+	// pass client-supplied values through. X-Forwarded-For and Forwarded are
+	// walked from right to left, so entries appended by untrusted clients
+	// cannot spoof the address returned.
+	//
 	// When empty, forwarding headers are ignored and the client IP is taken
 	// from r.RemoteAddr. Set this whenever the server runs behind a load
 	// balancer or reverse proxy.
@@ -181,7 +186,7 @@ func NewTrustedProxiesExtractor(trustedProxies []string) IPExtractor {
 		}
 
 		if forwarded := r.Header.Get(httpx.HeaderForwarded); forwarded != "" {
-			if ip := forwardedIP(forwarded); ip != "" {
+			if ip := trustedForwardedIP(forwarded, isTrusted); ip != "" {
 				return ip
 			}
 		}
@@ -245,6 +250,45 @@ func parseIP(value string) string {
 		return ""
 	}
 	return ip.String()
+}
+
+// trustedForwardedIP walks an RFC 7239 Forwarded header from right to left,
+// returning the first for= address that is not itself a trusted proxy. The
+// rightmost entries are appended by the proxies closest to us, so a client
+// cannot spoof them. When every hop is a trusted proxy, it falls back to the
+// leftmost valid for= value.
+func trustedForwardedIP(header string, isTrusted func(net.IP) bool) string {
+	elements := strings.Split(header, ",")
+	for _, element := range slices.Backward(elements) {
+		for part := range strings.SplitSeq(element, ";") {
+			part = strings.TrimSpace(part)
+			value, ok := strings.CutPrefix(part, "for=")
+			if !ok {
+				continue
+			}
+			ip := parseIP(value)
+			if ip == "" {
+				continue
+			}
+			if !isTrusted(net.ParseIP(ip)) {
+				return ip
+			}
+		}
+	}
+
+	for _, element := range elements {
+		for part := range strings.SplitSeq(element, ";") {
+			part = strings.TrimSpace(part)
+			value, ok := strings.CutPrefix(part, "for=")
+			if !ok {
+				continue
+			}
+			if ip := parseIP(value); ip != "" {
+				return ip
+			}
+		}
+	}
+	return ""
 }
 
 // forwardedIP extracts the first valid "for=" value from an RFC 7239

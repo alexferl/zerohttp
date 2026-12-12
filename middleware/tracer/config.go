@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"slices"
 
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/trace"
 )
 
@@ -29,17 +30,33 @@ type Config struct {
 	IncludedPaths []string
 
 	// SpanNameFormatter is a custom function to generate span names.
-	// If nil, the default formatter is used (returns "{method} {path}").
+	// If nil, the middleware starts with "{method} {path}" and, after routing,
+	// renames the span to "{method} {route pattern}" (or "{method} unmatched")
+	// when the tracer supports renaming.
 	// Default: nil
 	SpanNameFormatter func(r *http.Request) string
+
+	// TrustIncomingTraceContext accepts a valid W3C traceparent header as the
+	// parent trace context. Disable it when clients can reach the server
+	// directly and should not control trace sampling.
+	// Default: true
+	TrustIncomingTraceContext *bool
+
+	// TrustForwardedProto trusts X-Forwarded-Proto when setting the
+	// http.scheme attribute. Enable it only when a trusted proxy sets the
+	// header.
+	// Default: false
+	TrustForwardedProto *bool
 }
 
 // DefaultConfig returns the default values for Config.
 func DefaultConfig() Config {
 	return Config{
-		ExcludedPaths:     []string{},
-		IncludedPaths:     []string{},
-		SpanNameFormatter: nil,
+		ExcludedPaths:             []string{},
+		IncludedPaths:             []string{},
+		SpanNameFormatter:         nil,
+		TrustIncomingTraceContext: new(true),
+		TrustForwardedProto:       new(false),
 	}
 }
 
@@ -59,6 +76,12 @@ func (c Config) WithDefaults() Config {
 	}
 	if c.SpanNameFormatter != nil {
 		d.SpanNameFormatter = c.SpanNameFormatter
+	}
+	if c.TrustIncomingTraceContext != nil {
+		d.TrustIncomingTraceContext = zconfig.ClonePtr(c.TrustIncomingTraceContext)
+	}
+	if c.TrustForwardedProto != nil {
+		d.TrustForwardedProto = zconfig.ClonePtr(c.TrustForwardedProto)
 	}
 	return d
 }

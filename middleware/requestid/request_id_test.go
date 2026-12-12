@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"regexp"
+	"strings"
 	"testing"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
@@ -20,6 +21,35 @@ func TestRequestID_ExistingHeader(t *testing.T) {
 	zhtest.AssertEqual(t, existingID, handler.requestID)
 	zhtest.AssertEqual(t, existingID, handler.request.Header.Get(httpx.HeaderXRequestId))
 	zhtest.AssertEqual(t, existingID, w.Header().Get(httpx.HeaderXRequestId))
+}
+
+func TestRequestID_RejectsUnsafeClientValues(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+	}{
+		{"too long", strings.Repeat("a", maxRequestIDLength+1)},
+		{"control character", "abc\n123"},
+		{"non ascii", "abcé"},
+		{"space", "abc 123"},
+		{"empty after trim", "   "},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler := &testHandler{}
+			req := zhtest.NewRequest(http.MethodGet, "/").
+				WithHeader(httpx.HeaderXRequestId, tt.value).Build()
+			w := zhtest.TestMiddlewareWithHandler(New(Config{
+				UseTraceID: new(false),
+			}), handler, req)
+
+			zhtest.AssertWith(t, w).Status(http.StatusOK)
+			zhtest.AssertNotEqual(t, tt.value, handler.requestID)
+			zhtest.AssertEqual(t, 32, len(handler.requestID))
+			zhtest.AssertEqual(t, handler.requestID, w.Header().Get(httpx.HeaderXRequestId))
+		})
+	}
 }
 
 func TestRequestID_CustomHeader(t *testing.T) {
@@ -67,9 +97,7 @@ func TestRequestID_CustomGenerator(t *testing.T) {
 
 func TestRequestID_CustomContextKey(t *testing.T) {
 	handler := &testHandler{}
-	// Custom context key using a struct type
-	type traceKey struct{}
-	customKey := traceKey{}
+	customKey := Key{Name: "custom-trace-key"}
 	req := zhtest.NewRequest(http.MethodGet, "/").Build()
 	w := zhtest.TestMiddlewareWithHandler(New(Config{
 		ContextKey: customKey,
@@ -105,9 +133,7 @@ func TestRequestID_MultipleOptions(t *testing.T) {
 }
 
 func TestGetRequestID_WithCustomKey(t *testing.T) {
-	// Custom context key using a struct type
-	type myRequestKey struct{}
-	customKey := myRequestKey{}
+	customKey := Key{Name: "custom-request-key"}
 	testRequestID := "test-123"
 	ctx := context.WithValue(context.Background(), customKey, testRequestID)
 	retrievedID := Get(ctx, customKey)

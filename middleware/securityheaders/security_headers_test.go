@@ -103,8 +103,9 @@ func TestSecurityHeaders_HSTSWithNestedOptions(t *testing.T) {
 	w := zhtest.TestMiddlewareWithHandler(
 		New(Config{
 			StrictTransportSecurity: StrictTransportSecurity{
-				MaxAge:         31536000,
-				PreloadEnabled: true,
+				MaxAge:            31536000,
+				IncludeSubdomains: true,
+				PreloadEnabled:    true,
 			},
 		}),
 		handler,
@@ -363,8 +364,7 @@ func TestSecurityHeaders_CSPNonceReportOnly(t *testing.T) {
 }
 
 func TestSecurityHeaders_CSPNonceCustomContextKey(t *testing.T) {
-	type myNonceKey struct{}
-	customKey := myNonceKey{}
+	customKey := Key{Name: "custom-nonce-key"}
 	var capturedNonce string
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -462,14 +462,35 @@ func TestSecurityHeaders_HSTSOptIn(t *testing.T) {
 			StrictTransportSecurity: StrictTransportSecurity{MaxAge: 31536000},
 		}), handler, req)
 
-		zhtest.AssertWith(t, w).Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		zhtest.AssertWith(t, w).Header("Strict-Transport-Security", "max-age=31536000")
 	})
 
-	t.Run("ExcludeSubdomains omits includeSubDomains", func(t *testing.T) {
+	t.Run("IncludeSubdomains adds includeSubDomains", func(t *testing.T) {
 		req := zhtest.NewRequest(http.MethodGet, "/").Build()
 		req.TLS = &tls.ConnectionState{}
 		w := zhtest.TestMiddlewareWithHandler(New(Config{
-			StrictTransportSecurity: StrictTransportSecurity{MaxAge: 31536000, ExcludeSubdomains: true},
+			StrictTransportSecurity: StrictTransportSecurity{MaxAge: 31536000, IncludeSubdomains: true},
+		}), handler, req)
+
+		zhtest.AssertWith(t, w).Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+	})
+
+	t.Run("forwarded proto is ignored by default", func(t *testing.T) {
+		req := zhtest.NewRequest(http.MethodGet, "/").Build()
+		req.Header.Set(httpx.HeaderXForwardedProto, "https")
+		w := zhtest.TestMiddlewareWithHandler(New(Config{
+			StrictTransportSecurity: StrictTransportSecurity{MaxAge: 31536000},
+		}), handler, req)
+
+		zhtest.AssertEmpty(t, w.Header().Get("Strict-Transport-Security"))
+	})
+
+	t.Run("trusted forwarded proto enables HSTS", func(t *testing.T) {
+		req := zhtest.NewRequest(http.MethodGet, "/").Build()
+		req.Header.Set(httpx.HeaderXForwardedProto, "https")
+		w := zhtest.TestMiddlewareWithHandler(New(Config{
+			StrictTransportSecurity: StrictTransportSecurity{MaxAge: 31536000},
+			TrustForwardedProto:     new(true),
 		}), handler, req)
 
 		zhtest.AssertWith(t, w).Header("Strict-Transport-Security", "max-age=31536000")

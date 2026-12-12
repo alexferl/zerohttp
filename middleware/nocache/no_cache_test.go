@@ -60,6 +60,22 @@ func TestNoCacheRequestHeaderRemoval(t *testing.T) {
 	zhtest.Serve(middleware(next), req)
 }
 
+func TestNoCacheRemovesResponseValidators(t *testing.T) {
+	middleware := New()
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(httpx.HeaderETag, `"handler-etag"`)
+		w.Header().Set(httpx.HeaderLastModified, "Wed, 21 Oct 2015 07:28:00 GMT")
+		_, _ = w.Write([]byte("body"))
+	})
+
+	req := zhtest.NewRequest(http.MethodGet, "/test").Build()
+	w := zhtest.Serve(middleware(next), req)
+
+	zhtest.AssertEmpty(t, w.Header().Get(httpx.HeaderETag))
+	zhtest.AssertEqual(t, "Wed, 21 Oct 2015 07:28:00 GMT", w.Header().Get(httpx.HeaderLastModified))
+	zhtest.AssertWith(t, w).Status(http.StatusOK).Body("body")
+}
+
 func TestNoCacheCustomConfig(t *testing.T) {
 	middleware := New(Config{
 		Headers: map[string]string{

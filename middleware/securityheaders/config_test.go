@@ -9,7 +9,7 @@ import (
 
 func TestSecurityHeadersConfig_DefaultValues(t *testing.T) {
 	cfg := DefaultConfig()
-	expectedCSP := "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; frame-ancestors 'self'; form-action 'self';"
+	expectedCSP := "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; frame-ancestors 'none'; form-action 'self';"
 	zhtest.AssertEqual(t, expectedCSP, cfg.ContentSecurityPolicy)
 	zhtest.AssertFalse(t, cfg.ContentSecurityPolicyReportOnly)
 	zhtest.AssertEqual(t, "require-corp", cfg.CrossOriginEmbedderPolicy)
@@ -25,7 +25,7 @@ func TestSecurityHeadersConfig_DefaultValues(t *testing.T) {
 
 	// Test default HSTS values
 	zhtest.AssertEqual(t, 0, cfg.StrictTransportSecurity.MaxAge)
-	zhtest.AssertFalse(t, cfg.StrictTransportSecurity.ExcludeSubdomains)
+	zhtest.AssertFalse(t, cfg.StrictTransportSecurity.IncludeSubdomains)
 	zhtest.AssertFalse(t, cfg.StrictTransportSecurity.PreloadEnabled)
 
 	// Test permissions policy
@@ -36,7 +36,7 @@ func TestSecurityHeadersConfig_DefaultValues(t *testing.T) {
 func TestStrictTransportSecurity_DefaultValues(t *testing.T) {
 	hsts := DefaultStrictTransportSecurity()
 	zhtest.AssertEqual(t, 0, hsts.MaxAge)
-	zhtest.AssertFalse(t, hsts.ExcludeSubdomains)
+	zhtest.AssertFalse(t, hsts.IncludeSubdomains)
 	zhtest.AssertFalse(t, hsts.PreloadEnabled)
 
 	// Each call returns an independent copy.
@@ -77,7 +77,7 @@ func TestSecurityHeadersConfig_StructAssignment(t *testing.T) {
 			Server:                          "nginx/1.18.0",
 			StrictTransportSecurity: StrictTransportSecurity{
 				MaxAge:            31536000,
-				ExcludeSubdomains: true,
+				IncludeSubdomains: true,
 				PreloadEnabled:    true,
 			},
 			XContentTypeOptions: "nosniff",
@@ -127,7 +127,7 @@ func TestSecurityHeadersConfig_StructAssignment(t *testing.T) {
 			Server:                          "",
 			StrictTransportSecurity: StrictTransportSecurity{
 				MaxAge:            31536000,
-				ExcludeSubdomains: true,
+				IncludeSubdomains: true,
 				PreloadEnabled:    true,
 			},
 			XContentTypeOptions: "nosniff",
@@ -136,7 +136,7 @@ func TestSecurityHeadersConfig_StructAssignment(t *testing.T) {
 		}
 
 		zhtest.AssertEqual(t, 31536000, cfg.StrictTransportSecurity.MaxAge)
-		zhtest.AssertTrue(t, cfg.StrictTransportSecurity.ExcludeSubdomains)
+		zhtest.AssertTrue(t, cfg.StrictTransportSecurity.IncludeSubdomains)
 		zhtest.AssertTrue(t, cfg.StrictTransportSecurity.PreloadEnabled)
 	})
 
@@ -429,7 +429,7 @@ func TestSecurityHeadersConfig_StructCreation(t *testing.T) {
 		Server:                          "TestServer/1.0",
 		StrictTransportSecurity: StrictTransportSecurity{
 			MaxAge:            31536000,
-			ExcludeSubdomains: true,
+			IncludeSubdomains: true,
 			PreloadEnabled:    true,
 		},
 		XContentTypeOptions: "nosniff",

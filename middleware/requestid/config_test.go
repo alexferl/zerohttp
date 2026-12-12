@@ -13,10 +13,6 @@ func TestRequestIDConfig_DefaultValues(t *testing.T) {
 	zhtest.AssertEqual(t, "X-Request-Id", cfg.Header)
 	zhtest.AssertNotNil(t, cfg.Generator)
 	zhtest.AssertEqual(t, ContextKey, cfg.ContextKey)
-
-	// Test context key type
-	_, ok := cfg.ContextKey.(contextKey)
-	zhtest.AssertTrue(t, ok)
 }
 
 func TestGenerateRequestID(t *testing.T) {
@@ -101,9 +97,7 @@ func TestRequestIDConfig_StructAssignment(t *testing.T) {
 	})
 
 	t.Run("context key assignment", func(t *testing.T) {
-		// Custom context key using a different struct type
-		type customKey struct{}
-		customKeyInstance := customKey{}
+		customKeyInstance := Key{Name: "custom-key"}
 		cfg := Config{
 			Header:     "X-Request-Id",
 			Generator:  GenerateRequestID,
@@ -169,11 +163,11 @@ func TestRequestIDConfig_CommonScenarios(t *testing.T) {
 	t.Run("custom context keys", func(t *testing.T) {
 		tests := []struct {
 			name string
-			key  any
+			key  Key
 		}{
-			{"default struct key", ContextKey},
-			{"custom string key", "my_request_id"},
-			{"custom int key", 42},
+			{"default key", ContextKey},
+			{"custom named key", Key{Name: "my_request_id"}},
+			{"another named key", Key{Name: "another"}},
 		}
 
 		for _, tt := range tests {
@@ -218,20 +212,20 @@ func TestRequestIDConfig_EdgeCases(t *testing.T) {
 		zhtest.AssertNil(t, cfg.Generator)
 	})
 
-	t.Run("empty string context key", func(t *testing.T) {
+	t.Run("zero context key", func(t *testing.T) {
 		cfg := Config{
 			Header:     "",
 			Generator:  GenerateRequestID,
-			ContextKey: "",
+			ContextKey: Key{},
 		}
 		zhtest.AssertEmpty(t, cfg.Header)
-		zhtest.AssertEmpty(t, cfg.ContextKey)
+		zhtest.AssertEqual(t, Key{}, cfg.ContextKey)
 	})
 
 	t.Run("zero values", func(t *testing.T) {
 		cfg := Config{} // Zero values
 		zhtest.AssertEmpty(t, cfg.Header)
 		zhtest.AssertNil(t, cfg.Generator)
-		zhtest.AssertNil(t, cfg.ContextKey)
+		zhtest.AssertEqual(t, Key{}, cfg.ContextKey)
 	})
 }

@@ -22,7 +22,7 @@ func main() {
 			SecurityHeaders: securityheaders.Config{
 				StrictTransportSecurity: securityheaders.StrictTransportSecurity{
 					MaxAge:            31536000, // 1 year in seconds
-					ExcludeSubdomains: false,    // Apply to subdomains too
+					IncludeSubdomains: true,     // Apply to subdomains too
 					PreloadEnabled:    false,    // Set to true only if submitting to hstspreload.org
 				},
 			},
