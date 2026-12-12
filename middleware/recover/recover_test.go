@@ -11,6 +11,7 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	"go.zerohttp.dev/zerohttp/v2/internal/slogtest"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
+	"go.zerohttp.dev/zerohttp/v2/middleware/requestid"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
@@ -75,11 +76,77 @@ func TestRecover_HTTPAbortHandler(t *testing.T) {
 func TestRecover_UpgradeConnection(t *testing.T) {
 	capture, logger := newCaptureLogger()
 	handler := New(Config{Logger: logger})(panicHandler("websocket panic"))
-	req := zhtest.NewRequest(http.MethodGet, "/").WithHeader("Connection", "Upgrade").Build()
+	req := zhtest.NewRequest(http.MethodGet, "/").
+		WithHeader("Connection", "keep-alive, Upgrade").
+		WithHeader("Upgrade", "websocket").
+		Build()
 	w := zhtest.Serve(handler, req)
 
 	zhtest.AssertEqual(t, http.StatusOK, w.Code)
 	zhtest.AssertEqual(t, 1, len(capture.Messages(slog.LevelError)))
+}
+
+func TestIsUpgradeRequest(t *testing.T) {
+	tests := []struct {
+		name       string
+		connection string
+		upgrade    string
+		want       bool
+	}{
+		{"exact", "Upgrade", "websocket", true},
+		{"lowercase", "upgrade", "websocket", true},
+		{"comma separated", "keep-alive, Upgrade", "websocket", true},
+		{"comma without space", "keep-alive,upgrade", "websocket", true},
+		{"upgrade first", "Upgrade, keep-alive", "websocket", true},
+		{"missing upgrade header", "Upgrade", "", false},
+		{"missing connection header", "", "websocket", false},
+		{"other connection token", "keep-alive", "websocket", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			if tt.connection != "" {
+				req.Header.Set(httpx.HeaderConnection, tt.connection)
+			}
+			if tt.upgrade != "" {
+				req.Header.Set(httpx.HeaderUpgrade, tt.upgrade)
+			}
+			zhtest.AssertEqual(t, tt.want, isUpgradeRequest(req))
+		})
+	}
+}
+
+func TestRecover_NegativeStackSizePanics(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		_ = New(Config{StackSize: -1})
+	})
+}
+
+func TestRecover_UsesRequestIDFromContext(t *testing.T) {
+	capture, logger := newCaptureLogger()
+	recoverMw := New(Config{
+		Logger:           logger,
+		EnableStackTrace: new(false),
+	})(panicHandler("boom"))
+
+	// Change the request header after requestid has populated the context, so
+	// the context value and the header disagree.
+	between := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set(httpx.HeaderXRequestId, "header-value")
+		recoverMw.ServeHTTP(w, r)
+	})
+	handler := requestid.New()(between)
+
+	req := zhtest.NewRequest(http.MethodGet, "/").Build()
+	w := zhtest.Serve(handler, req)
+
+	contextID := w.Header().Get(httpx.HeaderXRequestId)
+	zhtest.AssertTrue(t, contextID != "")
+	zhtest.AssertTrue(t, contextID != "header-value")
+
+	fields := capture.Attrs(slog.LevelError, "Recovered from panic")
+	zhtest.AssertEqual(t, contextID, fields["request_id"])
 }
 
 func TestRecover_CustomConfig(t *testing.T) {

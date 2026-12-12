@@ -21,8 +21,8 @@ type Config struct {
 	// Default: true
 	EnableStackTrace *bool
 
-	// RequestIDHeader is the header name for the request ID.
-	// This should match the header configured in RequestIDConfig.
+	// RequestIDHeader is the fallback header name for the request ID. The
+	// requestid middleware's context value takes precedence when present.
 	// Default: "X-Request-Id"
 	RequestIDHeader string
 }
