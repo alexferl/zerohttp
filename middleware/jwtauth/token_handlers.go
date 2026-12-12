@@ -29,8 +29,7 @@ func refreshTokenFromRequest(w http.ResponseWriter, r *http.Request, cfg Config)
 		if err == nil && req.RefreshToken != "" {
 			return req.RefreshToken, false, nil
 		}
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
+		if maxBytesErr, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			return "", false, maxBytesErr
 		}
 	}
