@@ -1,4 +1,4 @@
-baseURL = "https://alexferl.github.io/zerohttp/"
+baseURL = "https://zerohttp-dev.github.io/zerohttp/"
 languageCode = "en-us"
 title = "zerohttp"
 enableRobotsTXT = true
@@ -34,7 +34,7 @@ type = "flexsearch"
 
 [params.editURL]
 enable = true
-base = "https://github.com/alexferl/zerohttp/edit/master/docs/content"
+base = "https://github.com/zerohttp-dev/zerohttp/edit/v2/docs/content"
 
 [menu]
 [[menu.main]]
@@ -43,11 +43,11 @@ pageRef = "/docs"
 weight = 1
 [[menu.main]]
 name = "API Reference"
-url = "https://pkg.go.dev/github.com/alexferl/zerohttp"
+url = "https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2"
 weight = 2
 [[menu.main]]
 name = "GitHub"
 weight = 3
-url = "https://github.com/alexferl/zerohttp"
+url = "https://github.com/zerohttp-dev/zerohttp"
 [menu.main.params]
 icon = "github"

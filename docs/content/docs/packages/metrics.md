@@ -101,4 +101,4 @@ names alongside the type and metrics.
 
 ## API reference
 
-[`metrics` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/metrics)
+[`metrics` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/metrics)

@@ -56,4 +56,4 @@ Point the probe manifests at the matching endpoints. A failing liveness probe re
 
 ## API reference
 
-[`healthcheck` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/healthcheck)
+[`healthcheck` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/healthcheck)

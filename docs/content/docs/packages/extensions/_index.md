@@ -15,7 +15,7 @@ weight: 20
 | [`webtransport`](webtransport) | `Server`, `ServerWithAutocert`, `ServerWithTLSConfig` | `github.com/quic-go/webtransport-go.Server` |
 
 Ready-made adapters for these interfaces are available in
-[`zerohttp-contrib`](https://alexferl.github.io/zerohttp-contrib/docs/extensions/).
+[`zerohttp-contrib`](https://zerohttp-dev.github.io/contrib/docs/extensions/).
 
 ## Configuration
 

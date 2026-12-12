@@ -100,4 +100,4 @@ A request with `Accept: application/vnd.example.v2+json` selects `v2` when the p
 
 ## API reference
 
-[`versioning` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/versioning)
+[`versioning` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/versioning)

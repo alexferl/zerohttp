@@ -83,11 +83,11 @@ app.Use(timing)
 
 To read the status code after the handler runs, wrap the `http.ResponseWriter`
 and record `WriteHeader`. See the
-[request logger](https://pkg.go.dev/github.com/alexferl/zerohttp/middleware/requestlogger)
+[request logger](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/middleware/requestlogger)
 for a complete implementation.
 
 ## Available middleware
 
 See [Middleware]({{< ref "/docs/middleware" >}}) for the full list, or browse
-[pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/middleware) for
+[pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/middleware) for
 configuration details.

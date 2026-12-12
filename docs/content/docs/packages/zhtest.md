@@ -120,4 +120,4 @@ The first run with `-zhtest.update` records the fixture; later runs replay it. `
 
 ## API reference
 
-[`zhtest` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/zhtest)
+[`zhtest` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/zhtest)

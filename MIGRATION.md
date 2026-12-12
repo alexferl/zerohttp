@@ -3,6 +3,16 @@
 zerohttp v2 requires Go 1.27 or later and moves every library module to a `/v2`
 import path. This guide records the public API changes as v2 work lands.
 
+## Documentation and repository URLs
+
+The ecosystem now lives under the `zerohttp-dev` GitHub organization and the
+`go.zerohttp.dev` module host. The old `alexferl.github.io/zerohttp` and
+`alexferl.github.io/zerohttp-contrib` documentation URLs no longer serve the
+documentation. The canonical pages are
+`https://zerohttp-dev.github.io/zerohttp/` and
+`https://zerohttp-dev.github.io/contrib/` while the consolidated docs site is
+prepared.
+
 ## Configuration defaults
 
 Config types apply their defaults per package. A zero field keeps the package
@@ -358,7 +368,7 @@ err := zh.Bind.Multipart(r, &form,
 ### Rendering, validation, and Accept headers
 
 `ProblemDetail`, `ValidationError`, and their constructors moved from
-`internal/problem` to the public `zerohttp.dev/zerohttp/v2/problem` package.
+`internal/problem` to the public `go.zerohttp.dev/zerohttp/v2/problem` package.
 The root aliases (`zh.ProblemDetail`, `zh.ValidationError`,
 `zh.NewProblemDetail`, and `zh.NewValidationProblemDetail`) remain.
 

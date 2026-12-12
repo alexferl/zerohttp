@@ -5,7 +5,7 @@ weight: 4
 
 Core packages outside the middleware stack: HTTP helpers, observability, and
 application plumbing. Each page covers the common path; the full API is on
-[pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp).
+[pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2).
 
 ## HTTP
 

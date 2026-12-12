@@ -170,9 +170,9 @@ app.Use(cache.New(cache.Config{
 ```
 
 The `zerohttp-contrib` repository includes a production
-[Redis implementation](https://alexferl.github.io/zerohttp-contrib/docs/storage/)
+[Redis implementation](https://zerohttp-dev.github.io/contrib/docs/storage/)
 of `storage.Storage` and `storage.Locker`.
 
 ## API reference
 
-[`storage` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/storage)
+[`storage` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/storage)

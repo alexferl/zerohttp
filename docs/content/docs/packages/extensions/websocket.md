@@ -86,4 +86,4 @@ if websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoin
 
 ## API reference
 
-[`extensions/websocket` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/extensions/websocket)
+[`extensions/websocket` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/extensions/websocket)

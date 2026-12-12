@@ -158,4 +158,4 @@ For direct control over framing, `sse.NewWriter(w, r)` returns a `Writer` with `
 
 ## API reference
 
-[`sse` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/sse)
+[`sse` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/sse)

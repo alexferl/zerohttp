@@ -35,4 +35,4 @@ on `net/http` rather than replacing it: your handlers are standard
 - **[OpenAPI 3.1]({{< ref "/docs/packages/openapi" >}}).** Generate a spec from
   typed handlers and the same structs used for binding and validation.
 
-API reference lives on [pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp).
+API reference lives on [pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2).

@@ -54,4 +54,4 @@ QUIC 0-RTT is enabled by the underlying server and is replayable: early requests
 
 ## API reference
 
-[`extensions/http3` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/extensions/http3)
+[`extensions/http3` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/extensions/http3)

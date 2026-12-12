@@ -63,4 +63,4 @@ Profiles can reveal function names, file paths, and memory contents. Keep the lo
 
 ## API reference
 
-[`pprof` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/pprof)
+[`pprof` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/pprof)

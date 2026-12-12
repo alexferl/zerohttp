@@ -8,7 +8,7 @@ double-submit token. Tokens are HMAC-signed, so the server does not need to
 store them.
 
 ```go
-import "github.com/alexferl/zerohttp/middleware/csrf"
+import "go.zerohttp.dev/zerohttp/v2/middleware/csrf"
 
 app.Use(csrf.New(csrf.Config{
     HMACKey: []byte("a-32-byte-secret-from-your-config"),

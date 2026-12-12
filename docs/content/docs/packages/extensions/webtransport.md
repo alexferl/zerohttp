@@ -56,4 +56,4 @@ Do not set both `Extensions.HTTP3Server` and `Extensions.WebTransportServer` whe
 
 ## API reference
 
-[`extensions/webtransport` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/extensions/webtransport)
+[`extensions/webtransport` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/extensions/webtransport)

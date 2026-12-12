@@ -10,7 +10,7 @@ weight: 10
 Send raw `Link` header values:
 
 ```go
-import "github.com/alexferl/zerohttp/earlyhints"
+import "go.zerohttp.dev/zerohttp/v2/earlyhints"
 
 func handler(w http.ResponseWriter, r *http.Request) error {
     earlyhints.Send(w,
@@ -46,4 +46,4 @@ zerohttp's response writer forwards 1xx responses immediately, so Early Hints wo
 
 ## API reference
 
-[`earlyhints` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/earlyhints)
+[`earlyhints` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/earlyhints)
