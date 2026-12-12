@@ -76,6 +76,19 @@ func TestParse_WaitZero(t *testing.T) {
 	zhtest.AssertEqual(t, time.Duration(0), p.Wait)
 }
 
+func TestParse_InvalidPreferences(t *testing.T) {
+	p := Parse("respond-async=1, wait=-5, handling=maybe, return=all")
+
+	zhtest.AssertFalse(t, p.RespondAsync)
+	zhtest.AssertFalse(t, p.HasWait)
+	zhtest.AssertEqual(t, "", p.Handling)
+	zhtest.AssertEqual(t, "", p.Return)
+	zhtest.AssertEqual(t,
+		[]string{"respond-async=1", "wait=-5", "handling=maybe", "return=all"},
+		p.Invalid)
+	zhtest.AssertEqual(t, "", p.Applied(RespondAsync, Wait, Handling, Return))
+}
+
 func TestParse_ParametersIgnoredForKnownPreferences(t *testing.T) {
 	p := Parse("respond-async; foo=bar, wait=5; bar=baz")
 
@@ -83,9 +96,15 @@ func TestParse_ParametersIgnoredForKnownPreferences(t *testing.T) {
 	zhtest.AssertEqual(t, 5*time.Second, p.Wait)
 }
 
-func TestApplied_All(t *testing.T) {
+func TestApplied_RequiresExplicitNames(t *testing.T) {
 	p := Parse("respond-async, wait=100, handling=strict, return=minimal")
-	zhtest.AssertEqual(t, "respond-async, wait=100, handling=strict, return=minimal", p.Applied())
+
+	// With no names, Applied must not claim preferences the caller did not
+	// say it applied.
+	zhtest.AssertEqual(t, "", p.Applied())
+	zhtest.AssertEqual(t,
+		"respond-async, wait=100, handling=strict, return=minimal",
+		p.Applied(RespondAsync, Wait, Handling, Return))
 }
 
 func TestApplied_Subset(t *testing.T) {

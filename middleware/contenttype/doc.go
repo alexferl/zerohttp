@@ -22,4 +22,8 @@
 // Patterns support "*" wildcards in the type or subtype, including suffix
 // forms such as "application/*+json". Content-Type parameters are ignored
 // during matching.
+//
+// Rejected requests receive 415 Unsupported Media Type with an Accept-Post
+// header listing every configured media range, so clients can discover all
+// accepted types.
 package contenttype

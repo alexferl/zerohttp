@@ -7,6 +7,7 @@ import (
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/problem"
 )
 
@@ -18,6 +19,8 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
+	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "ContentCharset")
+
 	// Normalize charsets to lowercase
 	normalizedCharsets := make([]string, len(c.Charsets))
 	for i, charset := range c.Charsets {
@@ -26,10 +29,17 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !mwutil.ShouldProcessRequest(r, c.IncludedPaths, c.ExcludedPaths) {
+				next.ServeHTTP(w, r)
+				return
+			}
+
 			if !contentEncoding(r.Header.Get(httpx.HeaderContentType), normalizedCharsets...) {
 				detail := problem.NewDetail(http.StatusUnsupportedMediaType, "Unsupported charset")
 				if len(c.Charsets) > 0 {
-					w.Header().Set(httpx.HeaderAcceptPost, httpx.MIMEApplicationJSON+"; charset="+c.Charsets[0])
+					// Accept-Post advertises media types, not charsets, so the
+					// supported values belong in the problem details body.
+					detail.Set("allowedCharsets", c.Charsets)
 				}
 				_ = detail.RenderAuto(w, r)
 				return

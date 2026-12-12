@@ -41,6 +41,13 @@ syntactically valid, concrete `Content-Type`, otherwise it receives 415
 Unsupported Media Type. When `AllowedTypes` is set, the type must also match one
 of the patterns; when `AllowedTypes` is empty, any valid type is accepted.
 
+## Rejections
+
+406 and 415 responses use RFC 9457 problem details. The configured media ranges
+are listed in the `supportedTypes` extension of the body. The middleware does
+not set an `Accept` response header, because `Accept` is defined for requests
+only.
+
 ## Configuration
 
 | Field | Default | Description |

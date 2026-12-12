@@ -1,6 +1,7 @@
 package contentcharset
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -154,6 +155,71 @@ func TestContentCharsetHTTPMethods(t *testing.T) {
 			zhtest.AssertWith(t, rr).Status(http.StatusOK)
 		})
 	}
+}
+
+func TestContentCharset_PathFiltering(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	t.Run("excluded path skips validation", func(t *testing.T) {
+		handler := New(Config{ExcludedPaths: []string{"/health"}})(next)
+
+		req := httptest.NewRequest(http.MethodPost, "/health", nil)
+		req.Header.Set(httpx.HeaderContentType, "application/json; charset=iso-8859-1")
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+
+		req = httptest.NewRequest(http.MethodPost, "/data", nil)
+		req.Header.Set(httpx.HeaderContentType, "application/json; charset=iso-8859-1")
+		rr = httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		zhtest.AssertEqual(t, http.StatusUnsupportedMediaType, rr.Code)
+	})
+
+	t.Run("included path limits validation", func(t *testing.T) {
+		handler := New(Config{IncludedPaths: []string{"/api/"}})(next)
+
+		req := httptest.NewRequest(http.MethodPost, "/other", nil)
+		req.Header.Set(httpx.HeaderContentType, "application/json; charset=iso-8859-1")
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+
+		req = httptest.NewRequest(http.MethodPost, "/api/data", nil)
+		req.Header.Set(httpx.HeaderContentType, "application/json; charset=iso-8859-1")
+		rr = httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		zhtest.AssertEqual(t, http.StatusUnsupportedMediaType, rr.Code)
+	})
+
+	t.Run("both path lists panic", func(t *testing.T) {
+		zhtest.AssertPanic(t, func() {
+			_ = New(Config{
+				ExcludedPaths: []string{"/health"},
+				IncludedPaths: []string{"/api/"},
+			})
+		})
+	})
+}
+
+func TestContentCharset_RejectionBody(t *testing.T) {
+	handler := New(Config{Charsets: []string{"utf-8"}})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.Header.Set(httpx.HeaderContentType, "text/plain; charset=ascii")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusUnsupportedMediaType, rr.Code)
+	zhtest.AssertWith(t, rr).HeaderNotExists(httpx.HeaderAcceptPost)
+
+	var body map[string]any
+	zhtest.AssertNoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	zhtest.AssertEqual(t, []any{"utf-8"}, body["allowedCharsets"])
 }
 
 func TestContentEncodingFunction(t *testing.T) {

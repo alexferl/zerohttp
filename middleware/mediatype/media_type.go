@@ -115,24 +115,23 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	}
 }
 
+// notAcceptable responds with 406. The supported media ranges are carried in
+// the problem details body: Accept is a request header, so putting it on a
+// response is non-standard.
 func notAcceptable(w http.ResponseWriter, r *http.Request, allowedTypes []string) {
-	detail := problem.NewDetail(http.StatusNotAcceptable, "Not Acceptable")
-	detail.Detail = "The requested media type is not supported"
+	detail := problem.NewDetail(http.StatusNotAcceptable, "The requested media type is not supported")
 	if len(allowedTypes) > 0 {
-		// NOTE: Accept header in response is non-standard here but commonly used
-		// to indicate what Content-Types the server accepts.
-		w.Header().Set(httpx.HeaderAccept, strings.Join(allowedTypes, ", "))
+		detail.Set("supportedTypes", allowedTypes)
 	}
 	_ = detail.RenderAuto(w, r)
 }
 
+// unsupportedMediaType responds with 415. As with 406, the supported media
+// ranges are carried in the problem details body rather than an Accept header.
 func unsupportedMediaType(w http.ResponseWriter, r *http.Request, allowedTypes []string) {
-	detail := problem.NewDetail(http.StatusUnsupportedMediaType, "Unsupported Media Type")
-	detail.Detail = "The request body content type is not supported"
+	detail := problem.NewDetail(http.StatusUnsupportedMediaType, "The request body content type is not supported")
 	if len(allowedTypes) > 0 {
-		// NOTE: Accept header in response is non-standard here but commonly used
-		// to indicate what Content-Types the server accepts for the request body.
-		w.Header().Set(httpx.HeaderAccept, strings.Join(allowedTypes, ", "))
+		detail.Set("supportedTypes", allowedTypes)
 	}
 	_ = detail.RenderAuto(w, r)
 }

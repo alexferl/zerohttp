@@ -8,11 +8,24 @@
 //
 //	// Accept only UTF-8
 //	app.Use(contentcharset.New(contentcharset.Config{
-//	    AllowedCharsets: []string{"utf-8"},
+//	    Charsets: []string{"utf-8"},
 //	}))
 //
 //	// Multiple charsets
 //	app.Use(contentcharset.New(contentcharset.Config{
-//	    AllowedCharsets: []string{"utf-8", "iso-8859-1"},
+//	    Charsets: []string{"utf-8", "iso-8859-1"},
 //	}))
+//
+// # Path filtering
+//
+// ExcludedPaths and IncludedPaths limit validation to selected routes, using
+// the same exact, prefix, and wildcard patterns as the other middleware.
+//
+//	app.Use(contentcharset.New(contentcharset.Config{
+//	    ExcludedPaths: []string{"/health", "/metrics"},
+//	}))
+//
+// Requests that fail validation receive 415 Unsupported Media Type. The
+// allowed charsets are listed in the problem details body, not in an
+// Accept-Post header, because Accept-Post describes media types.
 package contentcharset
