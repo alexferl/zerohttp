@@ -16,7 +16,7 @@ app.Use(securityheaders.New())
 
 | Field | Default | Description |
 |---|---|---|
-| `ContentSecurityPolicy` | "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'; form-action 'self';" | ContentSecurityPolicy sets the `Content-Security-Policy` header. Use "{{nonce}}" placeholder to enable nonce generation (e.g., script-src 'nonce-{{nonce}}'). |
+| `ContentSecurityPolicy` | "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self';" | ContentSecurityPolicy sets the `Content-Security-Policy` header. Use "{{nonce}}" placeholder to enable nonce generation (e.g., script-src 'nonce-{{nonce}}'). |
 | `ContentSecurityPolicyReportOnly` | false | ContentSecurityPolicyReportOnly sets the policy in report-only mode. |
 | `ContentSecurityPolicyNonceEnabled` | false | ContentSecurityPolicyNonceEnabled generates a unique nonce per request when true. The nonce replaces "{{nonce}}" in the CSP header and is stored in context. |
 | `ContentSecurityPolicyNonceContextKey` | CSPNonceContextKey | ContentSecurityPolicyNonceContextKey overrides the default context key for storing the nonce. |
@@ -29,7 +29,7 @@ app.Use(securityheaders.New())
 | `StrictTransportSecurity` | MaxAge=0 (disabled), IncludeSubdomains=false, PreloadEnabled=false | StrictTransportSecurity configures HSTS header. |
 | `TrustForwardedProto` | false | TrustForwardedProto trusts X-Forwarded-Proto and X-Forwarded-Protocol when deciding whether a request is HTTPS. Enable it only when a trusted proxy sets those headers. |
 | `XContentTypeOptions` | "nosniff" | XContentTypeOptions sets the `X-Content-Type-Options` header. |
-| `XFrameOptions` | "SAMEORIGIN" | XFrameOptions sets the `X-Frame-Options` header. |
+| `XFrameOptions` | "DENY" | XFrameOptions sets the `X-Frame-Options` header. |
 | `DisableHeaders` | [] | DisableHeaders lists header names to omit, even when their value is set. Names are compared case-insensitively. This is useful for disabling a secure-by-default header without clearing its configured value. |
 | `ExcludedPaths` | [] | ExcludedPaths contains paths to skip security headers. Supports exact matches, prefixes (ending with /), and wildcards (ending with *). Cannot be used with IncludedPaths - setting both will panic. |
 | `IncludedPaths` | [] | IncludedPaths contains paths where security headers are explicitly applied. If set, security headers will only be set for paths matching these patterns. Supports exact matches, prefixes (ending with /), and wildcards (ending with *). If empty, security headers apply to all paths (subject to ExcludedPaths). Cannot be used with ExcludedPaths - setting both will panic. |
@@ -41,8 +41,8 @@ X-Content-Type-Options, and X-Frame-Options. HSTS stays disabled until
 `StrictTransportSecurity.MaxAge` is set.
 
 The default CSP is `default-src 'none'; ...; base-uri 'none'; object-src 'none'; ...`
-and the default `X-Frame-Options` is `SAMEORIGIN`, which matches the CSP
-`frame-ancestors 'self'` directive. Keep the two consistent when you override
+and the default `X-Frame-Options` is `DENY`, which matches the CSP
+`frame-ancestors 'none'` directive. Keep the two consistent when you override
 either one.
 
 ## HSTS

@@ -99,7 +99,7 @@ const (
 type Config struct {
 	// ContentSecurityPolicy sets the `Content-Security-Policy` header.
 	// Use "{{nonce}}" placeholder to enable nonce generation (e.g., script-src 'nonce-{{nonce}}').
-	// Default: "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'; form-action 'self';"
+	// Default: "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self';"
 	ContentSecurityPolicy string
 
 	// ContentSecurityPolicyReportOnly sets the policy in report-only mode.
@@ -156,7 +156,7 @@ type Config struct {
 	XContentTypeOptions string
 
 	// XFrameOptions sets the `X-Frame-Options` header.
-	// Default: "SAMEORIGIN" (matches the default CSP frame-ancestors 'self')
+	// Default: "DENY" (matches the default CSP frame-ancestors 'none')
 	XFrameOptions string
 
 	// DisableHeaders lists header names to omit, even when their value is set.
@@ -183,7 +183,7 @@ type Config struct {
 // DefaultConfig returns the default values for security headers configuration.
 func DefaultConfig() Config {
 	return Config{
-		ContentSecurityPolicy:                "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'; form-action 'self';",
+		ContentSecurityPolicy:                "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self';",
 		ContentSecurityPolicyNonceContextKey: CSPNonceContextKey,
 		CrossOriginEmbedderPolicy:            "require-corp",
 		CrossOriginOpenerPolicy:              "same-origin",
@@ -193,7 +193,7 @@ func DefaultConfig() Config {
 		StrictTransportSecurity:              DefaultStrictTransportSecurity(),
 		TrustForwardedProto:                  new(false),
 		XContentTypeOptions:                  "nosniff",
-		XFrameOptions:                        "SAMEORIGIN",
+		XFrameOptions:                        "DENY",
 		DisableHeaders:                       []string{},
 		ExcludedPaths:                        []string{},
 		IncludedPaths:                        []string{},

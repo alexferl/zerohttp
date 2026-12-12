@@ -794,8 +794,8 @@ The presigned URL query parameter names moved from `httpx` to `hmacauth`:
 `securityheaders.StrictTransportSecurity.ExcludeSubdomains` is replaced by
 opt-in `IncludeSubdomains`, so the zero value no longer adds
 `includeSubDomains`. The default CSP now includes `base-uri 'none'` and
-`object-src 'none'`, and the default `X-Frame-Options` is `SAMEORIGIN` to match
-`frame-ancestors 'self'`.
+`object-src 'none'`, and the default `X-Frame-Options` is `DENY` to match
+`frame-ancestors 'none'`.
 
 `securityheaders` ignores `X-Forwarded-Proto` and `X-Forwarded-Protocol` unless
 `TrustForwardedProto` is enabled, so HSTS is not sent based on a client-supplied

@@ -9,7 +9,7 @@ import (
 
 func TestSecurityHeadersConfig_DefaultValues(t *testing.T) {
 	cfg := DefaultConfig()
-	expectedCSP := "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'; form-action 'self';"
+	expectedCSP := "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self';"
 	zhtest.AssertEqual(t, expectedCSP, cfg.ContentSecurityPolicy)
 	zhtest.AssertFalse(t, cfg.ContentSecurityPolicyReportOnly)
 	zhtest.AssertEqual(t, "require-corp", cfg.CrossOriginEmbedderPolicy)
@@ -19,7 +19,7 @@ func TestSecurityHeadersConfig_DefaultValues(t *testing.T) {
 	zhtest.AssertEqual(t, "no-referrer", cfg.ReferrerPolicy)
 	zhtest.AssertEqual(t, "", cfg.Server)
 	zhtest.AssertEqual(t, "nosniff", cfg.XContentTypeOptions)
-	zhtest.AssertEqual(t, "SAMEORIGIN", cfg.XFrameOptions)
+	zhtest.AssertEqual(t, "DENY", cfg.XFrameOptions)
 	zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))
 	zhtest.AssertEqual(t, 0, len(cfg.IncludedPaths))
 
