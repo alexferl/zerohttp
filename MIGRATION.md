@@ -13,6 +13,14 @@ documentation. The canonical pages are
 `https://zerohttp-dev.github.io/contrib/` while the consolidated docs site is
 prepared.
 
+All runnable examples moved into one nested module,
+`go.zerohttp.dev/zerohttp/v2/examples`. Run them from the `examples` directory
+instead of treating each example as its own module, for example:
+
+```bash
+cd examples && go run ./core/hello_world
+```
+
 ## Configuration defaults
 
 Config types apply their defaults per package. A zero field keeps the package
@@ -81,6 +89,15 @@ app := zh.New(zh.Config{
 `HTTP.Server.Addr` (or `TLS.Addr` and `TLS.Server.Addr`) panics instead of
 ignoring one. An empty `Server.Addr` is filled from the matching `Addr` field,
 so a custom server no longer falls back to `net/http`'s port 80 default.
+
+The top-level `Config.Listener` moved to `HTTP.Listener` and `TLS.Listener`.
+A supplied listener is adopted instead of binding `Addr`. `ListenerAddr`,
+`ListenerTLSAddr`, and `MetricsAddr` now return `net.Addr` instead of a string,
+so they report the actual bound address, including an ephemeral port.
+
+`TLS.RedirectHTTP` is a `*bool` so a partial config cannot disable the
+HTTP-to-HTTPS redirect default by accident. A nil value keeps the default of
+true.
 
 ## Uniform constructors
 
@@ -410,6 +427,10 @@ bounds recursive validation; the default is `validator.DefaultMaxDepth`.
 Pointer cycles are stopped by a visited set, and exceeding the depth limit
 adds an error instead of recursing further.
 
+`validator.ValidationFunc` is an alias for `func(reflect.Value, string) error`
+instead of a defined type. Values and literals are unchanged, but methods
+cannot be declared on the alias.
+
 ```go
 v := validator.New(validator.Config{MaxDepth: 100})
 ```
@@ -525,6 +546,10 @@ directly to a hub. Connection implementations must be comparable because hubs
 use them as map keys; pointer implementations satisfy this naturally.
 `WithHub` accepts any `ReplayRegistrar`, so custom or wrapped hubs that
 implement `RegisterWithReplay` can participate in atomic replay registration.
+`Connection` gains a `Done` method that reports when the transport closes.
+`WithReplay` accepts `ReplayOption` values, and `WithHub` registers the new
+connection with a hub so broadcasts made during replay are buffered instead of
+lost.
 
 Broadcasts fan out one write per connection instead of using a bounded worker
 pool. The built-in `SSE` bounds each write with `Hub.WriteTimeout`, so a slow
@@ -561,6 +586,11 @@ HTTP/3 and WebTransport no longer define duplicate accessors. quic-go's
 servers satisfy the base interfaces but not the optional AutoTLS or managed
 TLS interfaces; use an adapter for those.
 
+`autocert.Manager` no longer includes `Hostnames`. Managers that can report
+their configured hostnames implement the optional
+`autocert.HostnamesProvider`, which zerohttp uses to warm up certificates for
+HTTP/3 and WebTransport.
+
 WebTransport servers can implement `webtransport.ServerWithShutdown` to drain
 sessions during a graceful shutdown. Do not configure `HTTP3Server` and
 `WebTransportServer` with wrappers over the same HTTP/3 server, because
@@ -569,7 +599,8 @@ zerohttp starts each extension and the second QUIC listener would fail.
 `websocket.Connection.ReadMessage` and `WriteMessage` now take a
 `context.Context`, and message and close-code values are typed (`MessageType`
 and `CloseCode`). Adapters convert gorilla's `int` values and map context
-deadlines to the library's read and write deadlines.
+deadlines to the library's read and write deadlines. `IsCloseError` and
+`IsUnexpectedCloseError` take `...CloseCode` instead of `...int`.
 
 The `extensions/webtransport/webstransport.go` file was renamed to
 `webtransport.go`.
@@ -695,6 +726,9 @@ non-GET requests keep their method. `Action` must be `RedirectAction`,
 `ExcludedPaths` and `IncludedPaths`, and path changes update both `URL.Path`
 and `URL.RawPath`.
 
+Because `ExcludedPaths` and `IncludedPaths` are slices, `trailingslash.Config`
+is no longer comparable with `==`.
+
 `value` adds `Key[T]`, a typed context key. The documentation uses typed keys
 instead of string keys, and `Get` returns the zero value and false for a nil
 request instead of panicking.
@@ -777,10 +811,38 @@ The `storage` package now documents the rules backends must follow:
 - `Lock` is atomic, `Unlock` compares the lease token, and stale tokens return
   `storage.ErrLockNotHeld` without releasing the current holder.
 
+The `Locker` methods now exchange a token:
+
+```go
+type Locker interface {
+    Lock(ctx context.Context, key string, ttl time.Duration) (LockToken, bool, error)
+    Unlock(ctx context.Context, key string, token LockToken) error
+}
+```
+
+The same change applies to `idempotency.Store`, its `MemoryStore`, and its
+`StorageAdapter`.
+
 The new `storage/storagetest` package provides `Run`, `RunLocker`,
 `RunInspector`, and `RunAll` conformance suites. Backends that kept values by
 reference, used a plain delete for `Unlock`, or shared mutable state without
 locking need to be updated to pass the suite.
+
+### JWT authentication
+
+`jwtauth.Store` is now the composition of `Validator`, `Generator`, and
+`Revoker`, and it no longer includes `Close`. Implement the smaller interfaces
+when an application needs only one capability, and close underlying resources
+yourself when the application shuts down.
+
+`ConsumingStore` is now an optional extension to `Revoker` instead of a full
+`Store`. Refresh uses `Consume` when the configured revoker implements it, so
+concurrent refreshes cannot reuse a token. Wrappers around a consuming store
+must forward `Consume` explicitly; embedding only `Revoker` silently selects
+the non-atomic fallback.
+
+Tokens must carry an `exp` claim unless `AllowMissingExpiration` is enabled,
+and the built-in HS256 store always requires one.
 
 ### Request logging
 
@@ -797,6 +859,10 @@ fields are logged when body logging is active even if the body is empty.
 formatting and number precision, handles nested objects and arrays, masks
 `key=value` bodies such as form data, and redacts truncated or malformed JSON
 entirely instead of logging it unmasked.
+
+`requestlogger.Config.CustomFields` now returns `[]any` instead of
+`[]log.Field`, and `LogErrors` is a `*bool` so a partial config cannot disable
+error logging by accident.
 
 Requests that panic are logged once with the request context before the panic
 continues. If no response was written, the logged status is 500.
@@ -890,3 +956,11 @@ methods always observe the same instances.
 ```go
 server.ErrorLog = log.StdLogger(logger)
 ```
+
+## Compatibility verification
+
+v2 is a new major version, so every incompatible change is intentional. The
+public API was compared with v1.9.1 using `apidiff`; the differences are the
+API changes recorded in this guide and the module path move. No earlier v2
+release exists to compare against, so v1.9.1 is the baseline for the 2.0.0
+release.
