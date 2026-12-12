@@ -50,7 +50,8 @@ func validateReplayPrerequisites(replayer Replayer, afterID string) error {
 }
 
 // MemoryReplayer stores events in memory with a circular buffer.
-// Events can be limited by max count and/or TTL.
+// Events can be limited by max count and/or TTL. The TTL is enforced on both
+// Store and Replay, so expired events are never replayed.
 type MemoryReplayer struct {
 	events    []storedEvent
 	maxEvents int
@@ -86,16 +87,7 @@ func (r *MemoryReplayer) Store(event Event) Event {
 	defer r.mu.Unlock()
 
 	now := time.Now()
-
-	if r.ttl > 0 {
-		valid := make([]storedEvent, 0, len(r.events))
-		for _, e := range r.events {
-			if now.Sub(e.timestamp) < r.ttl {
-				valid = append(valid, e)
-			}
-		}
-		r.events = valid
-	}
+	r.pruneExpiredLocked(now)
 
 	r.lastID++
 	event.ID = strconv.FormatInt(r.lastID, 10)
@@ -113,6 +105,23 @@ func (r *MemoryReplayer) Store(event Event) Event {
 	return event
 }
 
+// pruneExpiredLocked drops events older than the TTL. The caller must hold mu.
+// Expiration runs on both Store and Replay so a replay cannot return events
+// that outlived their TTL while no new events were being stored.
+func (r *MemoryReplayer) pruneExpiredLocked(now time.Time) {
+	if r.ttl <= 0 {
+		return
+	}
+
+	valid := make([]storedEvent, 0, len(r.events))
+	for _, e := range r.events {
+		if now.Sub(e.timestamp) < r.ttl {
+			valid = append(valid, e)
+		}
+	}
+	r.events = valid
+}
+
 // ValidateReplayID reports whether afterID is a valid numeric event ID.
 func (r *MemoryReplayer) ValidateReplayID(afterID string) error {
 	if afterID == "" {
@@ -125,6 +134,7 @@ func (r *MemoryReplayer) ValidateReplayID(afterID string) error {
 }
 
 // Replay sends all events after the given ID to the provided send function.
+// Events older than the TTL are pruned first, so they are never replayed.
 func (r *MemoryReplayer) Replay(afterID string, send func(Event) error) (int, error) {
 	if err := r.ValidateReplayID(afterID); err != nil {
 		return 0, err
@@ -134,15 +144,16 @@ func (r *MemoryReplayer) Replay(afterID string, send func(Event) error) (int, er
 		startID, _ = strconv.ParseInt(afterID, 10, 64)
 	}
 
-	// Snapshot events under lock, then release before I/O
-	r.mu.RLock()
+	// Prune and snapshot under the write lock, then release before I/O.
+	r.mu.Lock()
+	r.pruneExpiredLocked(time.Now())
 	var snapshot []Event
 	for _, se := range r.events {
 		if se.id > startID {
 			snapshot = append(snapshot, se.event)
 		}
 	}
-	r.mu.RUnlock()
+	r.mu.Unlock()
 
 	count := 0
 	for _, event := range snapshot {

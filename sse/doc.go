@@ -65,6 +65,14 @@
 //
 // The Broadcaster interface allows custom implementations (e.g. Redis-backed)
 // for cross-instance broadcasting. The built-in Hub satisfies this interface.
+// Hub accepts any Connection, including the value returned by a Provider, so a
+// custom SSE implementation can be registered and broadcast to through the
+// same interface. The concrete Connection value must be comparable (a pointer,
+// for example), because hubs use it as a map key.
+//
+// Broadcasts are written to each connection concurrently. The built-in SSE
+// bounds every write with Hub.WriteTimeout, so a slow client delays a broadcast
+// by at most that duration. A custom Connection must bound its own Send.
 //
 // Hub also provides OnBroadcast and OnBroadcastTo hooks for observability
 // or intercepting events before delivery.
@@ -99,6 +107,9 @@
 // and delivered afterwards without duplicate IDs:
 //
 //	stream, err := sse.WithReplay(w, r, replayer, sse.WithHub(hub))
+//
+// MemoryReplayer enforces its TTL on both Store and Replay, so expired events
+// are never sent to a reconnecting client.
 //
 // # Custom Provider
 //

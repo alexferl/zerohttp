@@ -507,6 +507,22 @@ SSE header suppression now parses the Accept header, so `text/event-stream`
 with parameters or non-zero quality is detected. Wildcards such as `*/*` do
 not suppress headers.
 
+### Server-sent events
+
+`Hub`, `Broadcaster`, `Hub.RegisterWithReplay`, and `Hub.OnUnregister` now use
+`Connection` instead of `*SSE`. A value returned by a `Provider` can be passed
+directly to a hub. Connection implementations must be comparable because hubs
+use them as map keys; pointer implementations satisfy this naturally.
+
+Broadcasts fan out one write per connection instead of using a bounded worker
+pool. The built-in `SSE` bounds each write with `Hub.WriteTimeout`, so a slow
+client delays a broadcast by at most that duration regardless of how many
+clients are connected. Custom `Connection` implementations must bound their
+own `Send`.
+
+`MemoryReplayer` enforces its TTL during `Replay` as well as `Store`, so
+expired events are no longer replayed when no new events have been stored.
+
 ### Circuit breaking
 
 `circuitbreaker.NewBreaker` exports a breaker whose per-key state can be

@@ -104,7 +104,9 @@ hub.Broadcast(ctx, sse.Event{Name: "update", Data: []byte("hello")})
 hub.BroadcastTo(ctx, "orders", sse.Event{Name: "update", Data: []byte("new order")})
 ```
 
-The `Broadcaster` interface allows custom implementations, for example a Redis-backed hub for multi-instance deployments. Broadcasts are written to connections concurrently in bounded workers, with each write bounded by `Hub.WriteTimeout`, so one slow client does not delay the rest. `Hub` also exposes `OnBroadcast` and `OnBroadcastTo` hooks.
+The `Broadcaster` interface allows custom implementations, for example a Redis-backed hub for multi-instance deployments. Hubs accept any `Connection`, including the value returned by a `Provider`, so custom SSE implementations work with the same hub API. The concrete connection value must be comparable (typically a pointer) because hubs use it as a map key.
+
+Broadcasts are written to each connection concurrently. The built-in `SSE` bounds every write with `Hub.WriteTimeout`, so a slow client delays a broadcast by at most that duration regardless of how many clients are connected. A custom `Connection` must bound its own `Send`. `Hub` also exposes `OnBroadcast` and `OnBroadcastTo` hooks.
 
 `Connection.Done` returns a channel closed when the connection ends. Unlike
 `r.Context().Done()`, it also unblocks the handler when the hub or server closes
@@ -139,6 +141,8 @@ app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) e
 format, before committing the SSE response, so an invalid request can still
 return a normal HTTP error. It then replays newer events before the handler
 continues. `Store` assigns an ID and returns the event so it can be broadcast.
+`MemoryReplayer` enforces its TTL on both `Store` and `Replay`, so expired
+events are never sent to a reconnecting client.
 
 When the stream also joins a hub, pass `sse.WithHub`:
 
