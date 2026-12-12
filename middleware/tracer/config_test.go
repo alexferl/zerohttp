@@ -8,30 +8,6 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
-func TestTracerConfigWrapper_IsExcluded(t *testing.T) {
-	tests := []struct {
-		name          string
-		excludedPaths []string
-		path          string
-		want          bool
-	}{
-		{"exact match", []string{"/health", "/metrics"}, "/health", true},
-		{"not excluded", []string{"/health", "/metrics"}, "/api/users", false},
-		{"empty excluded list", []string{}, "/health", false},
-		{"nil excluded list", nil, "/health", false},
-		{"partial match should not work", []string{"/health"}, "/healthz", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := Config{ExcludedPaths: tt.excludedPaths}
-			wrapper := cfg.Wrap()
-			got := wrapper.IsExcluded(tt.path)
-			zhtest.AssertEqual(t, tt.want, got)
-		})
-	}
-}
-
 func TestTracerConfigWrapper_GetSpanName(t *testing.T) {
 	tests := []struct {
 		name      string

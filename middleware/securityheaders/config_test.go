@@ -34,10 +34,15 @@ func TestSecurityHeadersConfig_DefaultValues(t *testing.T) {
 }
 
 func TestStrictTransportSecurity_DefaultValues(t *testing.T) {
-	hsts := DefaultStrictTransportSecurity
+	hsts := DefaultStrictTransportSecurity()
 	zhtest.AssertEqual(t, 0, hsts.MaxAge)
 	zhtest.AssertFalse(t, hsts.ExcludeSubdomains)
 	zhtest.AssertFalse(t, hsts.PreloadEnabled)
+
+	// Each call returns an independent copy.
+	hsts.MaxAge = 31536000
+	fresh := DefaultStrictTransportSecurity()
+	zhtest.AssertEqual(t, 0, fresh.MaxAge)
 }
 
 func TestPermissionPolicyFeatures(t *testing.T) {
@@ -97,7 +102,7 @@ func TestSecurityHeadersConfig_StructAssignment(t *testing.T) {
 			PermissionsPolicy:               "camera=(), microphone=(), geolocation=()",
 			ReferrerPolicy:                  "strict-origin",
 			Server:                          "nginx/1.18.0",
-			StrictTransportSecurity:         DefaultStrictTransportSecurity,
+			StrictTransportSecurity:         DefaultStrictTransportSecurity(),
 			XContentTypeOptions:             "nosniff",
 			XFrameOptions:                   "SAMEORIGIN",
 			ExcludedPaths:                   []string{},
@@ -146,7 +151,7 @@ func TestSecurityHeadersConfig_StructAssignment(t *testing.T) {
 			PermissionsPolicy:               DefaultConfig().PermissionsPolicy,
 			ReferrerPolicy:                  DefaultConfig().ReferrerPolicy,
 			Server:                          "",
-			StrictTransportSecurity:         DefaultStrictTransportSecurity,
+			StrictTransportSecurity:         DefaultStrictTransportSecurity(),
 			XContentTypeOptions:             "nosniff",
 			XFrameOptions:                   "DENY",
 			ExcludedPaths:                   excludedPaths,
@@ -166,7 +171,7 @@ func TestSecurityHeadersConfig_StructAssignment(t *testing.T) {
 			PermissionsPolicy:               DefaultConfig().PermissionsPolicy,
 			ReferrerPolicy:                  DefaultConfig().ReferrerPolicy,
 			Server:                          "",
-			StrictTransportSecurity:         DefaultStrictTransportSecurity,
+			StrictTransportSecurity:         DefaultStrictTransportSecurity(),
 			XContentTypeOptions:             "nosniff",
 			XFrameOptions:                   "DENY",
 			IncludedPaths:                   includedPaths,
@@ -188,7 +193,7 @@ func TestSecurityHeadersConfig_MultipleFields(t *testing.T) {
 		PermissionsPolicy:               DefaultConfig().PermissionsPolicy,
 		ReferrerPolicy:                  "strict-origin",
 		Server:                          "MyServer/1.0",
-		StrictTransportSecurity:         DefaultStrictTransportSecurity,
+		StrictTransportSecurity:         DefaultStrictTransportSecurity(),
 		XContentTypeOptions:             "nosniff",
 		XFrameOptions:                   "SAMEORIGIN",
 		ExcludedPaths:                   excludedPaths,
@@ -229,7 +234,7 @@ func TestSecurityHeadersConfig_PolicyVariations(t *testing.T) {
 					PermissionsPolicy:               DefaultConfig().PermissionsPolicy,
 					ReferrerPolicy:                  DefaultConfig().ReferrerPolicy,
 					Server:                          "",
-					StrictTransportSecurity:         DefaultStrictTransportSecurity,
+					StrictTransportSecurity:         DefaultStrictTransportSecurity(),
 					XContentTypeOptions:             "nosniff",
 					XFrameOptions:                   "DENY",
 					ExcludedPaths:                   []string{},
@@ -262,7 +267,7 @@ func TestSecurityHeadersConfig_PolicyVariations(t *testing.T) {
 					PermissionsPolicy:               DefaultConfig().PermissionsPolicy,
 					ReferrerPolicy:                  DefaultConfig().ReferrerPolicy,
 					Server:                          "",
-					StrictTransportSecurity:         DefaultStrictTransportSecurity,
+					StrictTransportSecurity:         DefaultStrictTransportSecurity(),
 					XContentTypeOptions:             "nosniff",
 					XFrameOptions:                   "DENY",
 					ExcludedPaths:                   []string{},
@@ -292,7 +297,7 @@ func TestSecurityHeadersConfig_PolicyVariations(t *testing.T) {
 					PermissionsPolicy:               DefaultConfig().PermissionsPolicy,
 					ReferrerPolicy:                  policy,
 					Server:                          "",
-					StrictTransportSecurity:         DefaultStrictTransportSecurity,
+					StrictTransportSecurity:         DefaultStrictTransportSecurity(),
 					XContentTypeOptions:             "nosniff",
 					XFrameOptions:                   "DENY",
 					ExcludedPaths:                   []string{},
@@ -316,7 +321,7 @@ func TestSecurityHeadersConfig_PolicyVariations(t *testing.T) {
 					PermissionsPolicy:               DefaultConfig().PermissionsPolicy,
 					ReferrerPolicy:                  DefaultConfig().ReferrerPolicy,
 					Server:                          "",
-					StrictTransportSecurity:         DefaultStrictTransportSecurity,
+					StrictTransportSecurity:         DefaultStrictTransportSecurity(),
 					XContentTypeOptions:             "nosniff",
 					XFrameOptions:                   option,
 					ExcludedPaths:                   []string{},
@@ -338,7 +343,7 @@ func TestSecurityHeadersConfig_EdgeCases(t *testing.T) {
 			PermissionsPolicy:               DefaultConfig().PermissionsPolicy,
 			ReferrerPolicy:                  DefaultConfig().ReferrerPolicy,
 			Server:                          "",
-			StrictTransportSecurity:         DefaultStrictTransportSecurity,
+			StrictTransportSecurity:         DefaultStrictTransportSecurity(),
 			XContentTypeOptions:             "nosniff",
 			XFrameOptions:                   "DENY",
 			ExcludedPaths:                   []string{},
@@ -357,7 +362,7 @@ func TestSecurityHeadersConfig_EdgeCases(t *testing.T) {
 			PermissionsPolicy:               DefaultConfig().PermissionsPolicy,
 			ReferrerPolicy:                  DefaultConfig().ReferrerPolicy,
 			Server:                          "",
-			StrictTransportSecurity:         DefaultStrictTransportSecurity,
+			StrictTransportSecurity:         DefaultStrictTransportSecurity(),
 			XContentTypeOptions:             "nosniff",
 			XFrameOptions:                   "DENY",
 			ExcludedPaths:                   nil,
@@ -375,7 +380,7 @@ func TestSecurityHeadersConfig_EdgeCases(t *testing.T) {
 			PermissionsPolicy:               DefaultConfig().PermissionsPolicy,
 			ReferrerPolicy:                  DefaultConfig().ReferrerPolicy,
 			Server:                          "",
-			StrictTransportSecurity:         DefaultStrictTransportSecurity,
+			StrictTransportSecurity:         DefaultStrictTransportSecurity(),
 			XContentTypeOptions:             "nosniff",
 			XFrameOptions:                   "DENY",
 			IncludedPaths:                   []string{},
@@ -394,7 +399,7 @@ func TestSecurityHeadersConfig_EdgeCases(t *testing.T) {
 			PermissionsPolicy:               DefaultConfig().PermissionsPolicy,
 			ReferrerPolicy:                  DefaultConfig().ReferrerPolicy,
 			Server:                          "",
-			StrictTransportSecurity:         DefaultStrictTransportSecurity,
+			StrictTransportSecurity:         DefaultStrictTransportSecurity(),
 			XContentTypeOptions:             "nosniff",
 			XFrameOptions:                   "DENY",
 			IncludedPaths:                   nil,

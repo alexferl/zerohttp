@@ -79,11 +79,6 @@ func (c Config) Wrap() *ConfigWrapper {
 	return &ConfigWrapper{Config: c}
 }
 
-// IsExcluded checks if a path is excluded from tracing.
-func (w *ConfigWrapper) IsExcluded(path string) bool {
-	return slices.Contains(w.Config.ExcludedPaths, path)
-}
-
 // GetSpanName returns the span name for a request.
 func (w *ConfigWrapper) GetSpanName(r *http.Request) string {
 	if w.Config.SpanNameFormatter != nil {

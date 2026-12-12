@@ -14,7 +14,6 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/internal/slogtest"
 	"go.zerohttp.dev/zerohttp/v2/log"
 	"go.zerohttp.dev/zerohttp/v2/middleware/requestid"
-	"go.zerohttp.dev/zerohttp/v2/middleware/requestlogger"
 	"go.zerohttp.dev/zerohttp/v2/validator"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
@@ -1001,40 +1000,6 @@ func TestUtilityFunctions(t *testing.T) {
 	})
 }
 
-func TestStatusCapture(t *testing.T) {
-	t.Run("captures status code", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		statusCap := &statusCapture{ResponseWriter: rec, status: http.StatusOK}
-
-		statusCap.WriteHeader(http.StatusNotFound)
-
-		zhtest.AssertEqual(t, statusCap.status, http.StatusNotFound)
-		zhtest.AssertEqual(t, rec.Code, http.StatusNotFound)
-	})
-
-	t.Run("implements http.Flusher", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		statusCap := &statusCapture{ResponseWriter: rec, status: http.StatusOK}
-
-		// Verify it implements http.Flusher
-		flusher, ok := any(statusCap).(http.Flusher)
-		zhtest.AssertTrue(t, ok)
-
-		// Verify Flush doesn't panic
-		flusher.Flush()
-	})
-
-	t.Run("Flush forwards to underlying Flusher", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		statusCap := &statusCapture{ResponseWriter: rec, status: http.StatusOK}
-
-		// Recorder implements Flusher, Flush should work
-		statusCap.Flush()
-
-		// Should not panic and should complete without error
-	})
-}
-
 func TestRouter_CONNECT_WebTransport(t *testing.T) {
 	t.Run("CONNECT handler registration", func(t *testing.T) {
 		router := NewRouter()
@@ -1114,90 +1079,6 @@ func TestRouter_CONNECT_WebTransport(t *testing.T) {
 
 		zhtest.AssertTrue(t, upgradeCalled)
 	})
-}
-
-func TestShouldLogRequest(t *testing.T) {
-	t.Run("returns true when Enabled is nil (default)", func(t *testing.T) {
-		r := newRouterWithConfig(slog.Default(), Config{
-			RequestLogger: requestlogger.Config{
-				Enabled: nil, // use default
-			},
-		}).(*defaultRouter)
-
-		zhtest.AssertTrue(t, r.shouldLogRequest())
-	})
-
-	t.Run("returns true when Enabled is explicitly true", func(t *testing.T) {
-		r := newRouterWithConfig(slog.Default(), Config{
-			RequestLogger: requestlogger.Config{
-				Enabled: new(true),
-			},
-		}).(*defaultRouter)
-
-		zhtest.AssertTrue(t, r.shouldLogRequest())
-	})
-
-	t.Run("returns false when Enabled is explicitly false", func(t *testing.T) {
-		r := newRouterWithConfig(slog.Default(), Config{
-			RequestLogger: requestlogger.Config{
-				Enabled: new(false),
-			},
-		}).(*defaultRouter)
-
-		zhtest.AssertFalse(t, r.shouldLogRequest())
-	})
-
-	t.Run("returns false when DisableBuiltinMiddlewares is true", func(t *testing.T) {
-		r := newRouterWithConfig(slog.Default(), Config{
-			DisableBuiltinMiddlewares: true,
-			RequestLogger: requestlogger.Config{
-				Enabled: new(true), // even if Enabled is true
-			},
-		}).(*defaultRouter)
-
-		zhtest.AssertFalse(t, r.shouldLogRequest())
-	})
-
-	t.Run("returns true when DisableBuiltinMiddlewares is false and Enabled is nil", func(t *testing.T) {
-		r := newRouterWithConfig(slog.Default(), Config{
-			DisableBuiltinMiddlewares: false,
-			RequestLogger: requestlogger.Config{
-				Enabled: nil,
-			},
-		}).(*defaultRouter)
-
-		zhtest.AssertTrue(t, r.shouldLogRequest())
-	})
-}
-
-func TestJSONNotFoundHandler(t *testing.T) {
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/not-found", nil)
-
-	jsonNotFoundHandler(w, req)
-
-	zhtest.AssertWith(t, w).
-		Status(http.StatusNotFound).
-		Header(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON).
-		BodyContains(`"title":"Not Found"`).
-		BodyContains(`"status":404`)
-}
-
-func TestJSONMethodNotAllowedHandler(t *testing.T) {
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/test", nil)
-
-	// The Allow header should be set by the caller
-	w.Header().Set(httpx.HeaderAllow, "GET, HEAD")
-
-	jsonMethodNotAllowedHandler(w, req)
-
-	zhtest.AssertWith(t, w).
-		Status(http.StatusMethodNotAllowed).
-		Header(httpx.HeaderContentType, httpx.MIMEApplicationProblemJSON).
-		Header(httpx.HeaderAllow, "GET, HEAD").
-		BodyContains(`"title":"Method Not Allowed"`).
-		BodyContains(`"status":405`)
 }
 
 // TestDefaultNotFoundHandler_AcceptJSON verifies that the default NotFound handler

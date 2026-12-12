@@ -49,18 +49,21 @@ type StrictTransportSecurity struct {
 	PreloadEnabled bool
 }
 
-// DefaultStrictTransportSecurity contains default values for HSTS configuration.
-var DefaultStrictTransportSecurity = StrictTransportSecurity{
-	MaxAge:            0, // Disabled by default
-	ExcludeSubdomains: false,
-	PreloadEnabled:    false,
+// DefaultStrictTransportSecurity returns the default HSTS configuration.
+// Each call returns a fresh copy so callers cannot change package defaults.
+func DefaultStrictTransportSecurity() StrictTransportSecurity {
+	return StrictTransportSecurity{
+		MaxAge:            0, // Disabled by default
+		ExcludeSubdomains: false,
+		PreloadEnabled:    false,
+	}
 }
 
 // WithDefaults returns c with unset fields filled from the package defaults.
 // Non-nil slices and maps, including empty ones, are kept so they can clear a default.
 // Pointer fields keep an explicit zero value; nil pointers keep the default.
 func (c StrictTransportSecurity) withDefaults() StrictTransportSecurity {
-	d := DefaultStrictTransportSecurity
+	d := DefaultStrictTransportSecurity()
 	if c.MaxAge != 0 {
 		d.MaxAge = c.MaxAge
 	}
@@ -170,7 +173,7 @@ func DefaultConfig() Config {
 		CrossOriginResourcePolicy: "same-origin",
 		PermissionsPolicy:         strings.Join(permissionPolicyFeatures, ", "),
 		ReferrerPolicy:            "no-referrer",
-		StrictTransportSecurity:   DefaultStrictTransportSecurity,
+		StrictTransportSecurity:   DefaultStrictTransportSecurity(),
 		XContentTypeOptions:       "nosniff",
 		XFrameOptions:             "DENY",
 		DisableHeaders:            []string{},

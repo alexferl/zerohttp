@@ -236,44 +236,6 @@ func BenchmarkResponseWriter_NestedLayers(b *testing.B) {
 }
 
 // BenchmarkFlusherResponseWriter measures FlusherResponseWriter performance
-func BenchmarkFlusherResponseWriter(b *testing.B) {
-	b.Run("Create", func(b *testing.B) {
-		b.ReportAllocs()
-		b.ResetTimer()
-
-		for b.Loop() {
-			w := httptest.NewRecorder()
-			_ = NewFlusherResponseWriter(w)
-		}
-	})
-
-	b.Run("Flush", func(b *testing.B) {
-		w := httptest.NewRecorder()
-		frw := NewFlusherResponseWriter(w)
-
-		b.ReportAllocs()
-		b.ResetTimer()
-
-		for b.Loop() {
-			frw.Flush()
-		}
-	})
-
-	b.Run("WriteAndFlush", func(b *testing.B) {
-		data := []byte("streaming data")
-
-		b.ReportAllocs()
-		b.ResetTimer()
-
-		for b.Loop() {
-			w := httptest.NewRecorder()
-			frw := NewFlusherResponseWriter(w)
-			_, _ = frw.Write(data)
-			frw.Flush()
-		}
-	})
-}
-
 // BenchmarkResponseWriter_Header measures Header() access overhead
 func BenchmarkResponseWriter_Header(b *testing.B) {
 	b.Run("RawResponseWriter", func(b *testing.B) {

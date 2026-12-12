@@ -50,6 +50,10 @@ cfg.AllowedOrigins = []string{"https://example.com"}
 app.Use(cors.New(cfg))
 ```
 
+Nested defaults follow the same rule. Replace
+`securityheaders.DefaultStrictTransportSecurity` with
+`securityheaders.DefaultStrictTransportSecurity()`.
+
 Constructors snapshot the values they are given. After `New` returns, changing
 the config value or mutating a slice, map, or pointer target it refers to does
 not change the running server.
@@ -110,6 +114,10 @@ middleware, adapter, and registry constructors.
 ```go
 app.Use(tracer.New(tracer.Config{TracerField: myTracer}))
 ```
+
+The unused `tracer.ConfigWrapper.IsExcluded` helper is removed. The middleware
+applies `IncludedPaths` and `ExcludedPaths` itself, with prefix and wildcard
+matching.
 
 `metrics.NewMiddleware` takes only configuration. Put the registry in
 `Config.Registry`:
