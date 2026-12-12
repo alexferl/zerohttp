@@ -36,6 +36,9 @@
 //   - handling (strict or lenient)
 //   - return (minimal or representation)
 //
-// Unrecognized preferences are preserved in Preferences.Unknown and are never
-// written to Preference-Applied.
+// Unrecognized preferences are preserved in Preferences.Unknown. Known
+// preferences with malformed values are preserved in Preferences.Invalid.
+// Neither is written to Preference-Applied. Applied requires the caller to
+// name the preferences it honored; calling it with no names returns an empty
+// string instead of claiming every preference in the request.
 package prefer

@@ -11,6 +11,26 @@ weight: 230
 app.Use(prefer.New())
 ```
 
+## Parsing
+
+`prefer.Parse` and `prefer.FromRequest` populate `Preferences` with the valid
+known preferences. Unrecognized preferences are preserved in `Unknown`, and
+known preferences with malformed values are preserved in `Invalid`; neither is
+ever written to `Preference-Applied`.
+
+`Preferences.Applied` and `prefer.Apply` take the preferences the handler
+actually honored. Calling `Applied` with no names returns an empty string, so a
+response never claims a preference the server did not apply.
+
+```go
+p, _ := prefer.FromContext(r.Context())
+if p.Return == prefer.ReturnMinimal {
+    prefer.Apply(w, p, prefer.Return)
+    w.WriteHeader(http.StatusNoContent)
+    return nil
+}
+```
+
 ## Configuration
 
 | Field | Default | Description |

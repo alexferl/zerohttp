@@ -27,6 +27,10 @@
 // Unsupported Media Type. When AllowedTypes is set, the Content-Type must also
 // match one of the patterns.
 //
+// Rejections use RFC 9457 problem details. The configured media ranges are
+// listed in the supportedTypes extension instead of an Accept response header,
+// because Accept is defined for requests only.
+//
 // # Usage
 //
 //	import "go.zerohttp.dev/zerohttp/v2/middleware/mediatype"

@@ -1,6 +1,7 @@
 package mediatype
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -630,6 +631,51 @@ func TestMediaTypeResponseTypeHeaderWithValidationFailure(t *testing.T) {
 	zhtest.AssertWith(t, rr).Status(http.StatusNotAcceptable)
 	// Header is not set when validation fails (negotiated type is unknown)
 	zhtest.AssertWith(t, rr).HeaderNotExists("X-Media-Type")
+}
+
+func TestMediaType_RejectionDoesNotSetAcceptHeader(t *testing.T) {
+	middleware := New(Config{
+		AllowedTypes: []string{"application/vnd.api+json"},
+	})
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("next should not be called when validation fails")
+	}))
+
+	// The client accepts JSON, so the 406 problem details are rendered as
+	// JSON, but JSON is not one of the server's allowed representations.
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(httpx.HeaderAccept, "application/json")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusNotAcceptable, rr.Code)
+	zhtest.AssertWith(t, rr).HeaderNotExists(httpx.HeaderAccept)
+
+	var body map[string]any
+	zhtest.AssertNoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	zhtest.AssertEqual(t, []any{"application/vnd.api+json"}, body["supportedTypes"])
+}
+
+func TestMediaType_UnsupportedContentTypeDoesNotSetAcceptHeader(t *testing.T) {
+	middleware := New(Config{
+		AllowedTypes:        []string{"application/json"},
+		ValidateContentType: true,
+	})
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("next should not be called when validation fails")
+	}))
+
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("data"))
+	req.Header.Set(httpx.HeaderContentType, "text/plain")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusUnsupportedMediaType, rr.Code)
+	zhtest.AssertWith(t, rr).HeaderNotExists(httpx.HeaderAccept)
+
+	var body map[string]any
+	zhtest.AssertNoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	zhtest.AssertEqual(t, []any{"application/json"}, body["supportedTypes"])
 }
 
 // TestSymmetricSuffixMatching tests that suffix matching is symmetric

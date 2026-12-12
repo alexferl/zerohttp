@@ -289,6 +289,23 @@ func TestContentTypeIncludedPaths(t *testing.T) {
 	}
 }
 
+func TestContentType_AcceptPostListsAllTypes(t *testing.T) {
+	middleware := New()
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("data"))
+	req.Header.Set(httpx.HeaderContentType, "application/octet-stream")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	zhtest.AssertEqual(t, http.StatusUnsupportedMediaType, rr.Code)
+	zhtest.AssertEqual(t,
+		"application/json, application/x-www-form-urlencoded, multipart/form-data",
+		rr.Header().Get(httpx.HeaderAcceptPost))
+}
+
 func TestContentTypeBothExcludedAndIncludedPathsPanics(t *testing.T) {
 	zhtest.AssertPanic(t, func() {
 		_ = New(Config{

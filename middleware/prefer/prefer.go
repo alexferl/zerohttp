@@ -62,6 +62,11 @@ type Preferences struct {
 
 	// Unknown contains unrecognized preferences, preserving their original form.
 	Unknown []string
+
+	// Invalid contains known preferences whose value could not be parsed or
+	// was not accepted, preserving their original form. Invalid preferences are
+	// not set and are never written to Preference-Applied.
+	Invalid []string
 }
 
 // Parse parses a Prefer header value.
@@ -77,22 +82,34 @@ func Parse(header string) Preferences {
 		name, value, _ := parseItem(item)
 		switch Preference(strings.ToLower(name)) {
 		case RespondAsync:
-			p.RespondAsync = true
+			// respond-async takes no value; a value makes the preference
+			// malformed rather than silently ignored.
+			if value == "" {
+				p.RespondAsync = true
+			} else {
+				p.Invalid = append(p.Invalid, item)
+			}
 		case Wait:
 			seconds, err := strconv.Atoi(value)
 			if err == nil && seconds >= 0 {
 				p.Wait = time.Duration(seconds) * time.Second
 				p.HasWait = true
+			} else {
+				p.Invalid = append(p.Invalid, item)
 			}
 		case Handling:
 			value = strings.ToLower(value)
 			if value == HandlingStrict || value == HandlingLenient {
 				p.Handling = value
+			} else {
+				p.Invalid = append(p.Invalid, item)
 			}
 		case Return:
 			value = strings.ToLower(value)
 			if value == ReturnMinimal || value == ReturnRepresentation {
 				p.Return = value
+			} else {
+				p.Invalid = append(p.Invalid, item)
 			}
 		default:
 			p.Unknown = append(p.Unknown, item)
@@ -111,13 +128,10 @@ func FromRequest(r *http.Request) Preferences {
 }
 
 // Applied returns the Preference-Applied header value for the named
-// preferences that are present. When no names are given, every present known
-// preference is included.
+// preferences that are present and valid. Callers must name the preferences
+// they actually applied. With no names it returns an empty string, so a
+// response never claims a preference the server did not honor.
 func (p Preferences) Applied(prefs ...Preference) string {
-	if len(prefs) == 0 {
-		prefs = []Preference{RespondAsync, Wait, Handling, Return}
-	}
-
 	var parts []string
 	for _, pref := range prefs {
 		switch pref {
@@ -145,7 +159,8 @@ func (p Preferences) Applied(prefs ...Preference) string {
 }
 
 // Apply sets the Preference-Applied header for the named preferences that are
-// present. It does nothing when none of the named preferences are present.
+// present and valid. It does nothing when no preferences are named or none of
+// the named preferences are present.
 func Apply(w http.ResponseWriter, p Preferences, prefs ...Preference) {
 	if w == nil {
 		return
