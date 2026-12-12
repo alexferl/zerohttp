@@ -387,6 +387,28 @@ v := validator.New(validator.Config{MaxDepth: 100})
 `application/*` and `application/*+json` ranges. Versioning uses the same
 Accept parser.
 
+### Content negotiation
+
+`mediatype` parses the Accept header with the shared parser. Quality values are
+honored: the highest-quality acceptable allowed type is negotiated, and a range
+with `q=0` is a refusal. A client wildcard such as `application/*` selects a
+concrete allowed type instead of being echoed into `ResponseTypeHeader`.
+`DefaultType` is now required to be a concrete media type that matches
+`AllowedTypes` when that list is set; `New` panics otherwise.
+
+An empty `AllowedTypes` list no longer disables the middleware entirely. It
+disables Accept validation, while `DefaultType`, `ResponseTypeHeader`, and
+`ValidateContentType` keep working. With `ValidateContentType`, a request that
+carries a body must have a syntactically valid, concrete `Content-Type`, and it
+must match `AllowedTypes` when that list is set.
+
+`contenttype` now accepts wildcard patterns such as `application/*` and
+`application/*+json` in `ContentTypes`. Missing, malformed, and wildcard
+request `Content-Type` values are rejected with 415.
+
+`contentencoding` always allows the `identity` coding, which means no
+transformation, even when `Encodings` is empty.
+
 ### OpenAPI generation
 
 `SchemaSet` now follows the actual `encoding/json` encoding. Types that

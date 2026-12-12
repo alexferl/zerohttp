@@ -9,6 +9,8 @@ import (
 // Config allows customization of allowed content encodings
 type Config struct {
 	// Encodings is a list of allowed content encodings (gzip, deflate, br, etc.).
+	// The identity encoding is always allowed. An explicit empty list allows
+	// only identity.
 	// Default: [gzip, deflate]
 	Encodings []string
 

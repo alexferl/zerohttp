@@ -191,6 +191,52 @@ func TestQuality(t *testing.T) {
 	}
 }
 
+func TestMatch(t *testing.T) {
+	tests := []struct {
+		name      string
+		pattern   string
+		mediaType string
+		want      bool
+	}{
+		{"exact", "application/json", "application/json", true},
+		{"exact mismatch", "application/json", "application/xml", false},
+		{"case insensitive", "Application/JSON", "APPLICATION/JSON", true},
+		{"whitespace trimmed", " application/json ", " application/json ", true},
+		{"type wildcard", "application/*", "application/json", true},
+		{"type wildcard mismatch", "application/*", "text/plain", false},
+		{"full wildcard", "*/*", "application/json", true},
+		{"full wildcard matches any type", "*/*", "text/plain;charset", true},
+		{"suffix wildcard", "application/*+json", "application/vnd.api+json", true},
+		{"suffix wildcard does not match plain json", "application/*+json", "application/json", false},
+		{"suffix wildcard matches any subtype", "application/*+json", "application/xml+json", true},
+		{"vendor wildcard", "application/vnd.company.*+json", "application/vnd.company.resource+json", true},
+		{"vendor wildcard mismatch", "application/vnd.company.*+json", "application/vnd.other+json", false},
+		{"suffix wildcard from empty type", "*+json", "application/vnd.api+json", true},
+		{"suffix wildcard from empty type mismatch", "*+json", "application/json", false},
+		{"trailing wildcard", "application/json*", "application/json-patch", true},
+		{"infix wildcard", "application/*xml*", "application/vnd.xml+json", true},
+		{"path-like wildcard", "*/json", "application/json", true},
+		{"multiple wildcards", "application/**", "application/json", true},
+		{"empty pattern matches empty type", "", "", true},
+		{"empty pattern does not match", "", "application/json", false},
+		{"empty type with wildcard", "*/*", "", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			zhtest.AssertEqual(t, tt.want, Match(tt.pattern, tt.mediaType))
+		})
+	}
+}
+
+func TestMatchSuffixSymmetry(t *testing.T) {
+	// A pattern without a suffix and a media type with one must not match in
+	// either direction, and the same holds for the reverse.
+	zhtest.AssertFalse(t, Match("application/json", "application/json+foo"))
+	zhtest.AssertFalse(t, Match("application/json+foo", "application/json"))
+	zhtest.AssertTrue(t, Match("application/json+foo", "application/json+foo"))
+}
+
 func TestSplit(t *testing.T) {
 	zhtest.AssertEqual(t,
 		[]string{"text/html;foo=\"a,b\"", " application/json"},

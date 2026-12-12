@@ -22,6 +22,9 @@ func TestContentEncodingValidation(t *testing.T) {
 		{"allowed deflate", "deflate", "test", true, http.StatusOK},
 		{"allowed uppercase", "GZIP", "test", true, http.StatusOK},
 		{"allowed with spaces", " gzip ", "test", true, http.StatusOK},
+		{"identity always allowed", "identity", "test", true, http.StatusOK},
+		{"identity case insensitive", "IDENTITY", "test", true, http.StatusOK},
+		{"encoding list with identity", "gzip, identity", "test", true, http.StatusOK},
 		{"disallowed br", "br", "test", false, http.StatusUnsupportedMediaType},
 		{"disallowed compress", "compress", "test", false, http.StatusUnsupportedMediaType},
 		{"no encoding header", "", "test", true, http.StatusOK},
@@ -90,6 +93,33 @@ func TestContentEncodingMultipleValues(t *testing.T) {
 	}
 }
 
+func TestContentEncodingEmptyListAllowsOnlyIdentity(t *testing.T) {
+	middleware := New(Config{Encodings: []string{}})
+
+	tests := []struct {
+		encoding string
+		allowed  bool
+	}{
+		{"identity", true},
+		{"gzip", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.encoding, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader("test"))
+			req.Header.Set(httpx.HeaderContentEncoding, tt.encoding)
+			rr := httptest.NewRecorder()
+			nextCalled := false
+			middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				nextCalled = true
+				w.WriteHeader(http.StatusOK)
+			})).ServeHTTP(rr, req)
+
+			zhtest.AssertEqual(t, tt.allowed, nextCalled)
+		})
+	}
+}
+
 func TestContentEncodingCustomConfig(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -99,6 +129,7 @@ func TestContentEncodingCustomConfig(t *testing.T) {
 	}{
 		{"custom allowed br", "br", true, http.StatusOK},
 		{"custom allowed gzip", "gzip", true, http.StatusOK},
+		{"identity allowed with custom list", "identity", true, http.StatusOK},
 		{"custom disallowed deflate", "deflate", false, http.StatusUnsupportedMediaType},
 	}
 
