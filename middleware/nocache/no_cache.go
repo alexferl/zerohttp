@@ -5,6 +5,7 @@ import (
 
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
+	"go.zerohttp.dev/zerohttp/v2/internal/rwutil"
 )
 
 // New creates a no-cache middleware with the provided configuration that sets headers
@@ -36,7 +37,49 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				w.Header().Set(k, v)
 			}
 
-			next.ServeHTTP(w, r)
+			// Delete cache validators the handler may set. They are removed
+			// before the header is committed so the response cannot be
+			// revalidated against an ETag the middleware is suppressing.
+			wrapped := &noCacheWriter{
+				ResponseWriter: rwutil.NewResponseWriter(w),
+				headers:        c.ETagHeaders,
+			}
+
+			next.ServeHTTP(wrapped, r)
 		})
+	}
+}
+
+// noCacheWriter removes configured cache validator headers before the response
+// header is committed. It embeds rwutil.ResponseWriter so optional interfaces
+// such as Flush and Hijack stay available.
+type noCacheWriter struct {
+	*rwutil.ResponseWriter
+	headers []string
+	deleted bool
+}
+
+func (w *noCacheWriter) WriteHeader(code int) {
+	w.deleteHeaders()
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *noCacheWriter) Write(p []byte) (int, error) {
+	w.deleteHeaders()
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *noCacheWriter) Flush() {
+	w.deleteHeaders()
+	w.ResponseWriter.Flush()
+}
+
+func (w *noCacheWriter) deleteHeaders() {
+	if w.deleted {
+		return
+	}
+	w.deleted = true
+	for _, name := range w.headers {
+		w.Header().Del(name)
 	}
 }

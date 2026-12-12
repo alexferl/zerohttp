@@ -3,6 +3,8 @@ package securityheaders
 import (
 	"slices"
 	"strings"
+
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // https://www.permissionspolicy.com/
@@ -40,9 +42,11 @@ type StrictTransportSecurity struct {
 	// Default: 0 (disabled)
 	MaxAge int
 
-	// ExcludeSubdomains specifies whether the HSTS policy applies to all subdomains.
+	// IncludeSubdomains adds the includeSubDomains directive, applying the
+	// policy to every subdomain. Enable it only when every subdomain is served
+	// over HTTPS.
 	// Default: false
-	ExcludeSubdomains bool
+	IncludeSubdomains bool
 
 	// PreloadEnabled adds the preload directive to the header.
 	// Default: false
@@ -54,7 +58,7 @@ type StrictTransportSecurity struct {
 func DefaultStrictTransportSecurity() StrictTransportSecurity {
 	return StrictTransportSecurity{
 		MaxAge:            0, // Disabled by default
-		ExcludeSubdomains: false,
+		IncludeSubdomains: false,
 		PreloadEnabled:    false,
 	}
 }
@@ -67,8 +71,8 @@ func (c StrictTransportSecurity) withDefaults() StrictTransportSecurity {
 	if c.MaxAge != 0 {
 		d.MaxAge = c.MaxAge
 	}
-	if c.ExcludeSubdomains {
-		d.ExcludeSubdomains = true
+	if c.IncludeSubdomains {
+		d.IncludeSubdomains = true
 	}
 	if c.PreloadEnabled {
 		d.PreloadEnabled = true
@@ -76,11 +80,15 @@ func (c StrictTransportSecurity) withDefaults() StrictTransportSecurity {
 	return d
 }
 
-// cspNonceContextKey is the context key type for CSP nonce values.
-type cspNonceContextKey struct{}
+// Key is the context key type for CSP nonce values. It is comparable, so it
+// can always be used with context.WithValue. Use distinct Name values for
+// distinct keys.
+type Key struct {
+	Name string
+}
 
-// CSPNonceContextKey is the context key for CSP nonces.
-var CSPNonceContextKey = cspNonceContextKey{}
+// CSPNonceContextKey is the default context key for CSP nonces.
+var CSPNonceContextKey = Key{Name: "zerohttp.securityheaders.csp-nonce"}
 
 const (
 	// CSPNoncePlaceholder is the placeholder string replaced with the actual nonce
@@ -91,7 +99,7 @@ const (
 type Config struct {
 	// ContentSecurityPolicy sets the `Content-Security-Policy` header.
 	// Use "{{nonce}}" placeholder to enable nonce generation (e.g., script-src 'nonce-{{nonce}}').
-	// Default: "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; frame-ancestors 'self'; form-action 'self';"
+	// Default: "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'; form-action 'self';"
 	ContentSecurityPolicy string
 
 	// ContentSecurityPolicyReportOnly sets the policy in report-only mode.
@@ -103,9 +111,10 @@ type Config struct {
 	// Default: false
 	ContentSecurityPolicyNonceEnabled bool
 
-	// ContentSecurityPolicyNonceContextKey overrides the default context key for storing the nonce.
+	// ContentSecurityPolicyNonceContextKey overrides the default context key
+	// for storing the nonce. Use a Key with a unique Name.
 	// Default: CSPNonceContextKey
-	ContentSecurityPolicyNonceContextKey any
+	ContentSecurityPolicyNonceContextKey Key
 
 	// CrossOriginEmbedderPolicy sets the `Cross-Origin-Embedder-Policy` header.
 	// Default: "require-corp"
@@ -132,15 +141,22 @@ type Config struct {
 	Server string
 
 	// StrictTransportSecurity configures HSTS header.
-	// Default: MaxAge=0 (disabled), ExcludeSubdomains=false, PreloadEnabled=false
+	// Default: MaxAge=0 (disabled), IncludeSubdomains=false, PreloadEnabled=false
 	StrictTransportSecurity StrictTransportSecurity
+
+	// TrustForwardedProto trusts X-Forwarded-Proto and X-Forwarded-Protocol
+	// when deciding whether a request is HTTPS. Enable it only when a trusted
+	// proxy sets those headers. Otherwise a client can make HSTS appear on a
+	// plain HTTP connection.
+	// Default: false
+	TrustForwardedProto *bool
 
 	// XContentTypeOptions sets the `X-Content-Type-Options` header.
 	// Default: "nosniff"
 	XContentTypeOptions string
 
 	// XFrameOptions sets the `X-Frame-Options` header.
-	// Default: "DENY"
+	// Default: "SAMEORIGIN" (matches the default CSP frame-ancestors 'self')
 	XFrameOptions string
 
 	// DisableHeaders lists header names to omit, even when their value is set.
@@ -167,18 +183,20 @@ type Config struct {
 // DefaultConfig returns the default values for security headers configuration.
 func DefaultConfig() Config {
 	return Config{
-		ContentSecurityPolicy:     "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; frame-ancestors 'self'; form-action 'self';",
-		CrossOriginEmbedderPolicy: "require-corp",
-		CrossOriginOpenerPolicy:   "same-origin",
-		CrossOriginResourcePolicy: "same-origin",
-		PermissionsPolicy:         strings.Join(permissionPolicyFeatures, ", "),
-		ReferrerPolicy:            "no-referrer",
-		StrictTransportSecurity:   DefaultStrictTransportSecurity(),
-		XContentTypeOptions:       "nosniff",
-		XFrameOptions:             "DENY",
-		DisableHeaders:            []string{},
-		ExcludedPaths:             []string{},
-		IncludedPaths:             []string{},
+		ContentSecurityPolicy:                "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'; form-action 'self';",
+		ContentSecurityPolicyNonceContextKey: CSPNonceContextKey,
+		CrossOriginEmbedderPolicy:            "require-corp",
+		CrossOriginOpenerPolicy:              "same-origin",
+		CrossOriginResourcePolicy:            "same-origin",
+		PermissionsPolicy:                    strings.Join(permissionPolicyFeatures, ", "),
+		ReferrerPolicy:                       "no-referrer",
+		StrictTransportSecurity:              DefaultStrictTransportSecurity(),
+		TrustForwardedProto:                  new(false),
+		XContentTypeOptions:                  "nosniff",
+		XFrameOptions:                        "SAMEORIGIN",
+		DisableHeaders:                       []string{},
+		ExcludedPaths:                        []string{},
+		IncludedPaths:                        []string{},
 	}
 }
 
@@ -196,7 +214,7 @@ func (c Config) WithDefaults() Config {
 	if c.ContentSecurityPolicyNonceEnabled {
 		d.ContentSecurityPolicyNonceEnabled = true
 	}
-	if c.ContentSecurityPolicyNonceContextKey != nil {
+	if c.ContentSecurityPolicyNonceContextKey != (Key{}) {
 		d.ContentSecurityPolicyNonceContextKey = c.ContentSecurityPolicyNonceContextKey
 	}
 	if c.CrossOriginEmbedderPolicy != "" {
@@ -218,6 +236,9 @@ func (c Config) WithDefaults() Config {
 		d.Server = c.Server
 	}
 	d.StrictTransportSecurity = c.StrictTransportSecurity.withDefaults()
+	if c.TrustForwardedProto != nil {
+		d.TrustForwardedProto = zconfig.ClonePtr(c.TrustForwardedProto)
+	}
 	if c.XContentTypeOptions != "" {
 		d.XContentTypeOptions = c.XContentTypeOptions
 	}

@@ -789,6 +789,43 @@ The presigned URL query parameter names moved from `httpx` to `hmacauth`:
 `hmacauth.QueryCredential`, `hmacauth.QuerySignedHeaders`, and
 `hmacauth.QuerySignature`. Only the HMAC signer and authenticator use them.
 
+### Security headers, host, and request IDs
+
+`securityheaders.StrictTransportSecurity.ExcludeSubdomains` is replaced by
+opt-in `IncludeSubdomains`, so the zero value no longer adds
+`includeSubDomains`. The default CSP now includes `base-uri 'none'` and
+`object-src 'none'`, and the default `X-Frame-Options` is `SAMEORIGIN` to match
+`frame-ancestors 'self'`.
+
+`securityheaders` ignores `X-Forwarded-Proto` and `X-Forwarded-Protocol` unless
+`TrustForwardedProto` is enabled, so HSTS is not sent based on a client-supplied
+header. The nonce context key is the comparable `securityheaders.Key` instead
+of `any`.
+
+`host` validates `AllowedHosts` at construction and panics on empty, malformed,
+or scheme-bearing entries. It also rejects malformed `Host` values such as
+non-numeric or out-of-range ports instead of falling back to the raw value, and
+`AllowedHosts: []string{"*"}` now works as a wildcard. `StrictPort` is checked
+even when `AllowedHosts` is empty.
+
+`requestid.Config.ContextKey` and `requestid.Get` use the comparable
+`requestid.Key` instead of `any`. Client-supplied request IDs are trimmed,
+limited to 128 visible-ASCII bytes, and replaced with a generated ID when they
+do not meet those rules.
+
+`realip` walks the RFC 7239 `Forwarded` header from right to left for trusted
+proxies, matching its `X-Forwarded-For` handling. Trusted proxies must overwrite
+`X-Real-IP` and `X-Forwarded` rather than pass client values through.
+
+`nocache` removes the configured cache validator headers (including `ETag`)
+from responses before they commit, not only from requests.
+
+`tracer` adds `TrustIncomingTraceContext` (default true) and
+`TrustForwardedProto` (default false). After routing it renames the span to the
+matched route pattern, or `{method} unmatched`, when the tracer implements
+`SetName`. The `http.status_code` attribute is set for implicit 200 responses
+and ignores informational responses.
+
 ### OpenAPI generation
 
 `SchemaSet` now follows the actual `encoding/json` encoding. Types that

@@ -25,6 +25,8 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "tracer")
 
 	wrapper := c.Wrap()
+	trustIncoming := zconfig.OrDefault(c.TrustIncomingTraceContext, true)
+	trustForwarded := zconfig.OrDefault(c.TrustForwardedProto, false)
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -33,10 +35,16 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
+			// Let the router report the pattern ServeMux matched so the span
+			// can be renamed after routing.
+			patternState := &mwutil.RoutePatternState{}
+			r = r.WithContext(mwutil.WithRoutePatternState(r.Context(), patternState))
+
 			spanName := wrapper.GetSpanName(r)
 
 			ctx := r.Context()
 			tc, hasTraceContext := trace.Extract(r.Header)
+			hasTraceContext = hasTraceContext && trustIncoming
 			if hasTraceContext {
 				ctx = trace.ContextWithTraceContext(ctx, tc)
 			}
@@ -45,7 +53,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				trace.WithAttributes(
 					trace.String("http.method", r.Method),
 					trace.String("http.target", r.URL.Path),
-					trace.String("http.scheme", scheme(r)),
+					trace.String("http.scheme", scheme(r, trustForwarded)),
 					trace.String("http.host", r.Host),
 				),
 			)
@@ -76,6 +84,21 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			next.ServeHTTP(wrapped, r.WithContext(ctx))
 
+			// A handler that returns without writing is still a 200 response.
+			if !wrapped.HeaderWritten() {
+				span.SetAttributes(trace.Int("http.status_code", http.StatusOK))
+			}
+
+			if c.SpanNameFormatter == nil {
+				name := r.Method + " unmatched"
+				if pattern := patternState.Pattern(); pattern != "" {
+					name = r.Method + " " + pattern
+				}
+				if namer, ok := span.(interface{ SetName(string) }); ok {
+					namer.SetName(name)
+				}
+			}
+
 			if wrapped.StatusCode() >= 500 {
 				span.SetStatus(trace.CodeError, http.StatusText(wrapped.StatusCode()))
 			} else {
@@ -91,16 +114,33 @@ type tracingResponseWriter struct {
 }
 
 func (w *tracingResponseWriter) WriteHeader(code int) {
+	if rwutil.IsInformational(code) {
+		// Informational responses do not commit the final status.
+		w.ResponseWriter.WriteHeader(code)
+		return
+	}
 	w.ResponseWriter.WriteHeader(code)
 	w.span.SetAttributes(trace.Int("http.status_code", code))
 }
 
-func scheme(r *http.Request) string {
+func (w *tracingResponseWriter) Write(p []byte) (int, error) {
+	// Write commits an implicit 200 when the handler did not call WriteHeader.
+	if !w.HeaderWritten() {
+		w.span.SetAttributes(trace.Int("http.status_code", http.StatusOK))
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+// scheme returns the request scheme. A forwarded protocol header is honored
+// only when trustForwarded is set, because any client can send it.
+func scheme(r *http.Request, trustForwarded bool) string {
 	if r.TLS != nil {
 		return "https"
 	}
-	if scheme := r.Header.Get(httpx.HeaderXForwardedProto); scheme != "" {
-		return scheme
+	if trustForwarded {
+		if scheme := r.Header.Get(httpx.HeaderXForwardedProto); scheme != "" {
+			return scheme
+		}
 	}
 	return "http"
 }

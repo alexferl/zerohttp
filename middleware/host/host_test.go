@@ -595,3 +595,71 @@ func TestHostValidation_BothExcludedAndIncludedPathsPanics(t *testing.T) {
 		})
 	}, "cannot set both ExcludedPaths and IncludedPaths")
 }
+
+func TestHostValidation_StrictPortWithoutAllowedHosts(t *testing.T) {
+	mw := New(Config{StrictPort: true, Port: 8080})
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	tests := []struct {
+		name string
+		host string
+		want int
+	}{
+		{"correct port", "example.com:8080", http.StatusOK},
+		{"missing port", "example.com", http.StatusBadRequest},
+		{"wrong port", "example.com:9090", http.StatusBadRequest},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := zhtest.NewRequest(http.MethodGet, "/test").Build()
+			req.Host = tt.host
+			w := zhtest.Serve(handler, req)
+			zhtest.AssertWith(t, w).Status(tt.want)
+		})
+	}
+}
+
+func TestHostValidation_WildcardAllowedHost(t *testing.T) {
+	mw := New(Config{AllowedHosts: []string{"*"}})
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	for _, host := range []string{"example.com", "api.example.com:8080", "[::1]:443"} {
+		req := zhtest.NewRequest(http.MethodGet, "/test").Build()
+		req.Host = host
+		w := zhtest.Serve(handler, req)
+		zhtest.AssertWith(t, w).Status(http.StatusOK)
+	}
+}
+
+func TestHostValidation_RejectsMalformedHost(t *testing.T) {
+	mw := New(Config{AllowedHosts: []string{"example.com"}})
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	for _, host := range []string{
+		"example.com:bad",
+		"example.com:",
+		"example.com:99999",
+		"example.com:1:2",
+		"[::1",
+	} {
+		req := zhtest.NewRequest(http.MethodGet, "/test").Build()
+		req.Host = host
+		w := zhtest.Serve(handler, req)
+		zhtest.AssertWith(t, w).Status(http.StatusBadRequest)
+	}
+}
+
+func TestHostValidation_InvalidAllowedHostPanics(t *testing.T) {
+	for _, allowed := range []string{"", "bad host", "http://example.com", "example.com:bad"} {
+		zhtest.AssertPanicContains(t, func() {
+			New(Config{AllowedHosts: []string{allowed}})
+		}, "invalid allowed host")
+	}
+}
