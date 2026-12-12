@@ -47,4 +47,13 @@
 //	adapter, err := idempotency.NewStorageAdapter(myStore, idempotency.StorageAdapterConfig{
 //	    LockTTL: 5 * time.Minute,
 //	})
+//
+// # Behavior
+//
+// Only responses with a final 2xx status are recorded. A replayed response
+// carries the X-Idempotency-Replay header, and reusing an idempotency key with
+// a different request body returns 422 Unprocessable Entity without executing
+// the handler again. Store failures fail open: the request is processed without
+// replay and the error is logged. Lock contention that outlasts LockMaxRetries
+// returns 409 Conflict.
 package idempotency

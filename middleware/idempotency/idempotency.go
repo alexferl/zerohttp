@@ -2,6 +2,7 @@ package idempotency
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -91,7 +92,8 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			}
 
 			bodyHash := sha256.Sum256(body)
-			cacheKey := idempotencyCacheKey(idempotencyKey, r, bodyHash)
+			fingerprint := hex.EncodeToString(bodyHash[:])
+			cacheKey := idempotencyCacheKey(idempotencyKey, r)
 
 			record, found, err := store.Get(r.Context(), cacheKey)
 			if err != nil {
@@ -106,6 +108,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				found = false
 			}
 			if found {
+				if !fingerprintMatches(record, fingerprint) {
+					renderFingerprintMismatch(w, r)
+					return
+				}
 				// Replay headers from cached record, avoiding duplicates from other middleware
 				replayHeaders(w, record.Headers)
 				w.Header().Set(httpx.HeaderXIdempotencyReplay, "true")
@@ -146,6 +152,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 						return
 					}
 					if found && validStoredStatus(record.StatusCode) {
+						if !fingerprintMatches(record, fingerprint) {
+							renderFingerprintMismatch(w, r)
+							return
+						}
 						// Replay headers from cached record, avoiding duplicates from other middleware
 						replayHeaders(w, record.Headers)
 						w.Header().Set(httpx.HeaderXIdempotencyReplay, "true")
@@ -160,10 +170,16 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
+			// The response may already be committed when the handler returns, so
+			// the record write and the unlock must still run after the client
+			// disconnects or the request deadline expires. Values on the request
+			// context, including the logger, are retained.
+			storeCtx := context.WithoutCancel(r.Context())
+
 			// Ensure unlock happens even if handler panics
 			defer func() {
-				if err := store.Unlock(r.Context(), cacheKey, lockToken); err != nil {
-					log.FromContext(r.Context()).Error("Idempotency store unlock failed", "error", err)
+				if err := store.Unlock(storeCtx, cacheKey, lockToken); err != nil {
+					log.FromContext(storeCtx).Error("Idempotency store unlock failed", "error", err)
 				}
 			}()
 
@@ -181,11 +197,12 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 					StatusCode: recorder.Status,
 					Headers:    recorder.headers,
 					Body:       recorder.Buf.Bytes(),
+					BodyHash:   fingerprint,
 					CreatedAt:  time.Now().UTC(),
 				}
 
-				if err := store.Set(r.Context(), cacheKey, record, c.TTL); err != nil {
-					log.FromContext(r.Context()).Error("Idempotency store set failed", "error", err)
+				if err := store.Set(storeCtx, cacheKey, record, c.TTL); err != nil {
+					log.FromContext(storeCtx).Error("Idempotency store set failed", "error", err)
 				}
 			}
 		})
@@ -267,13 +284,14 @@ func (i *idempotencyResponseRecorder) Write(p []byte) (int, error) {
 	return i.ResponseWriter.Write(p)
 }
 
-// validStoredStatus reports whether a status read from a store can be written
-// to the response. A zero or out-of-range status means the record was written
-// with an incompatible schema or is corrupt.
 // idempotencyCacheKey builds a length-prefixed digest of the request identity.
 // Length prefixes keep the components injective, and the host and query string
 // are part of the identity so different targets cannot share a record.
-func idempotencyCacheKey(key string, r *http.Request, bodyHash [sha256.Size]byte) string {
+//
+// The request body is deliberately not part of the key. Reusing a key with a
+// different payload must be detected against the stored record so the caller
+// gets an explicit mismatch error instead of a silent second execution.
+func idempotencyCacheKey(key string, r *http.Request) string {
 	h := sha256.New()
 	for _, part := range []string{
 		key,
@@ -281,7 +299,6 @@ func idempotencyCacheKey(key string, r *http.Request, bodyHash [sha256.Size]byte
 		r.Method,
 		r.URL.EscapedPath(),
 		r.URL.RawQuery,
-		hex.EncodeToString(bodyHash[:]),
 	} {
 		var size [8]byte
 		binary.BigEndian.PutUint64(size[:], uint64(len(part)))
@@ -289,6 +306,19 @@ func idempotencyCacheKey(key string, r *http.Request, bodyHash [sha256.Size]byte
 		h.Write([]byte(part))
 	}
 	return key + ":" + hex.EncodeToString(h.Sum(nil))
+}
+
+// fingerprintMatches reports whether a stored record was created from the same
+// request body as the current request. An empty stored hash means the record
+// predates fingerprinting or was written by a custom store; those records are
+// replayed for backward compatibility.
+func fingerprintMatches(record Record, fingerprint string) bool {
+	return record.BodyHash == "" || record.BodyHash == fingerprint
+}
+
+func renderFingerprintMismatch(w http.ResponseWriter, r *http.Request) {
+	detail := problem.NewDetail(http.StatusUnprocessableEntity, "Idempotency-Key was reused with a different request body")
+	_ = detail.RenderAuto(w, r)
 }
 
 func validStoredStatus(code int) bool {

@@ -26,6 +26,37 @@ app.Use(idempotency.New())
 | `IncludedPaths` | [] | IncludedPaths contains paths where idempotency check is explicitly applied. If set, idempotency check will only occur for paths matching these patterns. Supports exact matches, prefixes (ending with /), and wildcards (ending with *). If empty, idempotency check applies to all paths (subject to ExcludedPaths). Cannot be used with ExcludedPaths - setting both will panic. |
 | `MaxKeys` | 10000 | MaxKeys limits the number of unique keys stored in the default in-memory store. Set to 0 for unlimited (not recommended). Use a pointer to distinguish between "not set" and an explicit 0. |
 | `LockRetryInterval` | 10ms | LockRetryInterval is the initial interval between retries when waiting for an in-flight request to complete. Uses exponential backoff with jitter. |
-| `LockMaxRetries` | 300 (3 seconds at 10ms intervals) | LockMaxRetries is the maximum number of retries when waiting for an in-flight request to complete. After this is exhausted, a 409 Conflict is returned. |
+| `LockMaxRetries` | 300 (exponential backoff from 10ms up to 500ms, roughly 2.5 minutes in total) | LockMaxRetries is the maximum number of retries when waiting for an in-flight request to complete. After this is exhausted, a 409 Conflict is returned. |
 | `LockMaxInterval` | 500ms | LockMaxInterval is the maximum interval between retries (caps exponential backoff). |
 | `LockBackoffMultiplier` | 2.0 | LockBackoffMultiplier is the multiplier for exponential backoff. |
+
+## Behavior
+
+### Recording
+
+Only responses with a final 2xx status are recorded. Error responses (4xx and
+5xx), responses larger than `MaxResponseSize`, and responses from handlers that
+panic are forwarded to the client but not stored, so a retry executes the
+handler again.
+
+### Replay
+
+A matching request replays the stored status, headers, and body. Replayed
+responses carry `X-Idempotency-Replay: true`; the original response does not.
+Reusing an idempotency key with a different request body returns 422
+Unprocessable Entity without executing the handler again.
+
+### Failure handling
+
+The middleware prefers availability over strict replay when the store fails:
+
+- A `Get` error, a `Lock` error, or a `Get` error while waiting for another
+  request logs the error and processes the request normally.
+- When the lock cannot be acquired within `LockMaxRetries`, the middleware
+  returns 409 Conflict.
+- A `Set` error is logged after the response has been sent; the request is not
+  replayable later.
+
+Store writes and unlocks use a context detached from request cancellation, so
+a response that was already sent is still recorded when the client disconnects
+during handler execution.
