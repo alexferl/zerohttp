@@ -2,6 +2,8 @@ package pprof
 
 import (
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -550,5 +552,164 @@ func TestAllocsEndpoint(t *testing.T) {
 	cfg.EnableAllocs = new(false)
 	app, _ = setupPProf(t, &cfg)
 	rec = makeRequest(t, app, http.MethodGet, "/debug/pprof/allocs", "", "")
+	zhtest.AssertEqual(t, http.StatusNotFound, rec.Code)
+}
+
+type recordingRouter struct {
+	logger *slog.Logger
+	gets   map[string]http.Handler
+	posts  map[string]http.Handler
+}
+
+func newRecordingRouter() *recordingRouter {
+	return &recordingRouter{
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		gets:   make(map[string]http.Handler),
+		posts:  make(map[string]http.Handler),
+	}
+}
+
+func (r *recordingRouter) GET(path string, h http.Handler, _ ...zh.MiddlewareFunc) {
+	r.gets[path] = h
+}
+
+func (r *recordingRouter) POST(path string, h http.Handler, _ ...zh.MiddlewareFunc) {
+	r.posts[path] = h
+}
+
+func (r *recordingRouter) Logger() *slog.Logger {
+	return r.logger
+}
+
+func TestNewAcceptsRouterInterface(t *testing.T) {
+	router := newRecordingRouter()
+	pp := New(router, Config{
+		Auth:       &AuthConfig{},
+		AllowedIPs: []string{},
+	})
+
+	zhtest.AssertNil(t, pp.Auth)
+	zhtest.AssertNotNil(t, router.gets["/debug/pprof/"])
+	zhtest.AssertNotNil(t, router.gets["/debug/pprof/cmdline"])
+	zhtest.AssertNotNil(t, router.posts["/debug/pprof/symbol"])
+
+	req := httptest.NewRequest(http.MethodGet, "/debug/pprof/", nil)
+	rec := httptest.NewRecorder()
+	router.gets["/debug/pprof/"].ServeHTTP(rec, req)
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+}
+
+func TestPrefixNormalization(t *testing.T) {
+	tests := []struct {
+		prefix string
+		want   string
+	}{
+		{"/debug/pprof/", "/debug/pprof"},
+		{"/debug/pprof//", "/debug/pprof"},
+		{"debug/pprof", "/debug/pprof"},
+		{"/debug//pprof/", "/debug/pprof"},
+		{"/", "/"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.prefix, func(t *testing.T) {
+			app := zh.New()
+			pp := New(app, Config{
+				Prefix: tt.prefix,
+				Auth:   &AuthConfig{},
+			})
+			zhtest.AssertEqual(t, tt.want, pp.Config.Prefix)
+
+			index := tt.want + "/"
+			if tt.want == "/" {
+				index = "/"
+			}
+			rec := makeRequest(t, app, http.MethodGet, index, "", "")
+			zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+
+			cmdline := tt.want + "/cmdline"
+			if tt.want == "/" {
+				cmdline = "/cmdline"
+			}
+			rec = makeRequest(t, app, http.MethodGet, cmdline, "", "")
+			zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+		})
+	}
+}
+
+func TestIPAllowlistTrustProxy(t *testing.T) {
+	newApp := func(trust bool) *zh.Server {
+		app := zh.New()
+		New(app, Config{
+			Auth:       &AuthConfig{},
+			AllowedIPs: []string{"203.0.113.0/24"},
+			TrustProxy: trust,
+		})
+		return app
+	}
+
+	request := func(app *zh.Server) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/debug/pprof/", nil)
+		req.RemoteAddr = "127.0.0.1:1234"
+		req.Header.Set("X-Forwarded-For", "203.0.113.7")
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Without TrustProxy the proxy address is checked, so the request is denied.
+	zhtest.AssertEqual(t, http.StatusForbidden, request(newApp(false)).Code)
+
+	// With TrustProxy the forwarded client address is checked and allowed.
+	zhtest.AssertEqual(t, http.StatusOK, request(newApp(true)).Code)
+
+	// X-Real-IP is used when X-Forwarded-For is absent.
+	app := newApp(true)
+	req := httptest.NewRequest(http.MethodGet, "/debug/pprof/", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("X-Real-IP", "203.0.113.9")
+	rec := httptest.NewRecorder()
+	app.ServeHTTP(rec, req)
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+}
+
+func TestNewHandler(t *testing.T) {
+	handler, pp := NewHandler(Config{
+		Auth:       &AuthConfig{Username: "admin", Password: "secret"},
+		AllowedIPs: []string{},
+	})
+	zhtest.AssertNotNil(t, handler)
+	zhtest.AssertNotNil(t, pp.Auth)
+
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/debug/pprof/", nil)
+	zhtest.AssertNoError(t, err)
+	req.SetBasicAuth("admin", "secret")
+	resp, err := http.DefaultClient.Do(req)
+	zhtest.AssertNoError(t, err)
+	_ = resp.Body.Close()
+	zhtest.AssertEqual(t, http.StatusOK, resp.StatusCode)
+
+	// POST routes are mounted on the handler too.
+	req, err = http.NewRequest(http.MethodPost, server.URL+"/debug/pprof/symbol", nil)
+	zhtest.AssertNoError(t, err)
+	req.SetBasicAuth("admin", "secret")
+	resp, err = http.DefaultClient.Do(req)
+	zhtest.AssertNoError(t, err)
+	_ = resp.Body.Close()
+	zhtest.AssertEqual(t, http.StatusOK, resp.StatusCode)
+
+	// Disabled profiles return 404 through the handler.
+	handler, _ = NewHandler(Config{
+		Auth:          &AuthConfig{Username: "admin", Password: "secret"},
+		AllowedIPs:    []string{},
+		EnableCmdline: new(false),
+	})
+	req = httptest.NewRequest(http.MethodGet, "/debug/pprof/cmdline", nil)
+	req.SetBasicAuth("admin", "secret")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
 	zhtest.AssertEqual(t, http.StatusNotFound, rec.Code)
 }

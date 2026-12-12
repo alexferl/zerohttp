@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	stdpprof "net/http/pprof"
+	"path"
 	"slices"
 	"strings"
 
@@ -16,6 +17,15 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
+
+// Router is the minimal server interface used by [New].
+// [*zh.Server] implements it. Use [NewHandler] to mount pprof on a plain
+// http.ServeMux or a separate admin server instead.
+type Router interface {
+	GET(path string, h http.Handler, mw ...zh.MiddlewareFunc)
+	POST(path string, h http.Handler, mw ...zh.MiddlewareFunc)
+	Logger() *slog.Logger
+}
 
 // PProf holds the pprof configuration and runtime information
 type PProf struct {
@@ -99,6 +109,16 @@ type Config struct {
 	// Default: []string{"127.0.0.1/8", "::1/128"} (localhost only)
 	// Set to empty slice to allow any IP (with auth still required).
 	AllowedIPs []string
+
+	// TrustProxy makes AllowedIPs use the client address from X-Forwarded-For
+	// or X-Real-IP instead of the connection's remote address.
+	//
+	// Enable this only when pprof is behind a trusted reverse proxy that sets
+	// or overwrites those headers. Otherwise clients can spoof the headers and
+	// bypass the allowlist.
+	//
+	// Default: false
+	TrustProxy bool
 }
 
 // AuthConfig holds basic authentication configuration.
@@ -183,23 +203,63 @@ func (c Config) withDefaults() Config {
 	if c.AllowedIPs != nil {
 		d.AllowedIPs = slices.Clone(c.AllowedIPs)
 	}
+	d.TrustProxy = c.TrustProxy
 	return d
 }
 
-// New creates and registers all pprof endpoints with the provided configuration.
+// New creates and registers all pprof endpoints on the provided router.
 // Uses DefaultConfig if no config is provided, or merges user config with defaults.
 // Returns a PProf struct containing the configuration and actual auth credentials used.
 //
+// app must provide GET, POST, and Logger. [*zh.Server] implements [Router].
+//
+// To serve pprof on a separate admin server instead of the application server,
+// use [NewHandler].
+//
 // See package documentation for usage examples.
-func New(app *zh.Server, cfg ...Config) *PProf {
+func New(app Router, cfg ...Config) *PProf {
+	c := resolveConfig("pprof.New", cfg)
+	logger := app.Logger()
+	pp := &PProf{Config: c, Auth: resolveAuth(c, logger)}
+	mount(pp, logger,
+		func(path string, h http.Handler) { app.GET(path, h) },
+		func(path string, h http.Handler) { app.POST(path, h) },
+	)
+	return pp
+}
+
+// NewHandler returns an http.Handler that serves the pprof endpoints and the
+// PProf instance for the resolved configuration. Use it to mount pprof on a
+// separate admin server or any http.ServeMux instead of the application
+// server.
+//
+//	handler, pp := pprof.NewHandler()
+//	admin := &http.Server{Addr: "127.0.0.1:6060", Handler: handler}
+//	go admin.ListenAndServe()
+//
+// The handler logs warnings and errors through slog.Default().
+func NewHandler(cfg ...Config) (http.Handler, *PProf) {
+	c := resolveConfig("pprof.NewHandler", cfg)
+	logger := slog.Default()
+	pp := &PProf{Config: c, Auth: resolveAuth(c, logger)}
+	mux := http.NewServeMux()
+	mount(pp, logger,
+		func(path string, h http.Handler) { mux.Handle("GET "+path, h) },
+		func(path string, h http.Handler) { mux.Handle("POST "+path, h) },
+	)
+	return mux, pp
+}
+
+func resolveConfig(name string, cfg []Config) Config {
 	c := DefaultConfig()
-	if user, ok := zconfig.SingleConfig("pprof.New", cfg); ok {
+	if user, ok := zconfig.SingleConfig(name, cfg); ok {
 		c = user.withDefaults()
 	}
+	c.Prefix = normalizePrefix(c.Prefix)
+	return c
+}
 
-	prefix := c.Prefix
-	logger := app.Logger()
-
+func resolveAuth(c Config, logger *slog.Logger) *AuthConfig {
 	auth := c.Auth
 	if auth == nil {
 		password, err := generateRandomPassword()
@@ -207,63 +267,41 @@ func New(app *zh.Server, cfg ...Config) *PProf {
 			// Never expose profiling endpoints with a known fallback password.
 			panic("pprof: failed to generate authentication password: " + err.Error())
 		}
-		auth = &AuthConfig{
+		return &AuthConfig{
 			Username: "pprof",
 			Password: password,
 		}
-	} else if auth.Username == "" && auth.Password == "" {
-		auth = nil
+	}
+	if auth.Username == "" && auth.Password == "" {
 		logger.Warn("pprof endpoints enabled without authentication",
-			"endpoint", prefix,
+			"endpoint", c.Prefix,
 		)
-	} else if auth.Username == "" || auth.Password == "" {
+		return nil
+	}
+	if auth.Username == "" || auth.Password == "" {
 		panic("pprof: AuthConfig requires both Username and Password, or both empty to disable authentication")
 	}
+	return auth
+}
 
-	// Parse allowed IPs (nil means use default localhost-only)
-	allowedIPs := c.AllowedIPs
-	if allowedIPs == nil {
-		allowedIPs = []string{"127.0.0.1/8", "::1/128"}
-	}
+func mount(pp *PProf, logger *slog.Logger, get, post func(string, http.Handler)) {
+	c := pp.Config
+	prefix := c.Prefix
+	allowedNets := resolveAllowedIPs(c.AllowedIPs, logger)
 
-	var allowedNets []*net.IPNet
-	if len(allowedIPs) > 0 {
-		var err error
-		allowedNets, err = parseAllowedIPs(allowedIPs)
-		if err != nil {
-			logger.Error("failed to parse allowed IPs, falling back to localhost only",
-				"error", err,
-			)
-			allowedNets, _ = parseAllowedIPs([]string{"127.0.0.1/8", "::1/128"})
-		}
-	}
-
-	pp := &PProf{
-		Config: c,
-		Auth:   auth,
-	}
-
-	// Build middleware chain: IP check -> Auth -> Handler
-	wrapFunc := func(fn http.HandlerFunc) zh.HandlerFunc {
-		handler := adaptHandlerFunc(fn)
-		if auth != nil {
-			handler = authHandlerFunc(auth, fn)
+	// Build middleware chain: IP check -> Auth -> Handler.
+	wrap := func(fn http.HandlerFunc) http.Handler {
+		var h http.Handler = fn
+		if pp.Auth != nil {
+			h = authHandler(pp.Auth, h)
 		}
 		if len(allowedNets) > 0 {
-			handler = ipCheckHandler(handler, allowedNets, logger, prefix)
+			h = ipCheckHandler(h, allowedNets, c.TrustProxy, logger, prefix)
 		}
-		return handler
+		return h
 	}
-
-	wrapHandler := func(h http.Handler) zh.HandlerFunc {
-		handler := adaptHandler(h)
-		if auth != nil {
-			handler = authHandler(auth, h)
-		}
-		if len(allowedNets) > 0 {
-			handler = ipCheckHandler(handler, allowedNets, logger, prefix)
-		}
-		return handler
+	wrapHandler := func(h http.Handler) http.Handler {
+		return wrap(h.ServeHTTP)
 	}
 
 	enabledProfiles := map[string]bool{
@@ -276,41 +314,69 @@ func New(app *zh.Server, cfg ...Config) *PProf {
 	}
 
 	if zconfig.OrDefault(c.EnableIndex, true) {
-		app.GET(prefix+"/", wrapFunc(indexHandler(prefix, enabledProfiles)))
+		get(joinPrefix(prefix, "/"), wrap(indexHandler(prefix, enabledProfiles)))
 	}
 	if zconfig.OrDefault(c.EnableCmdline, true) {
-		app.GET(prefix+"/cmdline", wrapFunc(stdpprof.Cmdline))
+		get(joinPrefix(prefix, "/cmdline"), wrap(stdpprof.Cmdline))
 	}
 	if zconfig.OrDefault(c.EnableProfile, true) {
-		app.GET(prefix+"/profile", wrapFunc(stdpprof.Profile))
+		get(joinPrefix(prefix, "/profile"), wrap(stdpprof.Profile))
 	}
 	if zconfig.OrDefault(c.EnableSymbol, true) {
-		app.GET(prefix+"/symbol", wrapFunc(stdpprof.Symbol))
-		app.POST(prefix+"/symbol", wrapFunc(stdpprof.Symbol))
+		get(joinPrefix(prefix, "/symbol"), wrap(stdpprof.Symbol))
+		post(joinPrefix(prefix, "/symbol"), wrap(stdpprof.Symbol))
 	}
 	if zconfig.OrDefault(c.EnableTrace, true) {
-		app.GET(prefix+"/trace", wrapFunc(stdpprof.Trace))
+		get(joinPrefix(prefix, "/trace"), wrap(stdpprof.Trace))
 	}
 	if zconfig.OrDefault(c.EnableHeap, true) {
-		app.GET(prefix+"/heap", wrapHandler(stdpprof.Handler("heap")))
+		get(joinPrefix(prefix, "/heap"), wrapHandler(stdpprof.Handler("heap")))
 	}
 	if zconfig.OrDefault(c.EnableAllocs, true) {
-		app.GET(prefix+"/allocs", wrapHandler(stdpprof.Handler("allocs")))
+		get(joinPrefix(prefix, "/allocs"), wrapHandler(stdpprof.Handler("allocs")))
 	}
 	if zconfig.OrDefault(c.EnableGoroutine, true) {
-		app.GET(prefix+"/goroutine", wrapHandler(stdpprof.Handler("goroutine")))
+		get(joinPrefix(prefix, "/goroutine"), wrapHandler(stdpprof.Handler("goroutine")))
 	}
 	if zconfig.OrDefault(c.EnableThreadCreate, true) {
-		app.GET(prefix+"/threadcreate", wrapHandler(stdpprof.Handler("threadcreate")))
+		get(joinPrefix(prefix, "/threadcreate"), wrapHandler(stdpprof.Handler("threadcreate")))
 	}
 	if zconfig.OrDefault(c.EnableBlock, true) {
-		app.GET(prefix+"/block", wrapHandler(stdpprof.Handler("block")))
+		get(joinPrefix(prefix, "/block"), wrapHandler(stdpprof.Handler("block")))
 	}
 	if zconfig.OrDefault(c.EnableMutex, true) {
-		app.GET(prefix+"/mutex", wrapHandler(stdpprof.Handler("mutex")))
+		get(joinPrefix(prefix, "/mutex"), wrapHandler(stdpprof.Handler("mutex")))
 	}
+}
 
-	return pp
+func resolveAllowedIPs(allowedIPs []string, logger *slog.Logger) []*net.IPNet {
+	if allowedIPs == nil {
+		allowedIPs = []string{"127.0.0.1/8", "::1/128"}
+	}
+	if len(allowedIPs) == 0 {
+		return nil
+	}
+	nets, err := parseAllowedIPs(allowedIPs)
+	if err != nil {
+		logger.Error("failed to parse allowed IPs, falling back to localhost only",
+			"error", err,
+		)
+		nets, _ = parseAllowedIPs([]string{"127.0.0.1/8", "::1/128"})
+	}
+	return nets
+}
+
+// normalizePrefix cleans a URL prefix so routes never contain double slashes.
+func normalizePrefix(prefix string) string {
+	return path.Clean("/" + strings.Trim(strings.TrimSpace(prefix), "/"))
+}
+
+// joinPrefix joins a normalized prefix and a suffix that starts with "/".
+func joinPrefix(prefix, suffix string) string {
+	if prefix == "/" {
+		return suffix
+	}
+	return prefix + suffix
 }
 
 // indexHandler wraps standard pprof index routing so profiles disabled in the
@@ -331,10 +397,11 @@ func indexHandler(prefix string, enabled map[string]bool) http.HandlerFunc {
 }
 
 func indexProfileName(path, prefix string) (string, bool) {
-	if path == prefix || path == prefix+"/" {
+	root := joinPrefix(prefix, "/")
+	if path == prefix || path == root {
 		return "", true
 	}
-	name, ok := strings.CutPrefix(path, prefix+"/")
+	name, ok := strings.CutPrefix(path, root)
 	if !ok {
 		return "", false
 	}
@@ -353,38 +420,16 @@ func generateRandomPassword() (string, error) {
 	return base64.URLEncoding.EncodeToString(b), nil
 }
 
-// adaptHandler adapts a standard http.Handler to zerohttp's HandlerFunc
-func adaptHandler(h http.Handler) zh.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		h.ServeHTTP(w, r)
-		return nil
-	}
-}
-
-// adaptHandlerFunc adapts a standard http.HandlerFunc to zerohttp's HandlerFunc
-func adaptHandlerFunc(fn http.HandlerFunc) zh.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		fn(w, r)
-		return nil
-	}
-}
-
-// authHandler wraps a handler with basic authentication
-func authHandler(auth *AuthConfig, h http.Handler) zh.HandlerFunc {
-	return authHandlerFunc(auth, h.ServeHTTP)
-}
-
-// authHandlerFunc wraps a handler function with basic authentication
-func authHandlerFunc(auth *AuthConfig, fn http.HandlerFunc) zh.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) error {
+// authHandler wraps a handler with basic authentication.
+func authHandler(auth *AuthConfig, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !basicAuthMatches(auth, r) {
 			w.Header().Set(httpx.HeaderWWWAuthenticate, `Basic realm="pprof"`)
 			w.WriteHeader(http.StatusUnauthorized)
-			return nil
+			return
 		}
-		fn(w, r)
-		return nil
-	}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // basicAuthMatches compares both credentials in constant time. Both comparisons
@@ -399,10 +444,10 @@ func basicAuthMatches(auth *AuthConfig, r *http.Request) bool {
 	return userMatches && passMatches
 }
 
-// ipCheckHandler wraps a handler with IP allowlist checking
-func ipCheckHandler(next zh.HandlerFunc, allowedNets []*net.IPNet, logger *slog.Logger, prefix string) zh.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		clientIP := extractClientIP(r, false)
+// ipCheckHandler wraps a handler with IP allowlist checking.
+func ipCheckHandler(next http.Handler, allowedNets []*net.IPNet, trustProxy bool, logger *slog.Logger, prefix string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clientIP := extractClientIP(r, trustProxy)
 
 		if !isIPAllowed(clientIP, allowedNets) {
 			logger.Warn("pprof access denied: IP not in allowlist",
@@ -410,11 +455,11 @@ func ipCheckHandler(next zh.HandlerFunc, allowedNets []*net.IPNet, logger *slog.
 				"endpoint", prefix,
 			)
 			w.WriteHeader(http.StatusForbidden)
-			return nil
+			return
 		}
 
-		return next(w, r)
-	}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // parseAllowedIPs parses a list of IP addresses or CIDR ranges.
