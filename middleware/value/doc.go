@@ -7,12 +7,18 @@
 //
 //	import "go.zerohttp.dev/zerohttp/v2/middleware/value"
 //
+//	// Define a typed key instead of using a string.
+//	var versionKey value.Key[string]
+//
 //	// Inject static values
-//	app.Use(value.With("version", "1.0.0"))
+//	app.Use(value.With(versionKey, "1.0.0"))
 //
 // # Accessing Values
 //
 // Retrieve values in handlers:
 //
-//	version, ok := value.Get[string](r, "version")
+//	version, ok := value.Get[string](r, versionKey)
+//
+// A typed Key prevents collisions between unrelated packages. A nil request
+// returns the zero value and false.
 package value

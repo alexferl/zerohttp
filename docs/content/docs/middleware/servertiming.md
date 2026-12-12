@@ -16,7 +16,7 @@ app.Use(servertiming.New())
 | Field | Default | Description |
 |---|---|---|
 | `IncludeTotal` | true | IncludeTotal adds a "total" metric measuring the time spent in the handler chain. Use a pointer to distinguish between "not set" and "explicitly set to false". |
-| `MaxBufferSize` | 1MB | MaxBufferSize is the maximum response body size to buffer so the Server-Timing header can be written after the handler returns. Responses larger than this are sent without a Server-Timing header. A negative value buffers without limit. |
+| `MaxBufferSize` | 1MB | Maximum response body bytes buffered so the Server-Timing header can include metrics recorded during the handler. When the response exceeds this size, the header is finalized with the metrics collected so far and the remaining body passes through. A negative value buffers without limit; zero uses the default. |
 | `ExcludedPaths` | [] | ExcludedPaths contains paths to skip timing. Supports exact matches, prefixes (ending with /), and wildcards (ending with *). Cannot be used with IncludedPaths - setting both will panic. |
 | `IncludedPaths` | [] | IncludedPaths contains paths where timing is explicitly applied. If set, timing only applies to paths matching these patterns. Cannot be used with ExcludedPaths - setting both will panic. |
 | `ExcludedFunc` | - | ExcludedFunc is a custom function to determine if timing should be skipped for a request. |

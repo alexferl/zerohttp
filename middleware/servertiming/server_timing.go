@@ -79,7 +79,8 @@ func Start(ctx context.Context, name string) func() {
 //
 // The middleware buffers responses up to Config.MaxBufferSize so the header
 // can include metrics recorded during the handler. Responses that exceed the
-// buffer, or that call Flush, are sent with the metrics collected so far.
+// buffer, or that call Flush, are sent with the metrics collected so far. A
+// negative MaxBufferSize buffers without limit; zero uses the default.
 func New(cfg ...Config) func(http.Handler) http.Handler {
 	c := DefaultConfig()
 	if user, ok := zconfig.SingleConfig("servertiming.New", cfg); ok {
@@ -147,13 +148,15 @@ func (tw *timingWriter) finalizeLocked() {
 }
 
 // Write finalizes the header before the buffer overflows and commits the
-// response, because metrics can no longer be added after that point.
+// response, because metrics can no longer be added after that point. The
+// buffer is not safe for concurrent use, so tw.mu is held across the write.
 func (tw *timingWriter) Write(p []byte) (int, error) {
 	tw.mu.Lock()
+	defer tw.mu.Unlock()
+
 	if tw.Buffering && tw.MaxBodySize > 0 && int64(tw.Buf.Len()+len(p)) > tw.MaxBodySize {
 		tw.finalizeLocked()
 	}
-	tw.mu.Unlock()
 
 	return tw.ResponseBuffer.Write(p)
 }

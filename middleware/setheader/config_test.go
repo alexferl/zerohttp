@@ -178,3 +178,11 @@ func TestSetHeaderConfig_SpecialValues(t *testing.T) {
 		}
 	})
 }
+
+func TestSetHeaderConfig_PathDefaults(t *testing.T) {
+	cfg := DefaultConfig()
+	zhtest.AssertNotNil(t, cfg.ExcludedPaths)
+	zhtest.AssertNotNil(t, cfg.IncludedPaths)
+	zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))
+	zhtest.AssertEqual(t, 0, len(cfg.IncludedPaths))
+}

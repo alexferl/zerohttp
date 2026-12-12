@@ -588,6 +588,29 @@ Health checks share one HTTP client instead of allocating a client per check,
 and use the configured `Transport`. `Proxy.Close` waits for the health check
 loop and in-flight checks to finish instead of only canceling the context.
 
+### Smaller middleware
+
+`setheader` now supports `ExcludedPaths` and `IncludedPaths`. Headers are set
+before the handler runs, so the handler can still override them. Passing more
+than one config panics like the other constructors.
+
+`servertiming.MaxBufferSize` documentation now matches the implementation:
+when a response exceeds the buffer, the header is finalized with the metrics
+collected so far and the remaining body passes through. A negative value
+buffers without limit, and zero uses the default. Writes are serialized with
+the writer mutex so the non-thread-safe buffer is never accessed concurrently.
+
+`trailingslash` defaults to 308 Permanent Redirect instead of 301, so
+non-GET requests keep their method. `Action` must be `RedirectAction`,
+`StripAction`, or `AppendAction`, and `RedirectCode` must be 301, 302, 303,
+307, or 308; unknown values panic at construction. The middleware supports
+`ExcludedPaths` and `IncludedPaths`, and path changes update both `URL.Path`
+and `URL.RawPath`.
+
+`value` adds `Key[T]`, a typed context key. The documentation uses typed keys
+instead of string keys, and `Get` returns the zero value and false for a nil
+request instead of panicking.
+
 ### OpenAPI generation
 
 `SchemaSet` now follows the actual `encoding/json` encoding. Types that

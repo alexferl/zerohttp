@@ -23,4 +23,8 @@
 //	    },
 //	    ExcludedPaths: []string{"/embed/*"},
 //	}))
+//
+// Headers are set before the handler runs, so a handler can still override
+// them. Use IncludedPaths to apply headers only to matching paths; setting both
+// IncludedPaths and ExcludedPaths panics.
 package setheader

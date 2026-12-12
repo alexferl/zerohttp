@@ -87,3 +87,28 @@ func TestGetContextValue_NilValue(t *testing.T) {
 
 	zhtest.Serve(handler, req)
 }
+
+func TestWithTypedKey(t *testing.T) {
+	var versionKey Key[string]
+
+	handler := With(versionKey, "1.0.0")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, ok := Get[string](r, versionKey)
+		zhtest.AssertTrue(t, ok)
+		zhtest.AssertEqual(t, "1.0.0", got)
+
+		// A different instantiation is a different key.
+		_, ok = Get[int](r, Key[int]{})
+		zhtest.AssertFalse(t, ok)
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := zhtest.NewRequest(http.MethodGet, "/").Build()
+	w := zhtest.Serve(handler, req)
+	zhtest.AssertWith(t, w).Status(http.StatusOK)
+}
+
+func TestGetNilRequest(t *testing.T) {
+	got, ok := Get[string](nil, "key")
+	zhtest.AssertFalse(t, ok)
+	zhtest.AssertEqual(t, "", got)
+}
