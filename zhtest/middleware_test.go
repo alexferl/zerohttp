@@ -1,6 +1,7 @@
 package zhtest
 
 import (
+	"io"
 	"net/http"
 	"testing"
 )
@@ -17,6 +18,32 @@ func TestServe(t *testing.T) {
 
 	AssertEqual(t, http.StatusOK, w.Code)
 	AssertEqual(t, "hello", w.Body.String())
+}
+
+func TestNewServerSupportsHijack(t *testing.T) {
+	server := NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hijacker, ok := w.(http.Hijacker)
+		if !ok {
+			t.Error("response writer does not support hijacking")
+			return
+		}
+		conn, _, err := hijacker.Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+	}))
+	defer server.Close()
+
+	resp, err := http.Get(server.URL)
+	AssertNoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(resp.Body)
+	AssertNoError(t, err)
+	AssertEqual(t, "ok", string(body))
 }
 
 func TestServeWithRecorder(t *testing.T) {

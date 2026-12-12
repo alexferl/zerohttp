@@ -1,7 +1,7 @@
 package zhtest
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -218,22 +218,25 @@ func TestWithJSON_Error(t *testing.T) {
 		Func func()
 	}
 
-	req := NewRequest(http.MethodPost, "/").
-		WithJSON(badJSON{Func: func() {}}).
-		Build()
-
-	body := make([]byte, 100)
-	n, err := req.Body.Read(body)
-	AssertTrue(t, err != nil || n == 0)
+	AssertPanicContains(t, func() {
+		NewRequest(http.MethodPost, "/").
+			WithJSON(badJSON{Func: func() {}})
+	}, "marshal JSON body")
 }
 
-func TestErrorReader(t *testing.T) {
-	er := &errorReader{err: errors.New("read error")}
-	buf := make([]byte, 10)
-	n, err := er.Read(buf)
-	AssertEqual(t, 0, n)
-	AssertError(t, err)
-	AssertErrorContains(t, err, "read error")
+func TestRequestBuilder_ContextHostRemoteAddr(t *testing.T) {
+	type ctxKey struct{}
+	ctx := context.WithValue(context.Background(), ctxKey{}, "value")
+
+	req := NewRequest(http.MethodGet, "/").
+		WithHost("api.example.com").
+		WithRemoteAddr("203.0.113.7:1234").
+		WithContext(ctx).
+		Build()
+
+	AssertEqual(t, "api.example.com", req.Host)
+	AssertEqual(t, "203.0.113.7:1234", req.RemoteAddr)
+	AssertEqual(t, "value", req.Context().Value(ctxKey{}))
 }
 
 func TestWithQuery_EdgeCases(t *testing.T) {

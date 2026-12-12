@@ -33,6 +33,14 @@ func ServeWithRecorder(handler http.Handler, req *http.Request) *Response {
 	return &Response{ResponseRecorder: w}
 }
 
+// NewServer starts an httptest.Server serving handler. Use it for handlers
+// that need a real connection, such as WebSocket upgrades, HTTP hijacking, or
+// streaming responses, which httptest.ResponseRecorder cannot represent.
+// The caller must close the server.
+func NewServer(handler http.Handler) *httptest.Server {
+	return httptest.NewServer(handler)
+}
+
 // TestHandler serves a handler function with the given request.
 // This is a convenience function for testing handler functions directly.
 //

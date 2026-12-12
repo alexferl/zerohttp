@@ -150,17 +150,49 @@ func RecordExchange(handler http.Handler, req *http.Request) (*Exchange, error) 
 	}, nil
 }
 
+// ExchangeOption configures fixture comparison.
+type ExchangeOption func(*exchangeOptions)
+
+type exchangeOptions struct {
+	ignoredHeaders map[string]struct{}
+}
+
+// IgnoreHeaders marks response headers to ignore when comparing a fixture.
+// Header names are canonicalized. The default volatile headers are always
+// ignored.
+func IgnoreHeaders(headers ...string) ExchangeOption {
+	return func(o *exchangeOptions) {
+		if o.ignoredHeaders == nil {
+			o.ignoredHeaders = make(map[string]struct{}, len(headers))
+		}
+		for _, h := range headers {
+			o.ignoredHeaders[http.CanonicalHeaderKey(h)] = struct{}{}
+		}
+	}
+}
+
+func newExchangeOptions(opts []ExchangeOption) exchangeOptions {
+	var o exchangeOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
+	}
+	return o
+}
+
 // AssertExchange compares the response from handler for req with the fixture
 // at path.
 //
 // Run the test with -zhtest.update (or ZHTEST_UPDATE=1) to record the
 // fixture. Otherwise the handler is served and its status, body, and
-// non-volatile headers are compared with the recorded response.
+// non-volatile headers are compared with the recorded response. Use
+// [IgnoreHeaders] to ignore additional response headers.
 //
 // Example:
 //
 //	zhtest.AssertExchange(t, handler, req, "testdata/get_user.json")
-func AssertExchange(t testing.TB, handler http.Handler, req *http.Request, path string) {
+func AssertExchange(t testing.TB, handler http.Handler, req *http.Request, path string, opts ...ExchangeOption) {
 	t.Helper()
 
 	if updating() {
@@ -186,13 +218,13 @@ func AssertExchange(t testing.TB, handler http.Handler, req *http.Request, path 
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if err := compareResponse(f.Exchanges[0].Response, rec.Result()); err != nil {
+	if err := compareResponse(f.Exchanges[0].Response, rec.Result(), opts...); err != nil {
 		t.Errorf("zhtest: fixture %s mismatch: %v", path, err)
 	}
 }
 
 // compareResponse compares a recorded response with an actual response.
-func compareResponse(want RecordedResponse, got *http.Response) error {
+func compareResponse(want RecordedResponse, got *http.Response, opts ...ExchangeOption) error {
 	var body []byte
 	if got.Body != nil {
 		defer func() { _ = got.Body.Close() }()
@@ -210,7 +242,8 @@ func compareResponse(want RecordedResponse, got *http.Response) error {
 	if !bytes.Equal(want.Body, body) {
 		return fmt.Errorf("body mismatch%s", textDiff(want.Body, body))
 	}
-	if wh, gh := cleanHeaders(want.Header), cleanHeaders(got.Header); !headersEqual(wh, gh) {
+	o := newExchangeOptions(opts)
+	if wh, gh := cleanHeaders(want.Header, o.ignoredHeaders), cleanHeaders(got.Header, o.ignoredHeaders); !headersEqual(wh, gh) {
 		return fmt.Errorf("headers: want %v, got %v", wh, gh)
 	}
 	return nil
@@ -218,21 +251,31 @@ func compareResponse(want RecordedResponse, got *http.Response) error {
 
 // cleanHeaders canonicalizes header keys, redacts credentials, and removes
 // headers that vary between otherwise identical responses.
-func cleanHeaders(h http.Header) http.Header {
+func cleanHeaders(h http.Header, ignored map[string]struct{}) http.Header {
 	c := make(http.Header, len(h))
 	for k, v := range h {
 		c[http.CanonicalHeaderKey(k)] = append([]string(nil), v...)
 	}
 	redactHeaders(c)
-	for _, k := range []string{
-		"Connection",
-		"Content-Length",
-		"Date",
-		"Transfer-Encoding",
-	} {
-		c.Del(k)
+	for k := range c {
+		if isDefaultIgnoredHeader(k) {
+			c.Del(k)
+			continue
+		}
+		if _, ok := ignored[k]; ok {
+			c.Del(k)
+		}
 	}
 	return c
+}
+
+func isDefaultIgnoredHeader(key string) bool {
+	switch key {
+	case "Connection", "Content-Length", "Date", "Transfer-Encoding":
+		return true
+	default:
+		return false
+	}
 }
 
 func headersEqual(a, b http.Header) bool {

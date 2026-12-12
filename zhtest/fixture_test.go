@@ -253,6 +253,23 @@ func TestCompareResponse_RedactsSensitiveHeaders(t *testing.T) {
 	AssertNoError(t, err)
 }
 
+func TestCompareResponse_IgnoreHeaders(t *testing.T) {
+	want := RecordedResponse{
+		Status: http.StatusOK,
+		Header: http.Header{"X-Request-Id": {"recorded"}},
+	}
+
+	rec := httptest.NewRecorder()
+	rec.Header().Set("X-Request-ID", "actual")
+	rec.WriteHeader(http.StatusOK)
+	AssertError(t, compareResponse(want, rec.Result()))
+
+	rec = httptest.NewRecorder()
+	rec.Header().Set("X-Request-ID", "actual")
+	rec.WriteHeader(http.StatusOK)
+	AssertNoError(t, compareResponse(want, rec.Result(), IgnoreHeaders("x-request-id")))
+}
+
 func TestAssertExchange(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")

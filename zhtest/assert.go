@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"math/big"
+	"mime"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -17,7 +18,7 @@ import (
 )
 
 // Assert creates a new Assertions instance for the given ResponseRecorder.
-// This is a convenience function that doesn't require passing *testing.T.
+// This is a convenience function that doesn't require passing testing.TB.
 // A failed assertion panics with a descriptive message; use AssertWith to
 // report failures through testing.T instead.
 //
@@ -30,31 +31,33 @@ func Assert(w *httptest.ResponseRecorder) *Assertions {
 	return &Assertions{resp: &Response{w}, t: nil}
 }
 
-// AssertWith creates a new Assertions instance that will automatically fail the test.
+// AssertWith creates a new Assertions instance that reports failures through
+// the test. It accepts [testing.TB], so it works with tests and benchmarks.
 //
 // Example:
 //
 //	w := httptest.NewRecorder()
 //	router.ServeHTTP(w, req)
 //	zhtest.AssertWith(t, w).Status(http.StatusOK)
-func AssertWith(t *testing.T, w *httptest.ResponseRecorder) *Assertions {
+func AssertWith(t testing.TB, w *httptest.ResponseRecorder) *Assertions {
 	return &Assertions{resp: &Response{w}, t: t}
 }
 
 // Assertions provides fluent assertion methods for HTTP responses.
 type Assertions struct {
 	resp *Response
-	t    *testing.T
+	t    testing.TB
 }
 
-// fail reports a test failure. Without a *testing.T it panics so an assertion
-// can never fail silently.
+// fail reports a test failure. Without a testing.TB it panics so an assertion
+// can never fail silently. With a testing.TB it stops the test immediately, so
+// later assertions do not run against a response that already failed.
 func (a *Assertions) fail(format string, args ...any) {
 	if a.t == nil {
 		panic("zhtest: assertion failed: " + fmt.Sprintf(format, args...))
 	}
 	a.t.Helper()
-	a.t.Errorf(format, args...)
+	a.t.Fatalf(format, args...)
 }
 
 // Status asserts that the response status code equals the expected value.
@@ -633,7 +636,8 @@ func (a *Assertions) IsServerError() *Assertions {
 	return a
 }
 
-// IsProblemDetail asserts that the response Content-Type is application/problem+json.
+// IsProblemDetail asserts that the response Content-Type is
+// application/problem+json. Parameters and case differences are ignored.
 //
 // Example:
 //
@@ -643,7 +647,8 @@ func (a *Assertions) IsProblemDetail() *Assertions {
 		a.t.Helper()
 	}
 	contentType := a.resp.Header().Get(httpx.HeaderContentType)
-	if contentType != httpx.MIMEApplicationProblemJSON {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil || !strings.EqualFold(mediaType, httpx.MIMEApplicationProblemJSON) {
 		a.fail("expected Content-Type application/problem+json, got %s", contentType)
 	}
 	return a
@@ -810,7 +815,7 @@ func fail(t testing.TB, format string, args ...any) {
 		panic("zhtest: assertion failed: " + fmt.Sprintf(format, args...))
 	}
 	t.Helper()
-	t.Errorf(format, args...)
+	t.Fatalf(format, args...)
 }
 
 // AssertFail fails the test immediately with the given message.
@@ -1428,7 +1433,10 @@ func AssertNotContains(t testing.TB, s any, element any) {
 }
 
 // AssertIsType fails if actual is not of the expected type.
-// For automatic test failures, pass a non-nil testing.TB.
+//
+// A pointer type also matches its element type and vice versa, ignoring one
+// level of pointer indirection. For example, (*MyError)(nil) matches both
+// MyError and *MyError, and *MyError matches **MyError.
 //
 // Example:
 //
@@ -1437,24 +1445,27 @@ func AssertIsType(t testing.TB, expectedType any, actual any) {
 	if t != nil {
 		t.Helper()
 	}
-	expectedReflectType := reflect.TypeOf(expectedType)
-	actualReflectType := reflect.TypeOf(actual)
+	expected := reflect.TypeOf(expectedType)
+	actualType := reflect.TypeOf(actual)
 
-	// Handle nil pointer types for expected (e.g., (*MyType)(nil))
-	if expectedReflectType != nil && expectedReflectType.Kind() == reflect.Pointer && actualReflectType != nil {
-		// If expected is a pointer type but actual is not, compare the underlying type
-		if actualReflectType.Kind() != reflect.Pointer {
-			expectedReflectType = expectedReflectType.Elem()
+	matches := expected == actualType
+	if !matches && expected != nil && actualType != nil {
+		if expected.Kind() == reflect.Pointer {
+			matches = expected.Elem() == actualType
+		}
+		if !matches && actualType.Kind() == reflect.Pointer {
+			matches = actualType.Elem() == expected
 		}
 	}
 
-	if expectedReflectType != actualReflectType {
-		if expectedReflectType == nil {
-			fail(t, "expected type nil, got %v", actualReflectType)
-		} else if actualReflectType == nil {
-			fail(t, "expected type %v, got nil", expectedReflectType)
-		} else {
-			fail(t, "expected type %v, got %v", expectedReflectType, actualReflectType)
+	if !matches {
+		switch {
+		case expected == nil:
+			fail(t, "expected type nil, got %v", actualType)
+		case actualType == nil:
+			fail(t, "expected type %v, got nil", expected)
+		default:
+			fail(t, "expected type %v, got %v", expected, actualType)
 		}
 	}
 }

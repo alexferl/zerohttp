@@ -33,20 +33,19 @@ func TestGoldenPath(t *testing.T) {
 	AssertEqual(t, filepath.Join("testdata", "x.golden"), goldenPath("x"))
 	AssertEqual(t, filepath.Join("testdata", "x.golden"), goldenPath("x.golden"))
 	AssertEqual(t, filepath.Join("testdata", "sub", "x.golden"), goldenPath("sub/x"))
+	AssertEqual(t, filepath.Join("custom", "x.golden"), goldenPath("x", WithGoldenDir("custom")))
 }
 
 func TestAssertGolden(t *testing.T) {
-	old := goldenRoot
-	goldenRoot = t.TempDir()
-	t.Cleanup(func() { goldenRoot = old })
+	dir := t.TempDir()
 
 	w := httptest.NewRecorder()
 	w.Body.WriteString("hello\n")
 
-	AssertNoError(t, checkGolden(w.Body.Bytes(), goldenPath("response"), true))
-	AssertGolden(t, w, "response")
-	AssertGoldenString(t, "hello\n", "response")
-	AssertGoldenBytes(t, []byte("hello\n"), "response.golden")
+	AssertNoError(t, checkGolden(w.Body.Bytes(), goldenPath("response", WithGoldenDir(dir)), true))
+	AssertGolden(t, w, "response", WithGoldenDir(dir))
+	AssertGoldenString(t, "hello\n", "response", WithGoldenDir(dir))
+	AssertGoldenBytes(t, []byte("hello\n"), "response.golden", WithGoldenDir(dir))
 }
 
 func TestTextDiff(t *testing.T) {
@@ -69,17 +68,15 @@ func TestTextDiff(t *testing.T) {
 }
 
 func TestAssertGoldenUpdate(t *testing.T) {
-	oldRoot := goldenRoot
-	goldenRoot = t.TempDir()
-	t.Cleanup(func() { goldenRoot = oldRoot })
+	dir := t.TempDir()
 
 	old := *updateFlag
 	*updateFlag = true
 	t.Cleanup(func() { *updateFlag = old })
 
-	AssertGoldenString(t, "hello\n", "new")
+	AssertGoldenString(t, "hello\n", "new", WithGoldenDir(dir))
 
-	data, err := os.ReadFile(goldenPath("new"))
+	data, err := os.ReadFile(goldenPath("new", WithGoldenDir(dir)))
 	AssertNoError(t, err)
 	AssertEqual(t, "hello\n", string(data))
 }
@@ -109,7 +106,7 @@ func TestUpdating(t *testing.T) {
 		})
 	}
 
-	t.Run("update flag", func(t *testing.T) {
+	t.Run("user-defined update flag is ignored", func(t *testing.T) {
 		old := flag.CommandLine
 		fs := flag.NewFlagSet("test", flag.ContinueOnError)
 		fs.Bool("update", true, "")
@@ -117,6 +114,6 @@ func TestUpdating(t *testing.T) {
 		t.Cleanup(func() { flag.CommandLine = old })
 
 		t.Setenv("ZHTEST_UPDATE", "")
-		AssertTrue(t, updating())
+		AssertFalse(t, updating())
 	})
 }
