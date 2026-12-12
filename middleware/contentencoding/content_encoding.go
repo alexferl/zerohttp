@@ -40,15 +40,18 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				encodings := strings.SplitSeq(headerValue, ",")
 				for encoding := range encodings {
 					encoding = strings.TrimSpace(strings.ToLower(encoding))
-					if encoding != "" {
-						if _, ok := allowedEncodings[encoding]; !ok {
-							detail := problem.NewDetail(http.StatusUnsupportedMediaType, "Unsupported content encoding")
-							if len(c.Encodings) > 0 {
-								w.Header().Set(httpx.HeaderAcceptEncoding, strings.Join(c.Encodings, ", "))
-							}
-							_ = detail.RenderAuto(w, r)
-							return
+					if encoding == "" || encoding == "identity" {
+						// identity means no transformation and is always
+						// allowed, whether or not it is configured.
+						continue
+					}
+					if _, ok := allowedEncodings[encoding]; !ok {
+						detail := problem.NewDetail(http.StatusUnsupportedMediaType, "Unsupported content encoding")
+						if len(c.Encodings) > 0 {
+							w.Header().Set(httpx.HeaderAcceptEncoding, strings.Join(c.Encodings, ", "))
 						}
+						_ = detail.RenderAuto(w, r)
+						return
 					}
 				}
 			}

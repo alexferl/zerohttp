@@ -46,6 +46,17 @@ func FuzzParseAccept(f *testing.F) {
 			if q < 0 || q > 1 || (!found && q != 0) {
 				t.Fatalf("invalid quality result (%v, %v) for %q from %q", q, found, mediaType, value)
 			}
+
+			for _, pattern := range []string{
+				"application/json",
+				"application/*",
+				"application/*+json",
+				"application/vnd.*+json",
+				"*/*",
+				"",
+			} {
+				Match(pattern, mediaType)
+			}
 		}
 	})
 }

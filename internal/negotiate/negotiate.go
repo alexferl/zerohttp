@@ -1,5 +1,6 @@
-// Package negotiate parses HTTP Accept headers. It is the single parser used
-// by content negotiation in zerohttp.
+// Package negotiate parses HTTP Accept headers and matches media types against
+// server-side patterns. It is the single parser and matcher used by content
+// negotiation in zerohttp.
 package negotiate
 
 import (
@@ -130,6 +131,52 @@ func match(rangeType, targetType, targetSubtype string) (int, bool) {
 	default:
 		return 0, false
 	}
+}
+
+// Match reports whether the concrete media type mediaType matches a server-side
+// media type pattern. Both values are lowercased and trimmed. A pattern can be
+// an exact media type, contain "*" wildcards in the type or subtype (for
+// example "application/*", "application/*+json", or
+// "application/vnd.company.*+json"), or be "*/*". An empty pattern matches only
+// an empty media type.
+//
+// Match is meant for patterns configured by the server. Use [Quality] to
+// resolve a client's Accept ranges, where q-values and range specificity
+// matter.
+func Match(pattern, mediaType string) bool {
+	pattern = strings.ToLower(strings.TrimSpace(pattern))
+	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+	if pattern == "" {
+		return mediaType == ""
+	}
+
+	parts := strings.Split(pattern, "*")
+	if len(parts) == 1 {
+		return mediaType == pattern
+	}
+
+	// The first part is a literal prefix.
+	if !strings.HasPrefix(mediaType, parts[0]) {
+		return false
+	}
+	remaining := mediaType[len(parts[0]):]
+
+	// Match middle literals greedily and anchor the final part at the end.
+	for i := 1; i < len(parts); i++ {
+		part := parts[i]
+		if i == len(parts)-1 {
+			return strings.HasSuffix(remaining, part)
+		}
+		if part == "" {
+			continue
+		}
+		idx := strings.Index(remaining, part)
+		if idx < 0 {
+			return false
+		}
+		remaining = remaining[idx+len(part):]
+	}
+	return true
 }
 
 // Split splits an Accept header value on commas, ignoring commas inside quoted

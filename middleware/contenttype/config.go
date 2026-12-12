@@ -8,7 +8,10 @@ import (
 
 // Config allows customization of allowed content types
 type Config struct {
-	// ContentTypes is a list of allowed content types.
+	// ContentTypes is a list of allowed content types. Each entry may be a
+	// concrete media type or a wildcard pattern such as "application/*",
+	// "application/*+json", or "*/*". Parameters are ignored when matching.
+	// An explicit empty list rejects every request that carries a body.
 	// Default: [application/json, application/x-www-form-urlencoded, multipart/form-data]
 	ContentTypes []string
 
