@@ -1664,7 +1664,7 @@ func TestHMACAuth_PresignedURL_ContentType(t *testing.T) {
 
 	parsedURL, err := url.Parse(presignedURL)
 	zhtest.AssertNoError(t, err)
-	zhtest.AssertTrue(t, strings.Contains(parsedURL.Query().Get(httpx.QueryXHMACSignedHeaders), "content-type"))
+	zhtest.AssertTrue(t, strings.Contains(parsedURL.Query().Get(QuerySignedHeaders), "content-type"))
 
 	signedRequest := httptest.NewRequest(http.MethodPut, parsedURL.String(), nil)
 	signedRequest.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
@@ -1983,10 +1983,10 @@ func TestHMACAuth_PresignedURL_RemovesSignatureParams(t *testing.T) {
 	zhtest.AssertEqual(t, http.StatusOK, rr.Code)
 	zhtest.AssertEqual(t, "yes", handlerQuery.Get("keep"))
 	for _, param := range []string{
-		httpx.QueryXHMACAlgorithm,
-		httpx.QueryXHMACCredential,
-		httpx.QueryXHMACSignedHeaders,
-		httpx.QueryXHMACSignature,
+		QueryAlgorithm,
+		QueryCredential,
+		QuerySignedHeaders,
+		QuerySignature,
 	} {
 		zhtest.AssertEqual(t, "", handlerQuery.Get(param))
 	}

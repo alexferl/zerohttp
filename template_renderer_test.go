@@ -14,12 +14,27 @@ import (
 var testTemplates embed.FS
 
 func TestNewTemplateManager(t *testing.T) {
-	tm := NewTemplateManager(testTemplates, "testdata/templates/*.html")
+	tm, err := NewTemplateManager(testTemplates, "testdata/templates/*.html")
+	zhtest.AssertNoError(t, err)
 	zhtest.AssertNotNil(t, tm)
+
+	t.Run("multiple patterns", func(t *testing.T) {
+		tm, err := NewTemplateManager(testTemplates,
+			"testdata/templates/*.html", "testdata/templates/*.html")
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertNotNil(t, tm)
+	})
+
+	t.Run("parse error is returned", func(t *testing.T) {
+		tm, err := NewTemplateManager(testTemplates, "testdata/missing/*.html")
+		zhtest.AssertError(t, err)
+		zhtest.AssertNil(t, tm)
+	})
 }
 
 func TestTemplateManager_Render(t *testing.T) {
-	tm := NewTemplateManager(testTemplates, "testdata/templates/*.html")
+	tm, err := NewTemplateManager(testTemplates, "testdata/templates/*.html")
+	zhtest.AssertNoError(t, err)
 
 	t.Run("renders template successfully", func(t *testing.T) {
 		w := httptest.NewRecorder()

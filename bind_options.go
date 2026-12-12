@@ -23,6 +23,7 @@ const (
 // bindConfig is the per-call binding configuration.
 type bindConfig struct {
 	unknownFields UnknownFields
+	taggedOnly    bool
 	maxMemory     int64
 	maxFiles      int
 }
@@ -38,6 +39,17 @@ type bindConfig struct {
 func WithUnknownFields(policy UnknownFields) BindOption {
 	return func(cfg *bindConfig) {
 		cfg.unknownFields = policy
+	}
+}
+
+// WithTaggedOnly restricts a binding call to fields with an explicit tag for
+// that namespace. Untagged fields keep their zero values instead of being
+// matched through the snake_case fallback. The OpenAPI typed handler uses it
+// for query binding so the generated parameters match the values actually
+// bound. Unknown-field rejection also considers only tagged fields.
+func WithTaggedOnly() BindOption {
+	return func(cfg *bindConfig) {
+		cfg.taggedOnly = true
 	}
 }
 

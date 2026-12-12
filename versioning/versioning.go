@@ -316,6 +316,11 @@ func (v *Versioning) Middleware() zerohttp.MiddlewareFunc {
 					ctx := mwutil.WithOriginalPath(r.Context(), path)
 					ctx = mwutil.WithEscapedPath(ctx, escapedPath)
 					r = r.WithContext(ctx)
+					// Copy the URL before rewriting it. The middleware must not
+					// mutate the *url.URL shared with the caller or with an
+					// earlier version of the request.
+					urlCopy := *r.URL
+					r.URL = &urlCopy
 					r.URL.Path = versionPath(pathVersion, strings.TrimPrefix(path, "/"+first))
 					if r.URL.RawPath != "" {
 						// Keep the escaped form consistent with Path so encoded
@@ -374,6 +379,11 @@ func (v *Versioning) Middleware() zerohttp.MiddlewareFunc {
 			ctx := mwutil.WithOriginalPath(r.Context(), path)
 			ctx = mwutil.WithEscapedPath(ctx, escapedPath)
 			r = r.WithContext(ctx)
+			// Copy the URL before rewriting it. The middleware must not mutate
+			// the *url.URL shared with the caller or with an earlier version of
+			// the request.
+			urlCopy := *r.URL
+			r.URL = &urlCopy
 			r.URL.Path = versionPath(version, path)
 			if r.URL.RawPath != "" {
 				r.URL.RawPath = versionPath(version, r.URL.RawPath)

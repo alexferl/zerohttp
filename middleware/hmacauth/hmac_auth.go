@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"go.zerohttp.dev/zerohttp/v2/httpx"
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 	"go.zerohttp.dev/zerohttp/v2/internal/mwutil"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
@@ -273,10 +272,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			query := r.URL.Query()
 			if parsed.IsPresigned {
-				query.Del(httpx.QueryXHMACAlgorithm)
-				query.Del(httpx.QueryXHMACCredential)
-				query.Del(httpx.QueryXHMACSignedHeaders)
-				query.Del(httpx.QueryXHMACSignature)
+				query.Del(QueryAlgorithm)
+				query.Del(QueryCredential)
+				query.Del(QuerySignedHeaders)
+				query.Del(QuerySignature)
 			}
 			var credentialTimestamp time.Time
 			if parsed.IsPresigned {
@@ -390,22 +389,22 @@ func parseAuthorizationHeader(header, timestampHeader string) (*parsedAuth, erro
 func parsePresignedURLParams(r *http.Request) (*parsedAuth, error) {
 	q := r.URL.Query()
 
-	algo := q.Get(httpx.QueryXHMACAlgorithm)
+	algo := q.Get(QueryAlgorithm)
 	if algo == "" {
 		return nil, errors.New("missing algorithm parameter")
 	}
 
-	credential := q.Get(httpx.QueryXHMACCredential)
+	credential := q.Get(QueryCredential)
 	if credential == "" {
 		return nil, errors.New("missing credential parameter")
 	}
 
-	signedHeaders := q.Get(httpx.QueryXHMACSignedHeaders)
+	signedHeaders := q.Get(QuerySignedHeaders)
 	if signedHeaders == "" {
 		return nil, errors.New("missing signed headers parameter")
 	}
 
-	signature := q.Get(httpx.QueryXHMACSignature)
+	signature := q.Get(QuerySignature)
 	if signature == "" {
 		return nil, errors.New("missing signature parameter")
 	}

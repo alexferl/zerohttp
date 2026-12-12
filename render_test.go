@@ -124,6 +124,18 @@ func TestRenderer_Template(t *testing.T) {
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertWith(t, w).BodyContains("<html>")
 	})
+
+	t.Run("execution error does not commit the response", func(t *testing.T) {
+		bad := template.Must(template.New("bad").Parse(
+			`{{define "bad.html"}}{{.Name}}{{index .Items 5}}{{end}}`))
+		w := httptest.NewRecorder()
+
+		err := R.Template(w, http.StatusOK, bad, "bad.html",
+			map[string]any{"Name": "partial", "Items": []string{}})
+		zhtest.AssertError(t, err)
+		zhtest.AssertEqual(t, "", w.Header().Get(httpx.HeaderContentType))
+		zhtest.AssertEqual(t, "", w.Body.String())
+	})
 }
 
 func TestRenderer_Blob(t *testing.T) {

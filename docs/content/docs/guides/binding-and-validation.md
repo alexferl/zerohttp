@@ -130,6 +130,12 @@ if err != nil {
 defer form.Document.Close()
 ```
 
+The binder reads from `r.Body` and does not impose its own request size limit.
+The built-in request body size middleware enforces the configured limit before
+the handler runs. If you disable or reorder that middleware, wrap the body with
+`http.MaxBytesReader` in your own middleware so JSON, form, and multipart
+decoding all observe the same limit.
+
 ## Validation tags
 
 zerohttp ships with a built-in validator supporting common rules, including

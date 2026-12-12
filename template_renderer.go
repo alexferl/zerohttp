@@ -6,7 +6,10 @@
 //	//go:embed templates/*
 //	var templatesFS embed.FS
 //
-//	tmpl := zh.NewTemplateManager(templatesFS, "templates/*.html")
+//	tmpl, err := zh.NewTemplateManager(templatesFS, "templates/*.html")
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
 //
 //	app.GET("/", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 //	    return tmpl.Render(w, http.StatusOK, "index.html", zh.M{"title": "Home"})
@@ -33,10 +36,15 @@ type TemplateManager struct {
 	templates *template.Template
 }
 
-// NewTemplateManager creates a new TemplateManager with parsed templates from the embedded filesystem
-func NewTemplateManager(templatesFS embed.FS, pattern string) TemplateRenderer {
-	tmpl := template.Must(template.ParseFS(templatesFS, pattern))
-	return &TemplateManager{templates: tmpl}
+// NewTemplateManager parses templates from the embedded filesystem. Multiple
+// patterns are supported, matching [template.ParseFS]. It returns an error
+// instead of panicking when a pattern is invalid or a template fails to parse.
+func NewTemplateManager(templatesFS embed.FS, patterns ...string) (TemplateRenderer, error) {
+	tmpl, err := template.ParseFS(templatesFS, patterns...)
+	if err != nil {
+		return nil, err
+	}
+	return &TemplateManager{templates: tmpl}, nil
 }
 
 // Render renders the specified template with the given data and status code

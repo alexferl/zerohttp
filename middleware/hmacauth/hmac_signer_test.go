@@ -305,7 +305,7 @@ func TestHMACSigner_PresignURL_UsesHeadersToSign(t *testing.T) {
 	parsedURL, err := url.Parse(presignedURL)
 	zhtest.AssertNoError(t, err)
 
-	signedHeaders := parsedURL.Query().Get(httpx.QueryXHMACSignedHeaders)
+	signedHeaders := parsedURL.Query().Get(QuerySignedHeaders)
 	zhtest.AssertEqual(t, "host;x-timestamp;x-request-id;content-type", signedHeaders)
 }
 

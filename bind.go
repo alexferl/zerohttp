@@ -277,6 +277,9 @@ func bindValues(values url.Values, dst any, tagName string, cfg bindConfig) erro
 	}
 
 	fields := info.GetBindableFields(tagName)
+	if cfg.taggedOnly {
+		fields = info.GetTaggedBindableFields(tagName)
+	}
 
 	if cfg.unknownFields == UnknownFieldsReject {
 		known := make(map[string]struct{}, len(fields))

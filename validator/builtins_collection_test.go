@@ -477,6 +477,31 @@ func TestEachValidator(t *testing.T) {
 		}
 	})
 
+	t.Run("each with map of pointer structs", func(t *testing.T) {
+		type ScoreEntry struct {
+			Score int    `validate:"gte=0,lte=100"`
+			Name  string `validate:"required"`
+		}
+		type TestMapPtr struct {
+			Grades map[string]*ScoreEntry `validate:"each"`
+		}
+
+		valid := TestMapPtr{Grades: map[string]*ScoreEntry{
+			"math": {Score: 90, Name: "Math"},
+		}}
+		zhtest.AssertNoError(t, New().Struct(&valid))
+
+		invalid := TestMapPtr{Grades: map[string]*ScoreEntry{
+			"math": {Score: 105, Name: "Math"},
+		}}
+		err := New().Struct(&invalid)
+		zhtest.AssertError(t, err)
+
+		var ve ValidationErrors
+		zhtest.AssertTrue(t, errors.As(err, &ve))
+		zhtest.AssertNotEqual(t, 0, len(ve.FieldErrors("grades[math].score")))
+	})
+
 	t.Run("each with numeric range on map", func(t *testing.T) {
 		type TestMapDive struct {
 			Scores map[string]int `validate:"each,gte=0,lte=100"`
