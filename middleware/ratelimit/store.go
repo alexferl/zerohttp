@@ -74,21 +74,17 @@ func NewMemoryStore(algorithm Algorithm, window time.Duration, rate, maxKeys int
 }
 
 // CheckAndRecord implements Store.
-func (s *MemoryStore) CheckAndRecord(_ context.Context, key string, now time.Time, _ Limit) (bool, int, time.Time, error) {
-	var (
-		allowed   bool
-		remaining int
-		resetTime time.Time
-	)
+func (s *MemoryStore) CheckAndRecord(_ context.Context, req CheckRequest) (CheckResult, error) {
+	var result CheckResult
 	switch s.algorithm {
 	case TokenBucket:
-		allowed, remaining, resetTime = s.checkTokenBucket(key, now)
+		result.Allowed, result.Remaining, result.Reset = s.checkTokenBucket(req.Key, req.Now)
 	case FixedWindow:
-		allowed, remaining, resetTime = s.checkFixedWindow(key, now)
+		result.Allowed, result.Remaining, result.Reset = s.checkFixedWindow(req.Key, req.Now)
 	case SlidingWindow:
-		allowed, remaining, resetTime = s.checkSlidingWindow(key, now)
+		result.Allowed, result.Remaining, result.Reset = s.checkSlidingWindow(req.Key, req.Now)
 	}
-	return allowed, remaining, resetTime, nil
+	return result, nil
 }
 
 func (s *MemoryStore) checkTokenBucket(key string, now time.Time) (bool, int, time.Time) {

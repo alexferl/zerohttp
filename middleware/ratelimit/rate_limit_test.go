@@ -826,8 +826,8 @@ func TestRateLimit_InvalidConfigPanics(t *testing.T) {
 func TestRateLimit_StoreErrorFailsClosed(t *testing.T) {
 	storeErr := errors.New("backend down")
 	mock := &mockStore{
-		checkFunc: func(ctx context.Context, key string, now time.Time, limit Limit) (bool, int, time.Time, error) {
-			return false, 0, time.Time{}, storeErr
+		checkFunc: func(ctx context.Context, req CheckRequest) (CheckResult, error) {
+			return CheckResult{}, storeErr
 		},
 	}
 
@@ -854,8 +854,8 @@ func TestRateLimit_StoreErrorFailsClosed(t *testing.T) {
 func TestRateLimit_StoreErrorFailsOpen(t *testing.T) {
 	storeErr := errors.New("backend down")
 	mock := &mockStore{
-		checkFunc: func(ctx context.Context, key string, now time.Time, limit Limit) (bool, int, time.Time, error) {
-			return false, 0, time.Time{}, storeErr
+		checkFunc: func(ctx context.Context, req CheckRequest) (CheckResult, error) {
+			return CheckResult{}, storeErr
 		},
 	}
 
@@ -878,9 +878,9 @@ func TestRateLimit_StoreErrorFailsOpen(t *testing.T) {
 func TestRateLimit_StoreReceivesLimit(t *testing.T) {
 	var got Limit
 	mock := &mockStore{
-		checkFunc: func(ctx context.Context, key string, now time.Time, limit Limit) (bool, int, time.Time, error) {
-			got = limit
-			return true, 1, now.Add(time.Minute), nil
+		checkFunc: func(ctx context.Context, req CheckRequest) (CheckResult, error) {
+			got = req.Limit
+			return CheckResult{Allowed: true, Remaining: 1, Reset: req.Now.Add(time.Minute)}, nil
 		},
 	}
 
@@ -904,9 +904,9 @@ func TestRateLimit_StoreReceivesLimit(t *testing.T) {
 func TestRateLimit_LongKeyIsHashed(t *testing.T) {
 	var storeKey string
 	mock := &mockStore{
-		checkFunc: func(ctx context.Context, key string, now time.Time, limit Limit) (bool, int, time.Time, error) {
-			storeKey = key
-			return true, 1, now.Add(time.Minute), nil
+		checkFunc: func(ctx context.Context, req CheckRequest) (CheckResult, error) {
+			storeKey = req.Key
+			return CheckResult{Allowed: true, Remaining: 1, Reset: req.Now.Add(time.Minute)}, nil
 		},
 	}
 
@@ -943,8 +943,8 @@ func TestNormalizeKey(t *testing.T) {
 
 func TestRateLimit_RetryAfterMinimumOneSecond(t *testing.T) {
 	mock := &mockStore{
-		checkFunc: func(ctx context.Context, key string, now time.Time, limit Limit) (bool, int, time.Time, error) {
-			return false, 0, now.Add(200 * time.Millisecond), nil
+		checkFunc: func(ctx context.Context, req CheckRequest) (CheckResult, error) {
+			return CheckResult{Reset: req.Now.Add(200 * time.Millisecond)}, nil
 		},
 	}
 

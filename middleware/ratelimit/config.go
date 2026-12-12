@@ -18,13 +18,36 @@ type Limit struct {
 	Algorithm Algorithm
 }
 
+// CheckRequest is the input to [Store.CheckAndRecord].
+type CheckRequest struct {
+	// Key identifies the client or resource being limited.
+	Key string
+
+	// Now is the time used to evaluate the window.
+	Now time.Time
+
+	// Limit is the middleware's rate limit configuration.
+	Limit Limit
+}
+
+// CheckResult is the outcome of [Store.CheckAndRecord].
+type CheckResult struct {
+	// Allowed reports whether the request may proceed.
+	Allowed bool
+
+	// Remaining is the number of requests left in the current window.
+	Remaining int
+
+	// Reset is the time at which the current limit resets.
+	Reset time.Time
+}
+
 // Store defines the interface for rate limit storage backends.
 type Store interface {
 	// CheckAndRecord checks if the request is allowed and records the attempt.
-	// It returns the decision, remaining requests, and the time at which the
-	// limit resets. A non-nil error means the store could not evaluate the
-	// request; the middleware applies Config.FailOpen to decide the response.
-	CheckAndRecord(ctx context.Context, key string, now time.Time, limit Limit) (allowed bool, remaining int, resetTime time.Time, err error)
+	// A non-nil error means the store could not evaluate the request; the
+	// middleware applies Config.FailOpen to decide the response.
+	CheckAndRecord(ctx context.Context, req CheckRequest) (CheckResult, error)
 
 	// Close releases resources associated with the store.
 	// Returns an error if the close operation fails.

@@ -96,13 +96,25 @@ share limits across instances:
 
 ```go
 type Store interface {
-    CheckAndRecord(ctx context.Context, key string, now time.Time, limit ratelimit.Limit) (allowed bool, remaining int, resetTime time.Time, err error)
+    CheckAndRecord(ctx context.Context, req ratelimit.CheckRequest) (ratelimit.CheckResult, error)
     Close() error
+}
+
+type CheckRequest struct {
+    Key   string
+    Now   time.Time
+    Limit ratelimit.Limit // Rate, Window, Algorithm
+}
+
+type CheckResult struct {
+    Allowed   bool
+    Remaining int
+    Reset     time.Time
 }
 ```
 
-The `Limit` argument carries the middleware's `Rate`, `Window`, and
-`Algorithm`, so stateless stores do not need to duplicate the configuration.
+The request carries the middleware's `Rate`, `Window`, and `Algorithm`, so
+stateless stores do not need to duplicate the configuration.
 
 A Redis-backed store is available in
 [`zerohttp-contrib`](https://alexferl.github.io/zerohttp-contrib/docs/middleware/ratelimit/).

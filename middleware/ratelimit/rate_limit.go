@@ -86,7 +86,11 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 			key := normalizeKey(c.KeyExtractor(r))
 			now := time.Now()
-			allowed, remaining, resetTime, err := store.CheckAndRecord(r.Context(), key, now, limit)
+			result, err := store.CheckAndRecord(r.Context(), CheckRequest{
+				Key:   key,
+				Now:   now,
+				Limit: limit,
+			})
 			if err != nil {
 				reg.Counter("ratelimit_store_errors_total").Inc()
 				if zconfig.OrDefault(c.FailOpen, false) {
@@ -105,21 +109,21 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			if zconfig.OrDefault(c.IncludeHeaders, true) && !isSSE {
 				switch c.HeaderStyle {
 				case HeaderStyleStandard:
-					setStandardHeaders(w, c, remaining, resetTime)
+					setStandardHeaders(w, c, result.Remaining, result.Reset)
 				case HeaderStyleBoth:
-					setLegacyHeaders(w, c, remaining, resetTime)
-					setStandardHeaders(w, c, remaining, resetTime)
+					setLegacyHeaders(w, c, result.Remaining, result.Reset)
+					setStandardHeaders(w, c, result.Remaining, result.Reset)
 				default:
-					setLegacyHeaders(w, c, remaining, resetTime)
+					setLegacyHeaders(w, c, result.Remaining, result.Reset)
 				}
 			}
 
 			label := metricLabels.label(key)
-			reg.Gauge("ratelimit_remaining", "key").WithLabelValues(label).Set(float64(remaining))
+			reg.Gauge("ratelimit_remaining", "key").WithLabelValues(label).Set(float64(result.Remaining))
 
-			if !allowed {
+			if !result.Allowed {
 				reg.Counter("ratelimit_rejected_total", "key").WithLabelValues(label).Inc()
-				w.Header().Set(httpx.HeaderRetryAfter, strconv.Itoa(retryAfterSeconds(resetTime, now)))
+				w.Header().Set(httpx.HeaderRetryAfter, strconv.Itoa(retryAfterSeconds(result.Reset, now)))
 				detail := problem.NewDetail(c.StatusCode, c.Message)
 				_ = detail.RenderAuto(w, r)
 				return

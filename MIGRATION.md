@@ -454,11 +454,23 @@ algorithm is unknown, or when `MaxKeys` is negative. `NewMemoryStore` validates
 the same values. `MaxKeys: 0` now means unlimited instead of evicting an entry
 on every request.
 
-`Store.CheckAndRecord` now takes the middleware's `Limit` (rate, window, and
-algorithm) and returns an error:
+`Store.CheckAndRecord` now takes a `CheckRequest` and returns a `CheckResult`
+and an error:
 
 ```go
-CheckAndRecord(ctx context.Context, key string, now time.Time, limit Limit) (allowed bool, remaining int, resetTime time.Time, err error)
+type CheckRequest struct {
+    Key   string
+    Now   time.Time
+    Limit Limit // Rate, Window, Algorithm
+}
+
+type CheckResult struct {
+    Allowed   bool
+    Remaining int
+    Reset     time.Time
+}
+
+CheckAndRecord(ctx context.Context, req CheckRequest) (CheckResult, error)
 ```
 
 Store errors are no longer indistinguishable from denials. By default the

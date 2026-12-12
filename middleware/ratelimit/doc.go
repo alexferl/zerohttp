@@ -73,10 +73,11 @@
 //	    Store: myRedisRateLimitStore,
 //	}))
 //
-// Custom stores receive the request key, the current time, and the Limit
-// (rate, window, and algorithm) configured on the middleware, and return
-// whether the request is allowed, the remaining quota, the reset time, and an
-// error.
+// Custom stores receive a [CheckRequest] with the request key, current time,
+// and the Limit (rate, window, and algorithm) configured on the middleware.
+// They return a [CheckResult] with whether the request is allowed, the
+// remaining quota, and the reset time, plus an error when the decision cannot
+// be made.
 //
 // # Headers
 //
