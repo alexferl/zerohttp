@@ -79,6 +79,12 @@
 // remaining quota, and the reset time, plus an error when the decision cannot
 // be made.
 //
+// # Store Lifecycle
+//
+// The middleware never calls Close. The caller that created the store owns it
+// and calls Close once, after in-flight requests. The in-memory store created
+// internally by New needs no close.
+//
 // # Headers
 //
 // Standard headers from the current IETF rate limit draft are sent by default:

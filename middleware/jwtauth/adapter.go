@@ -62,6 +62,7 @@ func (c StorageAdapterConfig) withDefaults() StorageAdapterConfig {
 
 // NewStorageAdapter creates a RevocationStore from a storage.Storage.
 // This allows sharing the same storage backend between idempotency, cache, and jwtauth.
+// It returns [storage.ErrNilStorage] when s is nil.
 //
 // Use NewConsumingStorageAdapter when the backend implements storage.Locker
 // and a Store needs atomic Consume for single-use refresh rotation.
@@ -71,7 +72,7 @@ func (c StorageAdapterConfig) withDefaults() StorageAdapterConfig {
 //	redisStorage := storage.NewRedisStorage(redisClient, storage.RedisStorageConfig{
 //	    KeyPrefix: "app:",
 //	})
-//	revocationStore := jwtauth.NewStorageAdapter(redisStorage)
+//	revocationStore, err := jwtauth.NewStorageAdapter(redisStorage)
 //
 //	// Use the adapter from a Store implementation that calls Revoke and
 //	// IsRevoked with the token's JTI and its remaining lifetime.
@@ -79,8 +80,11 @@ func (c StorageAdapterConfig) withDefaults() StorageAdapterConfig {
 //	    jwtauth.RevocationStore
 //	    // ... validation and generation fields
 //	}
-func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) RevocationStore {
-	return newStorageAdapter(s, cfg...)
+func NewStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) (RevocationStore, error) {
+	if s == nil {
+		return nil, storage.ErrNilStorage
+	}
+	return newStorageAdapter(s, cfg...), nil
 }
 
 func newStorageAdapter(s storage.Storage, cfg ...StorageAdapterConfig) *StorageAdapter {

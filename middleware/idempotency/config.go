@@ -15,16 +15,12 @@ import (
 // Implement this if you only need idempotency storage.
 // For a backend shared with other middlewares, implement storage.Storage
 // and storage.Locker, then use idempotency.NewStorageAdapter instead.
+//
+// The middleware never calls Close. The caller that created the store owns its
+// lifecycle and calls Close once, after in-flight requests. The store created
+// internally by New is in-memory and its Close is a no-op.
 type Store interface {
-	// Get retrieves a cached response by key.
-	// Returns the cached record, true if found, and any error.
-	// If not found, returns false and nil error.
-	// If an error occurs (e.g., network error), returns false and the error.
-	Get(ctx context.Context, key string) (Record, bool, error)
-
-	// Set stores a response in the cache with the given TTL.
-	// Returns an error if the operation fails (e.g., network error for external stores).
-	Set(ctx context.Context, key string, record Record, ttl time.Duration) error
+	storage.RecordStore[Record]
 
 	// Lock acquires an exclusive lease for the given key.
 	// Returns a non-empty token and true if the lock was acquired, or an empty
@@ -39,10 +35,6 @@ type Store interface {
 	// lease expired and another request acquired the lock.
 	// Returns an error if the unlock operation fails.
 	Unlock(ctx context.Context, key string, token storage.LockToken) error
-
-	// Close releases resources associated with the store.
-	// Returns an error if the close operation fails.
-	Close() error
 }
 
 // Record represents a cached idempotent response.

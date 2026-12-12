@@ -1,12 +1,12 @@
 package cache
 
 import (
-	"context"
 	"slices"
 	"time"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+	"go.zerohttp.dev/zerohttp/v2/storage"
 )
 
 // Store is the interface for cache storage backends.
@@ -15,25 +15,11 @@ import (
 // Implement this if you only need cache storage.
 // For a backend shared with other middlewares, implement storage.Storage
 // and use cache.NewStorageAdapter instead.
-type Store interface {
-	// Get retrieves a cached response by key.
-	// Returns the cached record, true if found, and any error.
-	// If not found, returns false and nil error.
-	// If an error occurs (e.g., network error), returns false and the error.
-	Get(ctx context.Context, key string) (Record, bool, error)
-
-	// Set stores a response in the cache with the given TTL.
-	// Returns an error if the operation fails (e.g., network error for external stores).
-	Set(ctx context.Context, key string, record Record, ttl time.Duration) error
-
-	// Delete removes a cached response by key.
-	// Returns an error if the operation fails.
-	Delete(ctx context.Context, key string) error
-
-	// Close releases resources associated with the store.
-	// Returns an error if the close operation fails.
-	Close() error
-}
+//
+// The middleware never calls Close. The caller that created the store owns its
+// lifecycle and calls Close once, after in-flight requests. The store created
+// internally by New is in-memory and its Close is a no-op.
+type Store = storage.RecordStore[Record]
 
 // Record represents a cached HTTP response.
 type Record struct {

@@ -135,6 +135,13 @@ func TestNewStorageAdapter(t *testing.T) {
 		zhtest.AssertNil(t, adapter)
 		zhtest.AssertErrorIs(t, err, storage.ErrLockNotSupported)
 	})
+
+	t.Run("nil storage", func(t *testing.T) {
+		adapter, err := NewStorageAdapter(nil)
+		zhtest.AssertError(t, err)
+		zhtest.AssertNil(t, adapter)
+		zhtest.AssertErrorIs(t, err, storage.ErrNilStorage)
+	})
 }
 
 func TestNewStorageAdapter_WithLockTTL(t *testing.T) {
@@ -194,12 +201,8 @@ func TestNewStorageAdapter_WithCodec(t *testing.T) {
 	adapter, err := NewStorageAdapter(s, cfg)
 	zhtest.AssertNoError(t, err)
 
-	// Type assert to check codec was set
-	sa, ok := adapter.(*StorageAdapter)
-	zhtest.AssertTrue(t, ok)
-
-	_, isMockCodec := sa.codec.(mockCodec)
-	zhtest.AssertTrue(t, isMockCodec)
+	zhtest.AssertNoError(t, adapter.Set(context.Background(), "key", Record{StatusCode: 200}, time.Hour))
+	zhtest.AssertEqual(t, "MOCK:", string(s.data["idemp:key"]))
 }
 
 func TestStorageAdapter_CustomCodec(t *testing.T) {

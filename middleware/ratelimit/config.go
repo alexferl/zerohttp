@@ -7,6 +7,7 @@ import (
 	"time"
 
 	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
+	"go.zerohttp.dev/zerohttp/v2/storage"
 )
 
 // Limit describes the rate limit applied to a single Store operation.
@@ -43,15 +44,20 @@ type CheckResult struct {
 }
 
 // Store defines the interface for rate limit storage backends.
+//
+// A rate-limit store is not a key-value RecordStore; it evaluates requests
+// with its own state. It shares the storage.Closer lifecycle contract with the
+// cache and idempotency stores. The middleware never calls Close: the caller
+// that created the store owns it and calls Close once, after in-flight
+// requests. The store created internally by New is in-memory and its Close is
+// a no-op.
 type Store interface {
 	// CheckAndRecord checks if the request is allowed and records the attempt.
 	// A non-nil error means the store could not evaluate the request; the
 	// middleware applies Config.FailOpen to decide the response.
 	CheckAndRecord(ctx context.Context, req CheckRequest) (CheckResult, error)
 
-	// Close releases resources associated with the store.
-	// Returns an error if the close operation fails.
-	Close() error
+	storage.Closer
 }
 
 // Algorithm defines the rate limiting algorithm

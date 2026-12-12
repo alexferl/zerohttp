@@ -133,7 +133,8 @@ func TestNewStorageAdapter(t *testing.T) {
 	mock := newMockStorage()
 
 	t.Run("default config", func(t *testing.T) {
-		adapter := NewStorageAdapter(mock)
+		adapter, err := NewStorageAdapter(mock)
+		zhtest.AssertNoError(t, err)
 		zhtest.AssertNotNil(t, adapter)
 
 		sa, ok := adapter.(*StorageAdapter)
@@ -142,7 +143,8 @@ func TestNewStorageAdapter(t *testing.T) {
 	})
 
 	t.Run("custom prefix", func(t *testing.T) {
-		adapter := NewStorageAdapter(mock, StorageAdapterConfig{KeyPrefix: "custom:"})
+		adapter, err := NewStorageAdapter(mock, StorageAdapterConfig{KeyPrefix: "custom:"})
+		zhtest.AssertNoError(t, err)
 		zhtest.AssertNotNil(t, adapter)
 
 		sa, ok := adapter.(*StorageAdapter)
@@ -151,7 +153,8 @@ func TestNewStorageAdapter(t *testing.T) {
 	})
 
 	t.Run("empty prefix uses default", func(t *testing.T) {
-		adapter := NewStorageAdapter(mock, StorageAdapterConfig{KeyPrefix: ""})
+		adapter, err := NewStorageAdapter(mock, StorageAdapterConfig{KeyPrefix: ""})
+		zhtest.AssertNoError(t, err)
 		zhtest.AssertNotNil(t, adapter)
 
 		sa, ok := adapter.(*StorageAdapter)
@@ -162,7 +165,8 @@ func TestNewStorageAdapter(t *testing.T) {
 
 func TestStorageAdapter_Revoke(t *testing.T) {
 	mock := newMockStorage()
-	adapter := NewStorageAdapter(mock, StorageAdapterConfig{KeyPrefix: "test:"})
+	adapter, err := NewStorageAdapter(mock, StorageAdapterConfig{KeyPrefix: "test:"})
+	zhtest.AssertNoError(t, err)
 	ctx := context.Background()
 
 	t.Run("revoke token", func(t *testing.T) {
@@ -196,7 +200,8 @@ func TestStorageAdapter_Revoke(t *testing.T) {
 
 func TestStorageAdapter_IsRevoked(t *testing.T) {
 	mock := newMockStorage()
-	adapter := NewStorageAdapter(mock, StorageAdapterConfig{KeyPrefix: "test:"})
+	adapter, err := NewStorageAdapter(mock, StorageAdapterConfig{KeyPrefix: "test:"})
+	zhtest.AssertNoError(t, err)
 	ctx := context.Background()
 
 	t.Run("token is revoked", func(t *testing.T) {
@@ -224,7 +229,8 @@ func TestStorageAdapter_IsRevoked(t *testing.T) {
 func TestStorageAdapter_IsRevokedError(t *testing.T) {
 	store := newFailingMockStorage()
 	store.getErr = errors.New("storage unavailable")
-	adapter := NewStorageAdapter(store, StorageAdapterConfig{KeyPrefix: "test:"})
+	adapter, err := NewStorageAdapter(store, StorageAdapterConfig{KeyPrefix: "test:"})
+	zhtest.AssertNoError(t, err)
 
 	revoked, err := adapter.IsRevoked(context.Background(), "token-123")
 	zhtest.AssertFalse(t, revoked)
@@ -233,14 +239,16 @@ func TestStorageAdapter_IsRevokedError(t *testing.T) {
 
 func TestStorageAdapter_Close(t *testing.T) {
 	mock := newMockStorage()
-	adapter := NewStorageAdapter(mock)
+	adapter, err := NewStorageAdapter(mock)
+	zhtest.AssertNoError(t, err)
 
-	err := adapter.Close()
+	err = adapter.Close()
 	zhtest.AssertNoError(t, err)
 }
 
 func TestStorageAdapter_ConsumeUnsupported(t *testing.T) {
-	adapter := NewStorageAdapter(newMockStorage())
+	adapter, err := NewStorageAdapter(newMockStorage())
+	zhtest.AssertNoError(t, err)
 	consumer := adapter.(*StorageAdapter)
 
 	consumed, err := consumer.Consume(context.Background(), "token-123", time.Minute)
@@ -437,11 +445,12 @@ func TestConsumingStoreAdapter(t *testing.T) {
 
 func TestStorageAdapter_Integration(t *testing.T) {
 	mock := newMockStorage()
-	adapter := NewStorageAdapter(mock)
+	adapter, err := NewStorageAdapter(mock)
+	zhtest.AssertNoError(t, err)
 	ctx := context.Background()
 
 	// Full flow: revoke and check
-	err := adapter.Revoke(ctx, "refresh-token-1", time.Hour)
+	err = adapter.Revoke(ctx, "refresh-token-1", time.Hour)
 	zhtest.AssertNoError(t, err)
 
 	revoked, err := adapter.IsRevoked(ctx, "refresh-token-1")

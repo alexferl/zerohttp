@@ -809,6 +809,10 @@ func (e *errorStore) Set(ctx context.Context, key string, record Record, ttl tim
 	return nil
 }
 
+func (e *errorStore) Delete(context.Context, string) error {
+	return nil
+}
+
 func (e *errorStore) Lock(ctx context.Context, key string) (storage.LockToken, bool, error) {
 	if e.failLock {
 		return "", false, errors.New("store lock error")

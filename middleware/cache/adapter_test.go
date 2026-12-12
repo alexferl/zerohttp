@@ -2,9 +2,11 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"go.zerohttp.dev/zerohttp/v2/storage"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
@@ -44,15 +46,24 @@ func (m *mockStorage) Close() error {
 
 func TestNewStorageAdapter(t *testing.T) {
 	s := newMockStorage()
-	adapter := NewStorageAdapter(s)
+	adapter, err := NewStorageAdapter(s)
 
+	zhtest.AssertNoError(t, err)
 	zhtest.AssertNotNil(t, adapter)
+}
+
+func TestNewStorageAdapter_NilStorage(t *testing.T) {
+	adapter, err := NewStorageAdapter(nil)
+	zhtest.AssertError(t, err)
+	zhtest.AssertNil(t, adapter)
+	zhtest.AssertTrue(t, errors.Is(err, storage.ErrNilStorage))
 }
 
 func TestStorageAdapter_Get(t *testing.T) {
 	ctx := context.Background()
 	s := newMockStorage()
-	adapter := NewStorageAdapter(s)
+	adapter, err := NewStorageAdapter(s)
+	zhtest.AssertNoError(t, err)
 
 	t.Run("not found", func(t *testing.T) {
 		rec, found, err := adapter.Get(ctx, "missing")
@@ -88,7 +99,8 @@ func TestStorageAdapter_Get(t *testing.T) {
 func TestStorageAdapter_Set(t *testing.T) {
 	ctx := context.Background()
 	s := newMockStorage()
-	adapter := NewStorageAdapter(s)
+	adapter, err := NewStorageAdapter(s)
+	zhtest.AssertNoError(t, err)
 
 	rec := Record{
 		StatusCode: 201,
@@ -113,7 +125,8 @@ func TestStorageAdapter_Set(t *testing.T) {
 func TestStorageAdapter_Delete(t *testing.T) {
 	ctx := context.Background()
 	s := newMockStorage()
-	adapter := NewStorageAdapter(s)
+	adapter, err := NewStorageAdapter(s)
+	zhtest.AssertNoError(t, err)
 
 	// Store something first (with prefix that adapter will use)
 	s.data["cache:test"] = []byte("value")
@@ -129,7 +142,8 @@ func TestStorageAdapter_Delete(t *testing.T) {
 
 func TestStorageAdapter_Close(t *testing.T) {
 	s := newMockStorage()
-	adapter := NewStorageAdapter(s)
+	adapter, err := NewStorageAdapter(s)
+	zhtest.AssertNoError(t, err)
 
 	// Type assert to access Close method
 	sa, ok := adapter.(*StorageAdapter)
@@ -158,14 +172,11 @@ func TestNewStorageAdapter_WithConfig(t *testing.T) {
 	cfg := StorageAdapterConfig{
 		Codec: mockCodec{},
 	}
-	adapter := NewStorageAdapter(s, cfg)
+	adapter, err := NewStorageAdapter(s, cfg)
+	zhtest.AssertNoError(t, err)
 
-	// Type assert to check codec was set
-	sa, ok := adapter.(*StorageAdapter)
-	zhtest.AssertTrue(t, ok)
-
-	_, ok = sa.codec.(mockCodec)
-	zhtest.AssertTrue(t, ok)
+	zhtest.AssertNoError(t, adapter.Set(context.Background(), "key", Record{StatusCode: 200}, time.Minute))
+	zhtest.AssertEqual(t, "MOCK:", string(s.data["cache:key"]))
 }
 
 func TestStorageAdapter_CustomCodec(t *testing.T) {
@@ -174,7 +185,8 @@ func TestStorageAdapter_CustomCodec(t *testing.T) {
 	cfg := StorageAdapterConfig{
 		Codec: mockCodec{},
 	}
-	adapter := NewStorageAdapter(s, cfg)
+	adapter, err := NewStorageAdapter(s, cfg)
+	zhtest.AssertNoError(t, err)
 
 	// Store via adapter - should use custom codec
 	rec := Record{StatusCode: 200, Body: []byte("test")}
@@ -192,7 +204,8 @@ func TestStorageAdapter_CustomCodec(t *testing.T) {
 
 func TestStorageAdapter_StoredAt(t *testing.T) {
 	ctx := context.Background()
-	adapter := NewStorageAdapter(newMockStorage())
+	adapter, err := NewStorageAdapter(newMockStorage())
+	zhtest.AssertNoError(t, err)
 
 	storedAt := time.Now().UTC()
 	record := Record{

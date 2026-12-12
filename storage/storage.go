@@ -10,6 +10,10 @@ import (
 // storage backend does not implement storage.Locker.
 var ErrLockNotSupported = errors.New("storage: locking not supported by backend")
 
+// ErrNilStorage is returned by adapter constructors when the storage backend
+// is nil.
+var ErrNilStorage = errors.New("storage: nil storage backend")
+
 // ErrLockNotHeld is returned by Locker.Unlock when the lease token does not
 // match the current holder. This happens when the lease expired and another
 // caller acquired the lock, or when the caller passes a token it did not
@@ -22,6 +26,19 @@ var ErrLockNotHeld = errors.New("storage: lock not held by token")
 // Locker.Unlock and must not parse or construct one. The zero value is
 // reserved for "lock not acquired".
 type LockToken string
+
+// Closer is the lifecycle contract shared by storage backends and the
+// middleware stores that wrap them. The caller that created the resource owns
+// it and calls Close once, after in-flight operations. Middleware never calls
+// Close on a store it did not create.
+type Closer interface {
+	// Close releases resources associated with the resource.
+	// Returns an error if the close operation fails.
+	//
+	// The caller that created the resource calls Close once, after in-flight
+	// operations. No other method may be called afterwards.
+	Close() error
+}
 
 // Storage is the low-level key-value interface for storage backends.
 // Users implement this interface to provide their own storage (Redis, PostgreSQL, etc.)
@@ -49,12 +66,7 @@ type Storage interface {
 	// Returns an error if the operation fails.
 	Delete(ctx context.Context, key string) error
 
-	// Close releases resources associated with the storage.
-	// Returns an error if the close operation fails.
-	//
-	// The caller that created the storage calls Close once, after in-flight
-	// operations. No other method may be called afterwards.
-	Close() error
+	Closer
 }
 
 // Locker is an optional interface for Storage implementations that support

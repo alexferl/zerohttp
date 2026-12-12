@@ -122,3 +122,5 @@ func (c *MemoryStore) Delete(_ context.Context, key string) error {
 func (c *MemoryStore) Close() error {
 	return nil
 }
+
+var _ Store = (*MemoryStore)(nil)

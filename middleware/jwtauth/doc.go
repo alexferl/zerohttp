@@ -39,7 +39,10 @@
 //
 //	// Share storage between idempotency, cache, and jwtauth
 //	redisStorage := storage.NewRedisStorage(redisClient, storage.RedisStorageConfig{})
-//	revocationStore := jwtauth.NewStorageAdapter(redisStorage)
+//	revocationStore, err := jwtauth.NewStorageAdapter(redisStorage)
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
 //	myStore := &myStoreImpl{RevocationStore: revocationStore}
 //
 // GenerateAccessToken and GenerateRefreshToken add a random jti and exp when

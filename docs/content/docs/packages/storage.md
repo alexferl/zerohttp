@@ -160,12 +160,19 @@ Each middleware serializes its own record type on top of `storage.Storage`:
 | `idempotency` | `idempotency.NewStorageAdapter(store)` | `Storage` and `Locker` |
 | `jwtauth` | `jwtauth.NewStorageAdapter(store)` | `Storage` |
 
+Every adapter constructor returns `(Store, error)`. Check the error before
+using the adapter.
+
 ```go
 store := NewRedisStorage(client)
 
 app := zh.New()
+cacheStore, err := cache.NewStorageAdapter(store)
+if err != nil {
+    log.Fatal(err)
+}
 app.Use(cache.New(cache.Config{
-    Store: cache.NewStorageAdapter(store),
+    Store: cacheStore,
 }))
 ```
 

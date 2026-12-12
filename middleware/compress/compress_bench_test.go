@@ -57,7 +57,7 @@ func BenchmarkCompress_PoolEfficiency(b *testing.B) {
 	content := []byte(strings.Repeat("Test content for compression pooling. ", 50))
 
 	// Create compressor with pooling (default)
-	pooledCompressor := NewCompressor(5, "text/plain")
+	pooledCompressor := NewCompressor(Config{Level: 5, Types: []string{"text/plain"}})
 
 	b.Run("WithPooling", func(b *testing.B) {
 		handler := pooledCompressor.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +87,7 @@ func BenchmarkCompress_PoolEfficiency(b *testing.B) {
 
 		for b.Loop() {
 			// Create new compressor each iteration (simulates no pooling)
-			compressor := NewCompressor(5, "text/plain")
+			compressor := NewCompressor(Config{Level: 5, Types: []string{"text/plain"}})
 			handler := compressor.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
 				_, _ = w.Write(content)
@@ -119,7 +119,7 @@ func BenchmarkCompress_ContentTypeMatching(b *testing.B) {
 
 	for _, tc := range testCases {
 		b.Run(tc.name, func(b *testing.B) {
-			compressor := NewCompressor(5, tc.types...)
+			compressor := NewCompressor(Config{Level: 5, Types: tc.types})
 
 			handler := compressor.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
@@ -148,7 +148,7 @@ func BenchmarkCompress_CompressionLevels(b *testing.B) {
 
 	for _, level := range levels {
 		b.Run(fmt.Sprintf("Level%d", level), func(b *testing.B) {
-			compressor := NewCompressor(level, "text/plain")
+			compressor := NewCompressor(Config{Level: level, Types: []string{"text/plain"}})
 
 			handler := compressor.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
@@ -352,7 +352,7 @@ func BenchmarkCompress_ResponseWriterWrapping(b *testing.B) {
 	content := []byte(strings.Repeat("Test content. ", 20))
 
 	b.Run("WithCompression", func(b *testing.B) {
-		compressor := NewCompressor(5, "text/plain")
+		compressor := NewCompressor(Config{Level: 5, Types: []string{"text/plain"}})
 
 		handler := compressor.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
@@ -372,7 +372,7 @@ func BenchmarkCompress_ResponseWriterWrapping(b *testing.B) {
 	})
 
 	b.Run("WithoutCompression", func(b *testing.B) {
-		compressor := NewCompressor(5, "text/html") // Different type than response
+		compressor := NewCompressor(Config{Level: 5, Types: []string{"text/html"}}) // Different type than response
 
 		handler := compressor.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
@@ -397,7 +397,7 @@ func BenchmarkCompress_Decompression(b *testing.B) {
 	content := []byte(strings.Repeat("This is test content for compression and decompression. ", 100))
 
 	b.Run("Gzip_Decompress", func(b *testing.B) {
-		compressor := NewCompressor(5, "text/plain")
+		compressor := NewCompressor(Config{Level: 5, Types: []string{"text/plain"}})
 
 		// First, compress the content
 		compressed := httptest.NewRecorder()
@@ -424,7 +424,7 @@ func BenchmarkCompress_Decompression(b *testing.B) {
 	})
 
 	b.Run("Deflate_Decompress", func(b *testing.B) {
-		compressor := NewCompressor(5, "text/plain")
+		compressor := NewCompressor(Config{Level: 5, Types: []string{"text/plain"}})
 		compressor.algorithms[Gzip] = false // Disable gzip
 
 		// First, compress the content
