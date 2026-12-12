@@ -3,7 +3,6 @@ package ratelimit
 import (
 	"context"
 	"fmt"
-	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -272,33 +271,32 @@ func BenchmarkInMemoryStore_AllAlgorithms_Concurrent(b *testing.B) {
 	}
 }
 
-// Benchmark evictOldest function directly to measure eviction performance
+// BenchmarkEvictOldest measures O(1) eviction from a full table.
 func BenchmarkEvictOldest(b *testing.B) {
 	sizes := []int{100, 1000, 10000}
 
 	for _, size := range sizes {
 		b.Run(fmt.Sprintf("Size%d", size), func(b *testing.B) {
-			// Create a map with entries
-			entries := make(map[string]*bucketEntry, size)
 			baseTime := time.Now()
-
+			table := newEntryTable[*bucketEntry]()
 			for i := range size {
-				key := fmt.Sprintf("key-%d", i)
-				entries[key] = &bucketEntry{
+				table.add(fmt.Sprintf("key-%d", i), &bucketEntry{
 					tokens:     10,
 					capacity:   10,
 					lastAccess: baseTime.Add(time.Duration(i) * time.Millisecond),
-				}
+				})
 			}
 
 			b.ReportAllocs()
 			b.ResetTimer()
 
-			for b.Loop() {
-				// Make a copy since evictOldest modifies the map
-				entriesCopy := make(map[string]*bucketEntry, len(entries))
-				maps.Copy(entriesCopy, entries)
-				evictOldest(entriesCopy)
+			for i := 0; b.Loop(); i++ {
+				table.evictOldest()
+				table.add(fmt.Sprintf("new-%d", i), &bucketEntry{
+					tokens:     10,
+					capacity:   10,
+					lastAccess: baseTime,
+				})
 			}
 		})
 	}

@@ -175,11 +175,12 @@ func TestRateLimitHeaders(t *testing.T) {
 
 	zhtest.AssertWith(t, w).
 		Status(http.StatusOK).
-		Header("RateLimit-Limit", "5").
-		HeaderExists("RateLimit-Remaining").
-		HeaderExists("RateLimit-Reset").
-		Header("RateLimit-Policy", `"default";q=5;w=60`).
-		HeaderNotExists("X-RateLimit-Limit")
+		Header(httpx.HeaderRateLimitPolicy, `"default";q=5;w=60`).
+		Header(httpx.HeaderRateLimit, `"default";a=4;w=60`).
+		HeaderNotExists(httpx.HeaderRateLimitLimit).
+		HeaderNotExists(httpx.HeaderRateLimitRemaining).
+		HeaderNotExists(httpx.HeaderRateLimitReset).
+		HeaderNotExists(httpx.HeaderXRateLimitLimit)
 }
 
 func TestRateLimitLegacyHeaders(t *testing.T) {
@@ -201,7 +202,8 @@ func TestRateLimitLegacyHeaders(t *testing.T) {
 		HeaderExists("X-RateLimit-Remaining").
 		HeaderExists("X-RateLimit-Reset").
 		Header("X-RateLimit-Window", "1m0s").
-		HeaderNotExists("RateLimit-Limit")
+		HeaderNotExists(httpx.HeaderRateLimitPolicy).
+		HeaderNotExists(httpx.HeaderRateLimit)
 }
 
 func TestRateLimitNoHeaders(t *testing.T) {
@@ -221,10 +223,11 @@ func TestRateLimitNoHeaders(t *testing.T) {
 		"X-RateLimit-Limit",
 		"X-RateLimit-Remaining",
 		"X-RateLimit-Reset",
-		"RateLimit-Limit",
-		"RateLimit-Remaining",
-		"RateLimit-Reset",
-		"RateLimit-Policy",
+		httpx.HeaderRateLimit,
+		httpx.HeaderRateLimitPolicy,
+		httpx.HeaderRateLimitLimit,
+		httpx.HeaderRateLimitRemaining,
+		httpx.HeaderRateLimitReset,
 	} {
 		zhtest.AssertWith(t, w).HeaderNotExists(hdr)
 	}
@@ -717,15 +720,12 @@ func TestRateLimitStandardHeaders(t *testing.T) {
 
 	zhtest.AssertWith(t, w).
 		Status(http.StatusOK).
-		Header(httpx.HeaderRateLimitLimit, "5").
-		HeaderExists(httpx.HeaderRateLimitRemaining).
-		HeaderExists(httpx.HeaderRateLimitReset).
 		Header(httpx.HeaderRateLimitPolicy, `"default";q=5;w=60`).
+		Header(httpx.HeaderRateLimit, `"default";a=4;w=60`).
+		HeaderNotExists(httpx.HeaderRateLimitLimit).
+		HeaderNotExists(httpx.HeaderRateLimitRemaining).
+		HeaderNotExists(httpx.HeaderRateLimitReset).
 		HeaderNotExists(httpx.HeaderXRateLimitLimit)
-
-	reset, err := strconv.Atoi(w.Header().Get(httpx.HeaderRateLimitReset))
-	zhtest.AssertNoError(t, err)
-	zhtest.AssertTrue(t, reset >= 0 && reset <= 60)
 }
 
 func TestRateLimitBothHeaderStyles(t *testing.T) {
@@ -744,8 +744,11 @@ func TestRateLimitBothHeaderStyles(t *testing.T) {
 
 	zhtest.AssertWith(t, w).
 		Header(httpx.HeaderXRateLimitLimit, "5").
-		Header(httpx.HeaderRateLimitLimit, "5").
-		Header(httpx.HeaderRateLimitPolicy, `"default";q=5;w=60`)
+		Header(httpx.HeaderRateLimitPolicy, `"default";q=5;w=60`).
+		Header(httpx.HeaderRateLimit, `"default";a=4;w=60`).
+		HeaderNotExists(httpx.HeaderRateLimitLimit).
+		HeaderNotExists(httpx.HeaderRateLimitRemaining).
+		HeaderNotExists(httpx.HeaderRateLimitReset)
 }
 
 func TestRateLimitStandardHeadersDisabled(t *testing.T) {
@@ -763,10 +766,11 @@ func TestRateLimitStandardHeadersDisabled(t *testing.T) {
 	w := zhtest.Serve(handler, req)
 
 	for _, header := range []string{
+		httpx.HeaderRateLimit,
+		httpx.HeaderRateLimitPolicy,
 		httpx.HeaderRateLimitLimit,
 		httpx.HeaderRateLimitRemaining,
 		httpx.HeaderRateLimitReset,
-		httpx.HeaderRateLimitPolicy,
 		httpx.HeaderXRateLimitLimit,
 	} {
 		zhtest.AssertWith(t, w).HeaderNotExists(header)
@@ -788,7 +792,9 @@ func TestRateLimitUnknownHeaderStyleFallsBackToStandard(t *testing.T) {
 	w := zhtest.Serve(handler, req)
 
 	zhtest.AssertWith(t, w).
-		HeaderExists(httpx.HeaderRateLimitLimit).
+		HeaderExists(httpx.HeaderRateLimitPolicy).
+		HeaderExists(httpx.HeaderRateLimit).
+		HeaderNotExists(httpx.HeaderRateLimitLimit).
 		HeaderNotExists(httpx.HeaderXRateLimitLimit)
 }
 
@@ -798,9 +804,11 @@ func TestPolicyValue(t *testing.T) {
 	zhtest.AssertEqual(t, `"my \"policy\"";q=1;w=60`, policyValue(`my "policy"`, 1, time.Minute))
 }
 
-func TestResetSeconds(t *testing.T) {
-	zhtest.AssertEqual(t, int64(0), resetSeconds(time.Now().Add(-time.Second)))
-	zhtest.AssertTrue(t, resetSeconds(time.Now().Add(time.Minute)) > 0)
+func TestQuotaValue(t *testing.T) {
+	zhtest.AssertEqual(t, `"default";a=100;w=60`, quotaValue("", 100, time.Minute))
+	zhtest.AssertEqual(t, `"api";a=0;w=1`, quotaValue("api", 0, 0))
+	zhtest.AssertEqual(t, `"api";a=0;w=1`, quotaValue("api", -5, 0))
+	zhtest.AssertEqual(t, `"my \"policy\"";a=1;w=60`, quotaValue(`my "policy"`, 1, time.Minute))
 }
 
 func TestRateLimit_InvalidConfigPanics(t *testing.T) {
@@ -848,7 +856,7 @@ func TestRateLimit_StoreErrorFailsClosed(t *testing.T) {
 		IsProblemDetail().
 		ProblemDetailDetail("The rate limit store is unavailable")
 	zhtest.AssertWith(t, rec).HeaderNotExists(httpx.HeaderRetryAfter)
-	zhtest.AssertWith(t, rec).HeaderNotExists(httpx.HeaderRateLimitLimit)
+	zhtest.AssertWith(t, rec).HeaderNotExists(httpx.HeaderRateLimitPolicy)
 }
 
 func TestRateLimit_StoreErrorFailsOpen(t *testing.T) {
@@ -872,7 +880,7 @@ func TestRateLimit_StoreErrorFailsOpen(t *testing.T) {
 
 	zhtest.AssertTrue(t, nextCalled)
 	zhtest.AssertWith(t, rec).Status(http.StatusOK)
-	zhtest.AssertWith(t, rec).HeaderNotExists(httpx.HeaderRateLimitLimit)
+	zhtest.AssertWith(t, rec).HeaderNotExists(httpx.HeaderRateLimitPolicy)
 }
 
 func TestRateLimit_StoreReceivesLimit(t *testing.T) {
@@ -1009,13 +1017,13 @@ func TestRateLimit_SSEHeadersSkipped(t *testing.T) {
 	sseReq.Header.Set(httpx.HeaderAccept, "text/event-stream;q=0.9")
 	sseRec := httptest.NewRecorder()
 	handler.ServeHTTP(sseRec, sseReq)
-	zhtest.AssertWith(t, sseRec).HeaderNotExists(httpx.HeaderRateLimitLimit)
+	zhtest.AssertWith(t, sseRec).HeaderNotExists(httpx.HeaderRateLimitPolicy)
 
 	wildcardReq := httptest.NewRequest(http.MethodGet, "/test", nil)
 	wildcardReq.Header.Set(httpx.HeaderAccept, "*/*")
 	wildcardRec := httptest.NewRecorder()
 	handler.ServeHTTP(wildcardRec, wildcardReq)
-	zhtest.AssertWith(t, wildcardRec).HeaderExists(httpx.HeaderRateLimitLimit)
+	zhtest.AssertWith(t, wildcardRec).HeaderExists(httpx.HeaderRateLimitPolicy)
 }
 
 func TestMetricKeyNamer(t *testing.T) {

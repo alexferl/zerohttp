@@ -4,7 +4,8 @@ weight: 240
 ---
 
 The `ratelimit` middleware limits requests per client using a token bucket,
-sliding window, or fixed window. The `RateLimit-*` headers follow the
+sliding window, or fixed window. The `RateLimit` and `RateLimit-Policy`
+headers follow the current
 [IETF RateLimit draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/).
 
 ```go
@@ -60,12 +61,19 @@ denial. Set `FailOpen` to serve the request when the store is unavailable.
 
 ## Headers
 
-`RateLimit-*` headers are sent by default. Choose the style with `HeaderStyle`:
+Standard headers are sent by default. Choose the style with `HeaderStyle`:
 
-- `ratelimit.HeaderStyleStandard`: `RateLimit-Limit`, `RateLimit-Remaining`,
-  `RateLimit-Reset`
+- `ratelimit.HeaderStyleStandard`: `RateLimit-Policy` (for example
+  `"default";q=100;w=60`) and `RateLimit` (for example
+  `"default";a=95;w=60`). `q` is the quota, `a` is the quota available when
+  the response was generated, and `w` is the window in seconds.
 - `ratelimit.HeaderStyleLegacy`: `X-RateLimit-*`
 - `ratelimit.HeaderStyleBoth`: both sets
+
+The fields from drafts before -07 (`RateLimit-Limit`, `RateLimit-Remaining`,
+and `RateLimit-Reset`) are not emitted, so a response never mixes two draft
+revisions. Use the legacy `X-RateLimit-*` headers if you need the older
+fields.
 
 Headers are skipped when the client explicitly accepts `text/event-stream`, so
 they do not interfere with SSE responses.

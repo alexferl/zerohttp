@@ -81,12 +81,14 @@
 //
 // # Headers
 //
-// Standard RateLimit-* headers are sent by default:
+// Standard headers from the current IETF rate limit draft are sent by default:
 //
-//	RateLimit-Limit: 100
-//	RateLimit-Remaining: 95
-//	RateLimit-Reset: 45
 //	RateLimit-Policy: "default";q=100;w=60
+//	RateLimit: "default";a=95;w=60
+//
+// q is the policy quota, a is the quota available when the response was
+// generated, and w is the window in seconds. The pre--07 fields
+// RateLimit-Limit, RateLimit-Remaining, and RateLimit-Reset are not emitted.
 //
 // Select a different style with HeaderStyle:
 //
@@ -96,9 +98,8 @@
 //	// Both header sets
 //	ratelimit.New(ratelimit.Config{HeaderStyle: ratelimit.HeaderStyleBoth})
 //
-// RateLimit-Reset is the number of seconds until the quota resets, while the
-// legacy X-RateLimit-Reset is a Unix timestamp. Denials include Retry-After
-// rounded up to at least one second. Rate limit headers are skipped when the
-// client explicitly accepts text/event-stream, so they do not interfere with
-// streaming responses.
+// The legacy X-RateLimit-Reset is a Unix timestamp. Denials include
+// Retry-After rounded up to at least one second. Rate limit headers are
+// skipped when the client explicitly accepts text/event-stream, so they do
+// not interfere with streaming responses.
 package ratelimit

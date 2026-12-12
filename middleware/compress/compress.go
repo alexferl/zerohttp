@@ -25,6 +25,9 @@ import (
 
 // Compressor represents a set of encoding configurations.
 type Compressor struct {
+	// mu guards the encoder maps and precedence list so SetEncoder can be
+	// called safely after Handler has been used.
+	mu sync.RWMutex
 	// The mapping of encoder names to encoder functions.
 	encoders map[string]EncoderFunc
 	// The mapping of pooled encoders to pools.
@@ -93,7 +96,8 @@ func NewCompressor(level int, types ...string) *Compressor {
 
 // SetEncoder can be used to set the implementation of a compression algorithm.
 // It panics when fn is nil or the encoder rejects the configured compression
-// level.
+// level. It is safe to call concurrently with Handler and with other calls to
+// SetEncoder.
 func (c *Compressor) SetEncoder(encoding string, fn EncoderFunc) {
 	encoding = strings.ToLower(encoding)
 	if encoding == "" {
@@ -103,29 +107,32 @@ func (c *Compressor) SetEncoder(encoding string, fn EncoderFunc) {
 		panic("attempted to set a nil encoder function")
 	}
 
-	delete(c.pooledEncoders, encoding)
-	delete(c.encoders, encoding)
-
 	encoder := fn(io.Discard, c.level)
 	if encoder == nil {
 		panic(fmt.Sprintf("middleware/compress: encoder %q rejected compression level %d", encoding, c.level))
 	}
-	if _, ok := encoder.(ioResetterWriter); ok {
-		pool := &sync.Pool{
+	_, pooled := encoder.(ioResetterWriter)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	delete(c.pooledEncoders, encoding)
+	delete(c.encoders, encoding)
+
+	if pooled {
+		c.pooledEncoders[encoding] = &sync.Pool{
 			New: func() any {
 				return fn(io.Discard, c.level)
 			},
 		}
-		c.pooledEncoders[encoding] = pool
-	}
-
-	if _, ok := c.pooledEncoders[encoding]; !ok {
+	} else {
 		c.encoders[encoding] = fn
 	}
 
 	for i, v := range c.encodingPrecedence {
 		if v == encoding {
 			c.encodingPrecedence = append(c.encodingPrecedence[:i], c.encodingPrecedence[i+1:]...)
+			break
 		}
 	}
 	c.encodingPrecedence = append([]string{encoding}, c.encodingPrecedence...)
@@ -281,6 +288,9 @@ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, strin
 		return nil, "", func() {}, true
 	}
 	prefs := parseAcceptEncoding(values)
+
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 
 	var (
 		bestName string
@@ -533,13 +543,14 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	compressor.excludedPaths = c.ExcludedPaths
 	compressor.includedPaths = c.IncludedPaths
 
-	// Set allowed algorithms and their precedence order
-	compressor.algorithms = make(map[Algorithm]bool)
-	compressor.algorithmOrder = make([]Algorithm, 0, len(c.Algorithms))
+	// Build the algorithm set and precedence order locally, then publish both
+	// under the compressor lock before the handler is returned.
+	algorithms := make(map[Algorithm]bool, len(c.Algorithms))
+	algorithmOrder := make([]Algorithm, 0, len(c.Algorithms))
 
 	// Process algorithms in order, registering encoders from providers or built-ins
 	for _, alg := range c.Algorithms {
-		compressor.algorithms[alg] = true
+		algorithms[alg] = true
 		algStr := strings.ToLower(string(alg))
 
 		// Try to get encoder from providers first
@@ -556,19 +567,24 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			compressor.SetEncoder(encoder.Encoding(), func(w io.Writer, level int) io.Writer {
 				return encoder.Encode(w, level)
 			})
-			compressor.algorithmOrder = append(compressor.algorithmOrder, alg)
+			algorithmOrder = append(algorithmOrder, alg)
 		} else {
 			// Built-in encoder
 			switch alg {
 			case Gzip:
 				compressor.SetEncoder(httpx.ContentEncodingGzip, encoderGzip)
-				compressor.algorithmOrder = append(compressor.algorithmOrder, alg)
+				algorithmOrder = append(algorithmOrder, alg)
 			case Deflate:
 				compressor.SetEncoder(httpx.ContentEncodingDeflate, encoderDeflate)
-				compressor.algorithmOrder = append(compressor.algorithmOrder, alg)
+				algorithmOrder = append(algorithmOrder, alg)
 			}
 		}
 	}
+
+	compressor.mu.Lock()
+	compressor.algorithms = algorithms
+	compressor.algorithmOrder = algorithmOrder
+	compressor.mu.Unlock()
 
 	return compressor.Handler
 }
