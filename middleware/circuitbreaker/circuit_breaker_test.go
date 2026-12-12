@@ -108,11 +108,7 @@ func TestCircuitBreaker_HalfOpenTransitionCountsProbe(t *testing.T) {
 }
 
 func TestCircuitBreaker_MaxKeysEviction(t *testing.T) {
-	cbm := &circuitBreakerMiddleware{
-		circuits: make(map[string]*circuit),
-		config:   DefaultConfig(),
-		maxKeys:  2,
-	}
+	cbm := NewBreaker(Config{MaxKeys: new(2)})
 
 	cbm.getCircuit("a")
 	cbm.getCircuit("b")
@@ -167,11 +163,7 @@ func TestCircuitBreaker_AbortHandlerPanicIsNotFailure(t *testing.T) {
 }
 
 func TestCircuitBreaker_EvictionPrefersClosedCircuits(t *testing.T) {
-	cbm := &circuitBreakerMiddleware{
-		circuits: make(map[string]*circuit),
-		config:   DefaultConfig(),
-		maxKeys:  2,
-	}
+	cbm := NewBreaker(Config{MaxKeys: new(2)})
 
 	a := cbm.getCircuit("a")
 	a.state = StateOpen
@@ -713,10 +705,7 @@ func TestCircuitBreaker_Metrics(t *testing.T) {
 }
 
 func TestCircuitBreaker_ConcurrentReset(t *testing.T) {
-	cbm := &circuitBreakerMiddleware{
-		circuits: make(map[string]*circuit),
-		config:   DefaultConfig(),
-	}
+	cbm := NewBreaker()
 
 	// Create some circuits in open state
 	for i := range 10 {
@@ -751,13 +740,10 @@ func TestCircuitBreaker_ConcurrentReset(t *testing.T) {
 }
 
 func TestCircuitBreaker_GetState(t *testing.T) {
-	cbm := &circuitBreakerMiddleware{
-		circuits: make(map[string]*circuit),
-		config: Config{
-			FailureThreshold: 3,
-			RecoveryTimeout:  100 * time.Millisecond,
-		},
-	}
+	cbm := NewBreaker(Config{
+		FailureThreshold: 3,
+		RecoveryTimeout:  100 * time.Millisecond,
+	})
 
 	// Test initial state (circuit doesn't exist yet)
 	zhtest.AssertEqual(t, StateClosed, cbm.GetState("/test"))
@@ -782,15 +768,12 @@ func TestCircuitBreaker_GetState(t *testing.T) {
 
 func TestCircuitBreaker_HalfOpenRequestLimit(t *testing.T) {
 	// Test that MaxHalfOpenRequests limits concurrent requests in half-open state
-	cbm := &circuitBreakerMiddleware{
-		circuits: make(map[string]*circuit),
-		config: Config{
-			FailureThreshold:    1,
-			RecoveryTimeout:     30 * time.Second,
-			SuccessThreshold:    10, // High threshold
-			MaxHalfOpenRequests: 2,
-		},
-	}
+	cbm := NewBreaker(Config{
+		FailureThreshold:    1,
+		RecoveryTimeout:     30 * time.Second,
+		SuccessThreshold:    10, // High threshold
+		MaxHalfOpenRequests: 2,
+	})
 
 	c := cbm.getCircuit("/test")
 
@@ -820,15 +803,12 @@ func TestCircuitBreaker_HalfOpenRequestLimit(t *testing.T) {
 
 func TestCircuitBreaker_HalfOpenRequestLimit_Default(t *testing.T) {
 	// Test that default MaxHalfOpenRequests is 1
-	cbm := &circuitBreakerMiddleware{
-		circuits: make(map[string]*circuit),
-		config: Config{
-			FailureThreshold:    1,
-			RecoveryTimeout:     30 * time.Second,
-			SuccessThreshold:    10,
-			MaxHalfOpenRequests: 1, // Default is 1
-		},
-	}
+	cbm := NewBreaker(Config{
+		FailureThreshold:    1,
+		RecoveryTimeout:     30 * time.Second,
+		SuccessThreshold:    10,
+		MaxHalfOpenRequests: 1, // Default is 1
+	})
 
 	c := cbm.getCircuit("/test")
 
@@ -851,4 +831,172 @@ func TestCircuitBreaker_HalfOpenRequestLimit_Default(t *testing.T) {
 
 	// Now another request should be allowed
 	zhtest.AssertTrue(t, c.admit().allowed)
+}
+
+func TestNewBreaker_RejectsInvalidConfig(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  Config
+	}{
+		{"negative failure threshold", Config{FailureThreshold: -1}},
+		{"negative recovery timeout", Config{RecoveryTimeout: -time.Second}},
+		{"negative success threshold", Config{SuccessThreshold: -1}},
+		{"negative max half-open requests", Config{MaxHalfOpenRequests: -1}},
+		{"negative max keys", Config{MaxKeys: new(-1)}},
+		{"open status below 400", Config{OpenStatusCode: http.StatusOK}},
+		{"open status above 599", Config{OpenStatusCode: 600}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			zhtest.AssertPanic(t, func() { _ = NewBreaker(tt.cfg) })
+		})
+	}
+}
+
+func TestCircuitBreaker_PathFilters(t *testing.T) {
+	handler := &circuitTestHandler{statusCode: http.StatusInternalServerError}
+
+	t.Run("excluded paths skip the breaker", func(t *testing.T) {
+		breaker := NewBreaker(Config{
+			FailureThreshold: 1,
+			ExcludedPaths:    []string{"/health"},
+		})
+		middleware := breaker.Handler(handler)
+
+		for range 2 {
+			w := zhtest.Serve(middleware, zhtest.NewRequest(http.MethodGet, "/health").Build())
+			zhtest.AssertWith(t, w).Status(http.StatusInternalServerError)
+		}
+		zhtest.AssertEqual(t, 0, len(breaker.circuits))
+
+		zhtest.AssertWith(t, zhtest.Serve(middleware, zhtest.NewRequest(http.MethodGet, "/api/users").Build())).
+			Status(http.StatusInternalServerError)
+		zhtest.AssertWith(t, zhtest.Serve(middleware, zhtest.NewRequest(http.MethodGet, "/api/users").Build())).
+			Status(http.StatusServiceUnavailable)
+		zhtest.AssertEqual(t, StateOpen, breaker.GetState("/api/users"))
+	})
+
+	t.Run("only included paths are protected", func(t *testing.T) {
+		breaker := NewBreaker(Config{
+			FailureThreshold: 1,
+			IncludedPaths:    []string{"/api/*"},
+		})
+		middleware := breaker.Handler(handler)
+
+		for range 2 {
+			w := zhtest.Serve(middleware, zhtest.NewRequest(http.MethodGet, "/health").Build())
+			zhtest.AssertWith(t, w).Status(http.StatusInternalServerError)
+		}
+		zhtest.AssertEqual(t, 0, len(breaker.circuits))
+
+		zhtest.AssertWith(t, zhtest.Serve(middleware, zhtest.NewRequest(http.MethodGet, "/api/users").Build())).
+			Status(http.StatusInternalServerError)
+		zhtest.AssertWith(t, zhtest.Serve(middleware, zhtest.NewRequest(http.MethodGet, "/api/users").Build())).
+			Status(http.StatusServiceUnavailable)
+	})
+}
+
+func TestRouteKeyExtractor(t *testing.T) {
+	resolve := func(r *http.Request) (string, bool) {
+		if r.URL.Path == "/users/42" {
+			return "/users/{id}", true
+		}
+		return "", false
+	}
+	extract := RouteKeyExtractor(resolve)
+
+	zhtest.AssertEqual(t, "/users/{id}", extract(zhtest.NewRequest(http.MethodGet, "/users/42").Build()))
+	zhtest.AssertEqual(t, "/not-found", extract(zhtest.NewRequest(http.MethodGet, "/not-found").Build()))
+
+	zhtest.AssertPanic(t, func() { _ = RouteKeyExtractor(nil) })
+}
+
+func TestMetricLabelNamer_BoundsLabels(t *testing.T) {
+	namer := newMetricLabelNamer()
+
+	first := namer.label("key-a")
+	zhtest.AssertEqual(t, 16, len(first))
+	zhtest.AssertNotEqual(t, "key-a", first)
+	zhtest.AssertEqual(t, first, namer.label("key-a"))
+	zhtest.AssertNotEqual(t, first, namer.label("key-b"))
+
+	for i := range metricLabelLimit {
+		namer.label(fmt.Sprintf("key-%d", i))
+	}
+	zhtest.AssertEqual(t, metricOtherLabel, namer.label("key-beyond-limit"))
+	zhtest.AssertEqual(t, metricOtherLabel, namer.label("another-key-beyond-limit"))
+}
+
+func TestCircuitBreaker_EvictionNeverDropsLiveCircuits(t *testing.T) {
+	breaker := NewBreaker(Config{MaxKeys: new(2)})
+
+	a := breaker.getCircuit("a")
+	a.mu.Lock()
+	a.state = StateOpen
+	a.lastFailureTime = time.Now()
+	a.mu.Unlock()
+
+	b := breaker.getCircuit("b")
+	b.mu.Lock()
+	b.state = StateHalfOpen
+	b.mu.Unlock()
+
+	// Both circuits are live, so a new key must not evict either one.
+	zhtest.AssertNil(t, breaker.getCircuit("c"))
+	zhtest.AssertEqual(t, 2, len(breaker.circuits))
+	zhtest.AssertEqual(t, StateOpen, breaker.GetState("a"))
+	zhtest.AssertEqual(t, StateHalfOpen, breaker.GetState("b"))
+
+	// Once a circuit is reset it becomes evictable, and the new key fits.
+	breaker.Reset("a")
+	zhtest.AssertNotNil(t, breaker.getCircuit("c"))
+	zhtest.AssertEqual(t, 2, len(breaker.circuits))
+	zhtest.AssertEqual(t, StateHalfOpen, breaker.GetState("b"))
+}
+
+func TestCircuitBreaker_EvictionSkipsInFlightRequests(t *testing.T) {
+	breaker := NewBreaker(Config{MaxKeys: new(2)})
+	reg := metrics.SafeRegistry(nil)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+
+	circA, admA := breaker.acquire("a")
+	zhtest.AssertNotNil(t, circA)
+	zhtest.AssertTrue(t, admA.allowed)
+
+	circB, admB := breaker.acquire("b")
+	zhtest.AssertNotNil(t, circB)
+	zhtest.AssertTrue(t, admB.allowed)
+
+	// Both closed circuits have requests in flight, so they are not evictable.
+	zhtest.AssertNil(t, breaker.getCircuit("c"))
+	zhtest.AssertEqual(t, 2, len(breaker.circuits))
+
+	circA.recordResult(req, http.StatusOK, reg, "a", admA)
+	circB.recordResult(req, http.StatusOK, reg, "b", admB)
+	breaker.markEvictable("a", circA)
+	breaker.markEvictable("b", circB)
+
+	// Once the requests complete, an idle closed circuit can be evicted.
+	zhtest.AssertNotNil(t, breaker.getCircuit("c"))
+	zhtest.AssertEqual(t, 2, len(breaker.circuits))
+}
+
+func TestCircuitBreaker_StateObservable(t *testing.T) {
+	handler := &circuitTestHandler{statusCode: http.StatusInternalServerError}
+	breaker := NewBreaker(Config{
+		FailureThreshold: 2,
+		RecoveryTimeout:  10 * time.Millisecond,
+		SuccessThreshold: 1,
+	})
+	middleware := breaker.Handler(handler)
+
+	zhtest.Serve(middleware, zhtest.NewRequest(http.MethodGet, "/test").Build())
+	zhtest.Serve(middleware, zhtest.NewRequest(http.MethodGet, "/test").Build())
+	zhtest.AssertEqual(t, StateOpen, breaker.GetState("/test"))
+
+	time.Sleep(20 * time.Millisecond)
+	handler.statusCode = http.StatusOK
+	zhtest.AssertWith(t, zhtest.Serve(middleware, zhtest.NewRequest(http.MethodGet, "/test").Build())).
+		Status(http.StatusOK)
+	zhtest.AssertEqual(t, StateClosed, breaker.GetState("/test"))
 }

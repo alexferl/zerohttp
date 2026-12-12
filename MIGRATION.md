@@ -486,6 +486,29 @@ SSE header suppression now parses the Accept header, so `text/event-stream`
 with parameters or non-zero quality is detected. Wildcards such as `*/*` do
 not suppress headers.
 
+### Circuit breaking
+
+`circuitbreaker.NewBreaker` exports a breaker whose per-key state can be
+observed with `GetState` and reset with `Reset`. `New` still returns a
+`func(http.Handler) http.Handler` and is now implemented on top of it.
+
+`MaxKeys` eviction no longer removes open or half-open circuits. Only closed
+circuits with no requests in flight are evicted; if the table is full of live
+circuits, a new key is rejected with the configured open status instead of
+silently resetting a tripped circuit.
+
+Circuit keys used as metric labels are hashed and capped at 1000 distinct
+values, with remaining keys mapped to `other`. Raw client-controlled paths no
+longer appear in metric labels.
+
+`RouteKeyExtractor` keys circuits by the resolved route pattern, such as
+`/users/{id}`, instead of the client-controlled path. Use it with the router's
+`RoutePattern` method to bound circuit and label cardinality.
+
+`Config` validates numeric thresholds, `MaxKeys`, and `OpenStatusCode` when the
+middleware is created. `ExcludedPaths` and `IncludedPaths` are supported, and
+setting both panics.
+
 ### OpenAPI generation
 
 `SchemaSet` now follows the actual `encoding/json` encoding. Types that

@@ -44,10 +44,7 @@ func BenchmarkCircuitBreaker_States(b *testing.B) {
 
 	for _, s := range states {
 		b.Run(s.name, func(b *testing.B) {
-			cbm := &circuitBreakerMiddleware{
-				circuits: make(map[string]*circuit),
-				config:   DefaultConfig(),
-			}
+			cbm := NewBreaker()
 
 			// Pre-create circuit in desired state
 			c := cbm.getCircuit("test-key")
@@ -141,10 +138,7 @@ func BenchmarkCircuitBreaker_RecordResult(b *testing.B) {
 
 	for _, s := range states {
 		b.Run(s.name, func(b *testing.B) {
-			cbm := &circuitBreakerMiddleware{
-				circuits: make(map[string]*circuit),
-				config:   DefaultConfig(),
-			}
+			cbm := NewBreaker()
 
 			c := cbm.getCircuit("test-key")
 			c.state = s.state
@@ -183,10 +177,7 @@ func BenchmarkCircuitBreaker_GetCircuit(b *testing.B) {
 
 	for _, s := range scenarios {
 		b.Run(s.name, func(b *testing.B) {
-			cbm := &circuitBreakerMiddleware{
-				circuits: make(map[string]*circuit),
-				config:   DefaultConfig(),
-			}
+			cbm := NewBreaker()
 
 			// Pre-populate circuits
 			keys := make([]string, s.numKeys)
@@ -271,12 +262,9 @@ func BenchmarkCircuitBreaker_HalfOpenLimiting(b *testing.B) {
 
 	for _, limit := range limits {
 		b.Run(fmt.Sprintf("Limit%d", limit), func(b *testing.B) {
-			cbm := &circuitBreakerMiddleware{
-				circuits: make(map[string]*circuit),
-				config: Config{
-					MaxHalfOpenRequests: limit,
-				},
-			}
+			cbm := NewBreaker(Config{
+				MaxHalfOpenRequests: limit,
+			})
 
 			c := cbm.getCircuit("test-key")
 			c.state = StateHalfOpen
@@ -325,10 +313,7 @@ func BenchmarkCircuitBreaker_StateTransition(b *testing.B) {
 			cfg := DefaultConfig()
 			cfg.FailureThreshold = 5
 			cfg.SuccessThreshold = 5
-			cbm := &circuitBreakerMiddleware{
-				circuits: make(map[string]*circuit),
-				config:   cfg,
-			}
+			cbm := NewBreaker(cfg)
 
 			c := cbm.getCircuit("test-key")
 			c.state = t.initialState
@@ -411,10 +396,7 @@ func BenchmarkCircuitBreaker_MultipleCircuits(b *testing.B) {
 
 	for _, count := range circuitCounts {
 		b.Run(fmt.Sprintf("Circuits%d", count), func(b *testing.B) {
-			cbm := &circuitBreakerMiddleware{
-				circuits: make(map[string]*circuit),
-				config:   DefaultConfig(),
-			}
+			cbm := NewBreaker()
 
 			// Pre-create circuits
 			keys := make([]string, count)
