@@ -99,7 +99,7 @@ const (
 type Config struct {
 	// ContentSecurityPolicy sets the `Content-Security-Policy` header.
 	// Use "{{nonce}}" placeholder to enable nonce generation (e.g., script-src 'nonce-{{nonce}}').
-	// Default: "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self';"
+	// Default: "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; frame-ancestors 'none'; form-action 'self';"
 	ContentSecurityPolicy string
 
 	// ContentSecurityPolicyReportOnly sets the policy in report-only mode.
@@ -183,7 +183,7 @@ type Config struct {
 // DefaultConfig returns the default values for security headers configuration.
 func DefaultConfig() Config {
 	return Config{
-		ContentSecurityPolicy:                "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self';",
+		ContentSecurityPolicy:                "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; frame-ancestors 'none'; form-action 'self';",
 		ContentSecurityPolicyNonceContextKey: CSPNonceContextKey,
 		CrossOriginEmbedderPolicy:            "require-corp",
 		CrossOriginOpenerPolicy:              "same-origin",

@@ -16,7 +16,7 @@ app.Use(securityheaders.New())
 
 | Field | Default | Description |
 |---|---|---|
-| `ContentSecurityPolicy` | "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self';" | ContentSecurityPolicy sets the `Content-Security-Policy` header. Use "{{nonce}}" placeholder to enable nonce generation (e.g., script-src 'nonce-{{nonce}}'). |
+| `ContentSecurityPolicy` | "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; frame-ancestors 'none'; form-action 'self';" | ContentSecurityPolicy sets the `Content-Security-Policy` header. Use "{{nonce}}" placeholder to enable nonce generation (e.g., script-src 'nonce-{{nonce}}'). |
 | `ContentSecurityPolicyReportOnly` | false | ContentSecurityPolicyReportOnly sets the policy in report-only mode. |
 | `ContentSecurityPolicyNonceEnabled` | false | ContentSecurityPolicyNonceEnabled generates a unique nonce per request when true. The nonce replaces "{{nonce}}" in the CSP header and is stored in context. |
 | `ContentSecurityPolicyNonceContextKey` | CSPNonceContextKey | ContentSecurityPolicyNonceContextKey overrides the default context key for storing the nonce. |

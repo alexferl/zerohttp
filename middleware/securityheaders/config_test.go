@@ -9,7 +9,7 @@ import (
 
 func TestSecurityHeadersConfig_DefaultValues(t *testing.T) {
 	cfg := DefaultConfig()
-	expectedCSP := "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self';"
+	expectedCSP := "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; frame-ancestors 'none'; form-action 'self';"
 	zhtest.AssertEqual(t, expectedCSP, cfg.ContentSecurityPolicy)
 	zhtest.AssertFalse(t, cfg.ContentSecurityPolicyReportOnly)
 	zhtest.AssertEqual(t, "require-corp", cfg.CrossOriginEmbedderPolicy)
