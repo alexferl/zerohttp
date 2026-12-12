@@ -2,6 +2,7 @@ package hmacauth
 
 import (
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -150,7 +151,8 @@ func TestHMACSigner_SetAllowUnsignedPayload(t *testing.T) {
 	body := `{"test":"data"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/test", strings.NewReader(body))
 
-	hash := signer.computeBodyHash(req)
+	hash, err := signer.computeBodyHash(req)
+	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, "UNSIGNED-PAYLOAD", hash)
 }
 
@@ -357,7 +359,8 @@ func TestHMACSigner_computeBodyHash(t *testing.T) {
 
 			req := httptest.NewRequest(http.MethodPost, "/api/test", strings.NewReader(tt.body))
 
-			hash := signer.computeBodyHash(req)
+			hash, err := signer.computeBodyHash(req)
+			zhtest.AssertNoError(t, err)
 
 			if tt.unsigned {
 				zhtest.AssertEqual(t, tt.expected, hash)
@@ -409,4 +412,37 @@ func TestHMACSigner_buildCanonicalQueryString(t *testing.T) {
 			zhtest.AssertEqual(t, tt.expected, result)
 		})
 	}
+}
+
+func TestHMACSigner_RejectsUnsupportedAlgorithm(t *testing.T) {
+	zhtest.AssertPanic(t, func() {
+		_ = NewSignerWithAlgorithm("key", "test-secret-that-is-32-bytes-long!!", HashAlgorithm("MD5"))
+	})
+}
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) {
+	return 0, errors.New("read failed")
+}
+
+func TestHMACSigner_BodyHashReadError(t *testing.T) {
+	signer := NewSigner("key", "test-secret-that-is-32-bytes-long!!")
+	req := httptest.NewRequest(http.MethodPost, "/", failingReader{})
+
+	err := signer.SignRequest(req)
+
+	zhtest.AssertError(t, err)
+	zhtest.AssertContains(t, err.Error(), "read request body")
+}
+
+func TestHMACSigner_BodyHashSizeLimit(t *testing.T) {
+	signer := NewSigner("key", "test-secret-that-is-32-bytes-long!!")
+	signer.SetMaxBodySize(4)
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("12345"))
+
+	err := signer.SignRequest(req)
+
+	zhtest.AssertError(t, err)
+	zhtest.AssertContains(t, err.Error(), "exceeds 4 bytes")
 }

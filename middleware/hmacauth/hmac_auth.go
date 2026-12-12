@@ -1,6 +1,7 @@
 package hmacauth
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -9,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"hash"
 	"io"
 	"net/http"
@@ -119,6 +121,9 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 	if c.Algorithm == "" {
 		c.Algorithm = SHA256
+	}
+	if !c.Algorithm.valid() {
+		panic(fmt.Sprintf("HMACAuth: unsupported algorithm %q", c.Algorithm))
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "HMACAuth")
@@ -300,6 +305,11 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				auditLogger(parsed.AccessKeyID, parsed.Timestamp, true, "")
 			}
 			reg.Counter("hmac_auth_requests_total", "result").WithLabelValues("valid").Inc()
+
+			// Do not leak the presigned credentials and signature to handlers.
+			if parsed.IsPresigned {
+				r.URL.RawQuery = query.Encode()
+			}
 
 			ctx := context.WithValue(r.Context(), AccessKeyIDContextKey, parsed.AccessKeyID)
 			next.ServeHTTP(w, r.WithContext(ctx))
@@ -509,8 +519,8 @@ func computeBodyHash(r *http.Request, algo HashAlgorithm, maxBodySize int64) (st
 		}
 
 		h.Write(body)
-		// Restore body for next handlers
-		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		// Restore body for next handlers without copying it through a string.
+		r.Body = io.NopCloser(bytes.NewReader(body))
 	}
 
 	return hex.EncodeToString(h.Sum(nil)), nil
