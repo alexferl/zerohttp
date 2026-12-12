@@ -3,6 +3,7 @@ package idempotency
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"net/http"
@@ -1166,4 +1167,64 @@ func TestIdempotency_EarlyHintsForwardedOnce(t *testing.T) {
 	zhtest.AssertEqual(t, http.StatusCreated, resp.status)
 	zhtest.AssertEqual(t, []int{http.StatusEarlyHints}, resp.oneXX)
 	zhtest.AssertEqual(t, "created", resp.body)
+}
+
+func TestIdempotencyCacheKeyIncludesHostAndQuery(t *testing.T) {
+	bodyHash := sha256.Sum256([]byte("body"))
+	newRequest := func(method, target string) *http.Request {
+		return httptest.NewRequest(method, target, nil)
+	}
+
+	base := idempotencyCacheKey("key", newRequest(http.MethodPost, "https://api.example.com/items?page=1"), bodyHash)
+	same := idempotencyCacheKey("key", newRequest(http.MethodPost, "https://api.example.com/items?page=1"), bodyHash)
+	otherQuery := idempotencyCacheKey("key", newRequest(http.MethodPost, "https://api.example.com/items?page=2"), bodyHash)
+	otherHost := idempotencyCacheKey("key", newRequest(http.MethodPost, "https://other.example.com/items?page=1"), bodyHash)
+	otherPath := idempotencyCacheKey("key", newRequest(http.MethodPost, "https://api.example.com/other?page=1"), bodyHash)
+	otherMethod := idempotencyCacheKey("key", newRequest(http.MethodPut, "https://api.example.com/items?page=1"), bodyHash)
+
+	zhtest.AssertEqual(t, base, same)
+	zhtest.AssertNotEqual(t, base, otherQuery)
+	zhtest.AssertNotEqual(t, base, otherHost)
+	zhtest.AssertNotEqual(t, base, otherPath)
+	zhtest.AssertNotEqual(t, base, otherMethod)
+}
+
+func TestIdempotencyKeyIncludesQueryAndHost(t *testing.T) {
+	t.Run("query string", func(t *testing.T) {
+		calls := 0
+		handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("ok"))
+		}))
+
+		for _, target := range []string{"/items?page=1", "/items?page=2"} {
+			req := httptest.NewRequest(http.MethodPost, target, strings.NewReader("body"))
+			req.Header.Set(httpx.HeaderIdempotencyKey, "same-key")
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+		}
+
+		zhtest.AssertEqual(t, 2, calls)
+	})
+
+	t.Run("host", func(t *testing.T) {
+		calls := 0
+		handler := New()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			w.WriteHeader(http.StatusOK)
+		}))
+
+		for _, host := range []string{"a.example.com", "b.example.com"} {
+			req := httptest.NewRequest(http.MethodPost, "/items", strings.NewReader("body"))
+			req.Host = host
+			req.Header.Set(httpx.HeaderIdempotencyKey, "same-key")
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+		}
+
+		zhtest.AssertEqual(t, 2, calls)
+	})
 }

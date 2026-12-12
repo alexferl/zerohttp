@@ -36,6 +36,21 @@ func TestLink_String(t *testing.T) {
 			link: Link{URI: "/styles.css", Rel: "preload", Params: []string{"", `as="style"`}},
 			want: `</styles.css>; rel="preload"; as="style"`,
 		},
+		{
+			name: "encodes URI delimiters and control characters",
+			link: Link{URI: "/a>b\r\nX-Evil: 1"},
+			want: `</a%3Eb%0D%0AX-Evil:%201>`,
+		},
+		{
+			name: "escapes quoted relation",
+			link: Link{URI: "/styles.css", Rel: `pre"load\test`},
+			want: `</styles.css>; rel="pre\"load\\test"`,
+		},
+		{
+			name: "sanitizes parameters",
+			link: Link{URI: "/styles.css", Params: []string{"as=\"style\"\r\nX-Evil: 1"}},
+			want: `</styles.css>; as="style" X-Evil: 1`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -43,6 +58,15 @@ func TestLink_String(t *testing.T) {
 			zhtest.AssertEqual(t, tt.want, tt.link.String())
 		})
 	}
+}
+
+func TestSendSanitizesRawLinks(t *testing.T) {
+	rr := httptest.NewRecorder()
+	Send(rr, "</a>\r\nX-Evil: 1")
+
+	got := rr.Header().Get(httpx.HeaderLink)
+	zhtest.AssertEqual(t, "</a> X-Evil: 1", got)
+	zhtest.AssertFalse(t, strings.ContainsAny(got, "\r\n"))
 }
 
 func TestSend(t *testing.T) {
