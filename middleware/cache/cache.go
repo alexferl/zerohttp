@@ -102,8 +102,8 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			respectOrigin:      respectOrigin,
 			cachePrivate:       cachePrivate,
 			cacheSetCookie:     cacheSetCookie,
-			group:              &singleflight.Group{},
-			backgroundGroup:    &singleflight.Group{},
+			group:              &singleflight.Group[singleflightResult]{},
+			backgroundGroup:    &singleflight.Group[singleflightResult]{},
 			generations:        make(map[string]uint64),
 		}
 		return http.HandlerFunc(m.serveHTTP)
@@ -127,8 +127,8 @@ type cacheMiddleware struct {
 	respectOrigin      bool
 	cachePrivate       bool
 	cacheSetCookie     bool
-	group              *singleflight.Group
-	backgroundGroup    *singleflight.Group
+	group              *singleflight.Group[singleflightResult]
+	backgroundGroup    *singleflight.Group[singleflightResult]
 	refreshing         sync.Map
 
 	// genMu guards generations, which detects stores that started before an
@@ -631,7 +631,7 @@ func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, base
 	}
 
 	var outcome fetchOutcome
-	v, err, leader := m.group.Do(sfKey, func() (any, error) {
+	v, err, leader := m.group.Do(r.Context(), sfKey, func() (singleflightResult, error) {
 		outcome = m.fetch(w, r, base, fallback)
 		return singleflightResult{
 			kind:  singleflightFetch,
@@ -639,6 +639,10 @@ func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, base
 		}, nil
 	})
 	if err != nil {
+		if r.Context().Err() != nil {
+			// This waiter gave up while another request was in flight.
+			return
+		}
 		// The leader panicked. Serve this request independently.
 		m.writeFetchOutcome(w, r, m.fetch(w, r, base, fallback))
 		return
@@ -650,13 +654,12 @@ func (m *cacheMiddleware) serveMiss(w http.ResponseWriter, r *http.Request, base
 		return
 	}
 
-	tagged, ok := v.(singleflightResult)
-	if !ok || tagged.kind != singleflightFetch {
+	if v.kind != singleflightFetch {
 		// The awaited call was a different operation. Serve independently.
 		m.writeFetchOutcome(w, r, m.fetch(w, r, base, fallback))
 		return
 	}
-	result := tagged.fetch
+	result := v.fetch
 	if result.stale != nil {
 		m.serveStaleOnError(w, r, *result.stale, result.fwdStatus, "stale")
 		return
@@ -764,7 +767,7 @@ func (m *cacheMiddleware) fetch(w http.ResponseWriter, r *http.Request, base str
 		return fetchOutcome{}
 	}
 
-	if recorder.hijacked {
+	if recorder.Hijacked {
 		return fetchOutcome{}
 	}
 
@@ -873,15 +876,15 @@ func (m *cacheMiddleware) refresh(r *http.Request, base, key string, record Reco
 		// foreground request can never join a refresh and observe its nil
 		// result. The outcome is discarded: a refresh updates storage only.
 		if m.respectOrigin && hasValidators(record) {
-			_, _, _ = m.backgroundGroup.Do(sfKey, func() (any, error) {
+			_, _, _ = m.backgroundGroup.Do(ctx, sfKey, func() (singleflightResult, error) {
 				m.doRevalidate(&discardWriter{}, req, base, key, record, "stale", false)
-				return nil, nil
+				return singleflightResult{}, nil
 			})
 			return
 		}
-		_, _, _ = m.backgroundGroup.Do(sfKey, func() (any, error) {
+		_, _, _ = m.backgroundGroup.Do(ctx, sfKey, func() (singleflightResult, error) {
 			m.fetch(&discardWriter{}, req, base, nil)
-			return nil, nil
+			return singleflightResult{}, nil
 		})
 	}()
 }
@@ -998,12 +1001,11 @@ type cacheResponseRecorder struct {
 	baseHeaders http.Header
 	// suppressBody drops the buffered body from HEAD responses.
 	suppressBody bool
-	hijacked     bool
 }
 
 // WriteHeader captures the status code and determines if response should be cached.
 func (c *cacheResponseRecorder) WriteHeader(statusCode int) {
-	if c.HasWritten || c.hijacked {
+	if c.HasWritten || c.Hijacked {
 		return
 	}
 	if rwutil.IsInformational(statusCode) {
@@ -1043,7 +1045,7 @@ func (c *cacheResponseRecorder) WriteHeader(statusCode int) {
 // free of http.ResponseWriter makes that relay explicit and avoids false-positive
 // XSS reports from taint analysis.
 func (c *cacheResponseRecorder) Write(p []byte) (int, error) {
-	if c.hijacked {
+	if c.Hijacked {
 		return io.Writer(c.ResponseWriter).Write(p)
 	}
 	// Once the buffer has been committed (Flush or overflow), write through
@@ -1073,7 +1075,7 @@ func (c *cacheResponseRecorder) ShouldCache() bool {
 // Finalize writes the buffered response to the underlying ResponseWriter.
 // etag is the computed ETag to add (if enabled and non-empty).
 func (c *cacheResponseRecorder) Finalize(etag, cacheControl string, enableETag, enableLastMod bool, lastModified time.Time) {
-	if c.hijacked || !c.Buffering {
+	if c.Hijacked || !c.Buffering {
 		return
 	}
 
@@ -1116,13 +1118,8 @@ func (c *cacheResponseRecorder) restoreHeaders() {
 	replaceHeaders(c.Header(), c.baseHeaders)
 }
 
-func (c *cacheResponseRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	c.hijacked = true
-	return c.ResponseBuffer.Hijack()
-}
-
 func (c *cacheResponseRecorder) Flush() {
-	if c.hijacked {
+	if c.Hijacked {
 		if flusher, ok := c.ResponseWriter.(http.Flusher); ok {
 			flusher.Flush()
 		}
