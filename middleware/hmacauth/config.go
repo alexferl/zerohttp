@@ -42,6 +42,11 @@ type Config struct {
 
 	// MaxSkew is the maximum allowed time difference between request timestamp
 	// and server time. Used for replay attack protection.
+	//
+	// The timestamp window is the only built-in replay protection: a request
+	// captured and replayed within MaxSkew + ClockSkewGrace is accepted. When
+	// replays must be rejected, keep the window small and add a shared nonce
+	// store at the application layer.
 	// Default: 5 minutes
 	MaxSkew time.Duration
 
@@ -53,7 +58,10 @@ type Config struct {
 	// Default: ["host", "x-timestamp"]
 	RequiredHeaders []string
 
-	// OptionalHeaders are headers that will be signed if present.
+	// OptionalHeaders are headers that must be covered by the signature when
+	// the request includes them. A request that sends one of these headers
+	// without listing it in SignedHeaders is rejected. Set to an empty slice to
+	// disable the check.
 	// Default: ["content-type"]
 	OptionalHeaders []string
 
@@ -107,6 +115,10 @@ type Config struct {
 	// the body hash. Requests with bodies larger than this will be rejected with
 	// 413 Payload Too Large unless AllowUnsignedPayload is true. A zero value
 	// uses the default; a negative value panics.
+	//
+	// The body must be buffered to verify its hash before the request is
+	// authenticated, so this limit also bounds the per-request pre-auth memory.
+	// Set it to the smallest size the API accepts.
 	// Default: 10MB
 	MaxBodySize int64
 }

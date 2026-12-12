@@ -1991,3 +1991,114 @@ func TestHMACAuth_PresignedURL_RemovesSignatureParams(t *testing.T) {
 		zhtest.AssertEqual(t, "", handlerQuery.Get(param))
 	}
 }
+
+func TestHMACAuth_UnsignedOptionalHeaderRejected(t *testing.T) {
+	const (
+		keyID  = "test-key"
+		secret = "test-secret-that-is-32-bytes-long!!"
+	)
+
+	newMiddleware := func(optionalHeaders []string) func(http.Handler) http.Handler {
+		return New(Config{
+			CredentialStore: func(string) []string { return []string{secret} },
+			OptionalHeaders: optionalHeaders,
+		})
+	}
+
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	t.Run("present but not signed is rejected", func(t *testing.T) {
+		signer := NewSigner(keyID, secret)
+		req := httptest.NewRequest(http.MethodPost, "/api/data", nil)
+		zhtest.AssertNoError(t, signer.SignRequest(req))
+
+		// Add a header the client did not sign.
+		req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+
+		rr := httptest.NewRecorder()
+		newMiddleware(nil)(okHandler).ServeHTTP(rr, req)
+		zhtest.AssertEqual(t, http.StatusUnauthorized, rr.Code)
+	})
+
+	t.Run("present and signed is accepted", func(t *testing.T) {
+		signer := NewSigner(keyID, secret)
+		req := httptest.NewRequest(http.MethodPost, "/api/data", nil)
+		req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+		zhtest.AssertNoError(t, signer.SignRequest(req))
+
+		rr := httptest.NewRecorder()
+		newMiddleware(nil)(okHandler).ServeHTTP(rr, req)
+		zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+	})
+
+	t.Run("absent is accepted", func(t *testing.T) {
+		signer := NewSigner(keyID, secret)
+		req := httptest.NewRequest(http.MethodGet, "/api/data", nil)
+		zhtest.AssertNoError(t, signer.SignRequest(req))
+
+		rr := httptest.NewRecorder()
+		newMiddleware(nil)(okHandler).ServeHTTP(rr, req)
+		zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+	})
+
+	t.Run("empty config disables the check", func(t *testing.T) {
+		signer := NewSigner(keyID, secret)
+		req := httptest.NewRequest(http.MethodPost, "/api/data", nil)
+		zhtest.AssertNoError(t, signer.SignRequest(req))
+		req.Header.Set(httpx.HeaderContentType, httpx.MIMEApplicationJSON)
+
+		rr := httptest.NewRecorder()
+		newMiddleware([]string{})(okHandler).ServeHTTP(rr, req)
+		zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+	})
+
+	t.Run("custom optional header must be signed", func(t *testing.T) {
+		signer := NewSigner(keyID, secret)
+		signer.SetHeadersToSign([]string{"host", "x-timestamp", "x-request-id"})
+		req := httptest.NewRequest(http.MethodGet, "/api/data", nil)
+		req.Header.Set("X-Request-Id", "abc-123")
+		zhtest.AssertNoError(t, signer.SignRequest(req))
+
+		rr := httptest.NewRecorder()
+		newMiddleware([]string{"X-Request-Id"})(okHandler).ServeHTTP(rr, req)
+		zhtest.AssertEqual(t, http.StatusOK, rr.Code)
+
+		unsigned := httptest.NewRequest(http.MethodGet, "/api/data", nil)
+		signer = NewSigner(keyID, secret)
+		zhtest.AssertNoError(t, signer.SignRequest(unsigned))
+		unsigned.Header.Set("X-Request-Id", "abc-123")
+
+		rr = httptest.NewRecorder()
+		newMiddleware([]string{"X-Request-Id"})(okHandler).ServeHTTP(rr, unsigned)
+		zhtest.AssertEqual(t, http.StatusUnauthorized, rr.Code)
+	})
+}
+
+func TestHMACAuth_ErrorValueIsCopied(t *testing.T) {
+	const secret = "test-secret-that-is-32-bytes-long!!"
+
+	var details []string
+	mw := New(Config{
+		CredentialStore: func(string) []string { return []string{secret} },
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request) {
+			if err := GetError(r); err != nil {
+				details = append(details, err.Detail)
+				err.Detail = "mutated by handler"
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+		},
+	})
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+
+	for range 2 {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/data", nil))
+		zhtest.AssertEqual(t, http.StatusUnauthorized, rr.Code)
+	}
+
+	zhtest.AssertEqual(t, 2, len(details))
+	zhtest.AssertEqual(t, "Request is missing the Authorization header", details[0])
+	zhtest.AssertEqual(t, "Request is missing the Authorization header", details[1])
+}

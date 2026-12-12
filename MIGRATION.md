@@ -921,6 +921,26 @@ The new `storage/storagetest` package provides `Run`, `RunLocker`,
 reference, used a plain delete for `Unlock`, or shared mutable state without
 locking need to be updated to pass the suite.
 
+### Basic, API key, and HMAC authentication
+
+`basicauth` now exposes the authenticated username through
+`basicauth.GetIdentity`, calls `OnSuccess` after the identity is in the request
+context, and routes failures through `ErrorHandler` with `basicauth.GetError`
+returning `ErrMissingCredentials` or `ErrInvalidCredentials`. The
+`WWW-Authenticate` challenge is set with `Set` instead of `Add`. Basic
+authentication sends credentials base64-encoded, so use it only over TLS;
+`Validator` takes precedence over `Credentials` when both are set.
+
+`apikeyauth.OnSuccess` now runs after the identity is placed in the request
+context, so `GetIdentity` works inside the callback. The identity's scope slice
+is still cloned per request, so handlers cannot mutate the shared compiled key.
+
+`hmacauth.OptionalHeaders` is now enforced: a request that sends one of the
+configured headers must include it in `SignedHeaders`, otherwise it is rejected
+with 401. Set the field to an empty slice to disable the check. The body is
+buffered before authentication to verify its hash; `MaxBodySize` bounds that
+memory.
+
 ### JWT authentication
 
 `jwtauth.Store` is now the composition of `Validator`, `Generator`, and
@@ -936,6 +956,16 @@ the non-atomic fallback.
 
 Tokens must carry an `exp` claim unless `AllowMissingExpiration` is enabled,
 and the built-in HS256 store always requires one.
+
+`jwtauth.New` panics when neither `Validator` nor `Store` is set, matching the
+other authentication middleware instead of returning a 401 on every request.
+`OnSuccess` now runs after the claims and token are placed in the request
+context, so `GetClaims` and `GetToken` work inside the callback. A custom
+`ErrorHandler` receives a copy of the failure, so mutating it cannot change
+later requests.
+
+`HS256Config.Secret` is removed. It was never read; pass the secret to
+`NewHS256Store`, `HS256Validator`, or `HS256Generator`.
 
 ### Request logging
 

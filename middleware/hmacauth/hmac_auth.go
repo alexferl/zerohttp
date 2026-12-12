@@ -63,6 +63,11 @@ var (
 		Status: http.StatusUnauthorized,
 		Detail: "Request is missing a required header for signature verification",
 	}
+	errUnsignedHeader = &AuthError{
+		Title:  "Unsigned Header",
+		Status: http.StatusUnauthorized,
+		Detail: "A header that must be signed is not covered by the signature",
+	}
 )
 
 type (
@@ -142,6 +147,13 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		requiredHeaders[i] = strings.ToLower(strings.TrimSpace(h))
 	}
 
+	optionalHeaders := make([]string, 0, len(c.OptionalHeaders))
+	for _, h := range c.OptionalHeaders {
+		if name := strings.ToLower(strings.TrimSpace(h)); name != "" {
+			optionalHeaders = append(optionalHeaders, name)
+		}
+	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			reg := metrics.SafeRegistry(metrics.GetRegistry(r.Context()))
@@ -199,6 +211,15 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			if hmacErr := validateRequiredHeaders(r, requiredHeaders, parsed.Headers, c.TimestampHeader, parsed.IsPresigned); hmacErr != nil {
 				if auditLogger != nil {
 					auditLogger(parsed.AccessKeyID, parsed.Timestamp, false, "missing_header")
+				}
+				reg.Counter("hmac_auth_requests_total", "result").WithLabelValues("invalid").Inc()
+				handleHMACError(w, r, hmacErr, errorHandler)
+				return
+			}
+
+			if hmacErr := validateOptionalHeaders(r, optionalHeaders, parsed.Headers); hmacErr != nil {
+				if auditLogger != nil {
+					auditLogger(parsed.AccessKeyID, parsed.Timestamp, false, "unsigned_header")
 				}
 				reg.Counter("hmac_auth_requests_total", "result").WithLabelValues("invalid").Inc()
 				handleHMACError(w, r, hmacErr, errorHandler)
@@ -509,13 +530,19 @@ func computeBodyHash(r *http.Request, algo HashAlgorithm, maxBodySize int64) (st
 	}
 
 	if r.Body != nil {
-		// Limit body read to maxBodySize + 1 to detect overflow
-		limitedReader := io.LimitReader(r.Body, maxBodySize+1)
-		body, err := io.ReadAll(limitedReader)
-		if err != nil {
+		// Limit body read to maxBodySize + 1 to detect overflow. When the
+		// length is known, preallocate at most 64 KiB so a false
+		// Content-Length cannot force a large allocation; larger bodies grow
+		// as they are read.
+		const maxBodyPrealloc = 64 << 10
+		var buf bytes.Buffer
+		if r.ContentLength > 0 && r.ContentLength <= maxBodySize {
+			buf.Grow(int(min(r.ContentLength, maxBodyPrealloc)))
+		}
+		if _, err := io.Copy(&buf, io.LimitReader(r.Body, maxBodySize+1)); err != nil {
 			return "", err
 		}
-
+		body := buf.Bytes()
 		if int64(len(body)) > maxBodySize {
 			return "", errors.New("request body too large")
 		}
@@ -549,8 +576,10 @@ func computeHMACSignature(secretKey, canonicalRequest string, algo HashAlgorithm
 
 // handleHMACError sends an error response
 func handleHMACError(w http.ResponseWriter, r *http.Request, hmacErr *AuthError, handler http.HandlerFunc) {
-	// Add error to context so custom handlers can access it
-	ctx := context.WithValue(r.Context(), ErrorContextKey, hmacErr)
+	// Store a copy so a custom handler cannot mutate the package-level error
+	// values shared by every request.
+	errCopy := *hmacErr
+	ctx := context.WithValue(r.Context(), ErrorContextKey, &errCopy)
 	r = r.WithContext(ctx)
 
 	if handler != nil {

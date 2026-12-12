@@ -132,14 +132,18 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
+			// Clone the scopes so a handler or OnSuccess callback cannot mutate
+			// the identity shared by every request that uses this key. Empty
+			// scopes clone to nil or an empty slice without allocating.
 			identity.Scopes = slices.Clone(identity.Scopes)
 			reg.Counter("api_key_auth_requests_total", "result").WithLabelValues("valid").Inc()
+
+			ctx := context.WithValue(r.Context(), IdentityContextKey, identity)
+			r = r.WithContext(ctx)
 			if c.OnSuccess != nil {
 				c.OnSuccess(r, identity)
 			}
-
-			ctx := context.WithValue(r.Context(), IdentityContextKey, identity)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			next.ServeHTTP(w, r)
 		})
 	}
 }

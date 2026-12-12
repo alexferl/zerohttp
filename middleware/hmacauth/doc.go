@@ -7,16 +7,26 @@
 //
 //	import "go.zerohttp.dev/zerohttp/v2/middleware/hmacauth"
 //
+//	secrets := map[string]string{"key-id-1": "secret-for-key-1"}
 //	app.Use(hmacauth.New(hmacauth.Config{
-//	    Secrets: map[string]string{
-//	        "key-id-1": "secret-for-key-1",
+//	    CredentialStore: func(accessKeyID string) []string {
+//	        if secret, ok := secrets[accessKeyID]; ok {
+//	            return []string{secret}
+//	        }
+//	        return nil
 //	    },
 //	}))
 //
 // # Signing Requests
 //
-// Clients sign requests using the SignRequest function:
+// Clients sign requests with a [Signer]:
 //
-//	sig := hmacauth.SignRequest(req, "key-id-1", "secret-for-key-1", nil)
-//	req.Header.Set("Authorization", sig.String())
+//	signer := hmacauth.NewSigner("key-id-1", "secret-for-key-1")
+//	err := signer.SignRequest(req)
+//
+// # Replay protection
+//
+// Requests are accepted inside the configured timestamp window. There is no
+// server-side nonce cache; applications that must reject replays add a shared
+// store at the application layer.
 package hmacauth
