@@ -409,6 +409,21 @@ request `Content-Type` values are rejected with 415.
 `contentencoding` always allows the `identity` coding, which means no
 transformation, even when `Encodings` is empty.
 
+`compress` now selects among supported algorithms using the client's
+Accept-Encoding quality values. A coding with `q=0` is a refusal, including
+every spelling of zero, and an exact refusal overrides a wildcard range. If the
+client refuses every supported coding and identity, the middleware responds
+with 406 Not Acceptable. `identity` is acceptable unless the client excludes it
+with `identity;q=0` or `*;q=0`.
+
+`Vary: Accept-Encoding` is present on every compressible response, not only on
+responses that were compressed. `deflate` now emits the zlib format (RFC 1950)
+instead of raw DEFLATE. Content types are matched case-insensitively and
+parameters are ignored, and 205 responses are no longer compressed.
+
+`New` and `NewCompressor` panic when an encoder rejects the compression level
+instead of silently disabling compression.
+
 ### OpenAPI generation
 
 `SchemaSet` now follows the actual `encoding/json` encoding. Types that

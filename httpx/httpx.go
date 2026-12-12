@@ -221,10 +221,11 @@ const (
 	CacheControlStaleWhileRevalidate = "stale-while-revalidate"
 	CacheControlStaleIfError         = "stale-if-error"
 
-	ContentEncodingGzip    = "gzip"
-	ContentEncodingDeflate = "deflate"
-	ContentEncodingBrotli  = "br"
-	ContentEncodingZstd    = "zstd"
+	ContentEncodingGzip     = "gzip"
+	ContentEncodingDeflate  = "deflate"
+	ContentEncodingBrotli   = "br"
+	ContentEncodingZstd     = "zstd"
+	ContentEncodingIdentity = "identity"
 
 	TransferEncodingChunked = "chunked"
 

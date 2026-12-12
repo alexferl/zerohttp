@@ -1,8 +1,8 @@
 package compress
 
 import (
-	"compress/flate"
 	"compress/gzip"
+	"compress/zlib"
 	"fmt"
 	"io"
 	"net/http"
@@ -445,7 +445,10 @@ func BenchmarkCompress_Decompression(b *testing.B) {
 		b.SetBytes(int64(len(content)))
 
 		for b.Loop() {
-			reader := flate.NewReader(strings.NewReader(string(compressedBody)))
+			reader, err := zlib.NewReader(strings.NewReader(string(compressedBody)))
+			if err != nil {
+				b.Fatal(err)
+			}
 			_, _ = io.ReadAll(reader)
 			_ = reader.Close()
 		}
