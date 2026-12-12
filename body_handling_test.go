@@ -37,6 +37,9 @@ func TestDefaultStack_OversizedBodyIsRejected(t *testing.T) {
 	}))
 
 	req := httptest.NewRequest(http.MethodPost, "/upload", strings.NewReader("more than eight bytes"))
+	// Use an unknown length so the limit is enforced while reading and the
+	// handler observes the MaxBytesError instead of the early rejection.
+	req.ContentLength = -1
 	rec := httptest.NewRecorder()
 	app.ServeHTTP(rec, req)
 
