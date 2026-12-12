@@ -195,11 +195,14 @@ func NewMiddleware(cfg ...Config) func(http.Handler) http.Handler {
 				// Check if a panic occurred (inner middleware like Recover didn't catch it,
 				// or we're catching it before Recover does)
 				if rvr := recover(); rvr != nil {
-					// Panic occurred - set status to 500
-					wrapped.statusCode = http.StatusInternalServerError
+					// A handler can write a response and then panic. Keep the
+					// committed status; only an unwritten response becomes 500.
+					if wrapped.statusCode == 0 {
+						wrapped.statusCode = http.StatusInternalServerError
+					}
 
 					duration := time.Since(start).Seconds()
-					labels.request[1] = "500"
+					labels.request[1] = strconv.Itoa(wrapped.statusCode)
 
 					// Record metrics for the panic request
 					mm.Requests.WithLabelValues(labels.request...).Inc()

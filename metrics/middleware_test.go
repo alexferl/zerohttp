@@ -686,16 +686,16 @@ func TestMiddleware_Router404And405(t *testing.T) {
 
 	zhtest.AssertNotNil(t, requestCounter)
 
-	statuses := make(map[string]uint64)
+	statuses := make(map[string]float64)
 	for _, m := range requestCounter.Metrics {
 		if status, ok := m.Labels["status"]; ok {
 			statuses[status] = m.Counter
 		}
 	}
 
-	zhtest.AssertEqual(t, uint64(1), statuses["200"])
-	zhtest.AssertEqual(t, uint64(1), statuses["404"])
-	zhtest.AssertEqual(t, uint64(1), statuses["405"])
+	zhtest.AssertEqual(t, float64(1), statuses["200"])
+	zhtest.AssertEqual(t, float64(1), statuses["404"])
+	zhtest.AssertEqual(t, float64(1), statuses["405"])
 }
 
 func TestMiddleware_NotFound(t *testing.T) {
@@ -742,15 +742,15 @@ func TestMiddleware_NotFound(t *testing.T) {
 
 	zhtest.AssertNotNil(t, requestCounter)
 
-	statuses := make(map[string]uint64)
+	statuses := make(map[string]float64)
 	for _, m := range requestCounter.Metrics {
 		if status, ok := m.Labels["status"]; ok {
 			statuses[status] = m.Counter
 		}
 	}
 
-	zhtest.AssertEqual(t, uint64(1), statuses["200"])
-	zhtest.AssertEqual(t, uint64(1), statuses["405"])
+	zhtest.AssertEqual(t, float64(1), statuses["200"])
+	zhtest.AssertEqual(t, float64(1), statuses["405"])
 }
 
 func TestMiddleware_CustomLabels(t *testing.T) {
@@ -847,12 +847,12 @@ func TestMiddleware_CustomLabels_ConcurrentFirstRequests(t *testing.T) {
 		}
 		found = true
 		zhtest.AssertEqual(t, 4, len(f.Metrics))
-		var total uint64
+		var total float64
 		for _, m := range f.Metrics {
 			zhtest.AssertEqual(t, "us-east", m.Labels["region"])
 			total += m.Counter
 		}
-		zhtest.AssertEqual(t, uint64(requests), total)
+		zhtest.AssertEqual(t, float64(requests), total)
 	}
 	zhtest.AssertTrue(t, found)
 }
@@ -1015,4 +1015,41 @@ func TestNewRegistry_RejectsMultipleConfigs(t *testing.T) {
 	zhtest.AssertPanicContains(t, func() {
 		NewRegistry(RegistryConfig{}, RegistryConfig{})
 	}, "metrics.NewRegistry: accepts at most one config")
+}
+
+func TestMiddleware_PanicKeepsCommittedStatus(t *testing.T) {
+	reg := NewRegistry()
+	cfg := Config{
+		DurationBuckets: []float64{0.001},
+		SizeBuckets:     []float64{100},
+		PathLabelFunc:   func(p string) string { return p },
+	}
+	middleware := newTestMiddleware(reg, cfg)
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte("created"))
+		panic("after write")
+	})
+	wrapped := middleware(handler)
+
+	req := httptest.NewRequest(http.MethodGet, "/panic-after-write", nil)
+	rec := httptest.NewRecorder()
+	func() {
+		defer func() { _ = recover() }()
+		wrapped.ServeHTTP(rec, req)
+	}()
+
+	for _, f := range reg.Gather() {
+		if f.Name != "http_requests_total" {
+			continue
+		}
+		for _, m := range f.Metrics {
+			if m.Labels["path"] == "/panic-after-write" {
+				zhtest.AssertEqual(t, "201", m.Labels["status"])
+				return
+			}
+		}
+	}
+	t.Fatal("request metric not found")
 }

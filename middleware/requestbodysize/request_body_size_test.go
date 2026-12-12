@@ -427,7 +427,7 @@ func TestRequestBodySize_EarlyRejectionMetric(t *testing.T) {
 	zhtest.Serve(wrapped, req)
 
 	zhtest.AssertFalse(t, called)
-	zhtest.AssertEqual(t, uint64(1), counterValue(t, reg, "request_body_size_rejected_total"))
+	zhtest.AssertEqual(t, float64(1), counterValue(t, reg, "request_body_size_rejected_total"))
 }
 
 func TestRequestBodySize_MetricOnReadLimitWithout413(t *testing.T) {
@@ -451,7 +451,7 @@ func TestRequestBodySize_MetricOnReadLimitWithout413(t *testing.T) {
 	rr := zhtest.Serve(wrapped, req)
 
 	zhtest.AssertEqual(t, http.StatusOK, rr.Code)
-	zhtest.AssertEqual(t, uint64(1), counterValue(t, reg, "request_body_size_rejected_total"))
+	zhtest.AssertEqual(t, float64(1), counterValue(t, reg, "request_body_size_rejected_total"))
 }
 
 func TestLimitReadCloser_MarksLimitOnce(t *testing.T) {
@@ -468,13 +468,13 @@ func TestLimitReadCloser_MarksLimitOnce(t *testing.T) {
 	zhtest.AssertEqual(t, 1, calls)
 }
 
-func counterValue(t *testing.T, reg metrics.Registry, name string) uint64 {
+func counterValue(t *testing.T, reg metrics.Registry, name string) float64 {
 	t.Helper()
 	for _, family := range reg.Gather() {
 		if family.Name != name {
 			continue
 		}
-		var total uint64
+		var total float64
 		for _, metric := range family.Metrics {
 			total += metric.Counter
 		}

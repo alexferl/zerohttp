@@ -32,7 +32,7 @@ func TestHandler_EmptyRegistry(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 
 	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
-	zhtest.AssertEqual(t, httpx.MIMETextPlainCharset, rec.Header().Get(httpx.HeaderContentType))
+	zhtest.AssertEqual(t, httpx.MIMETextPlain+"; version=0.0.4; charset=utf-8", rec.Header().Get(httpx.HeaderContentType))
 }
 
 func TestHandler_Counter(t *testing.T) {

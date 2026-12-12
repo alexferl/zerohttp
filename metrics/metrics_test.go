@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"fmt"
+	"math"
 	"sync"
 	"testing"
 
@@ -50,10 +51,10 @@ func TestCounterAdd(t *testing.T) {
 		if f.Name == "test_counter_add" {
 			for _, m := range f.Metrics {
 				if m.Labels["label"] == "a" {
-					zhtest.AssertEqual(t, uint64(8), m.Counter)
+					zhtest.AssertEqual(t, float64(8), m.Counter)
 				}
 				if m.Labels["label"] == "b" {
-					zhtest.AssertEqual(t, uint64(10), m.Counter)
+					zhtest.AssertEqual(t, float64(10), m.Counter)
 				}
 			}
 		}
@@ -201,7 +202,7 @@ func TestCounterVecMethods(t *testing.T) {
 		if f.Name == "counter_vec_test" {
 			found = true
 			zhtest.AssertEqual(t, 1, len(f.Metrics))
-			zhtest.AssertEqual(t, uint64(6), f.Metrics[0].Counter)
+			zhtest.AssertEqual(t, float64(6), f.Metrics[0].Counter)
 		}
 	}
 	zhtest.AssertTrue(t, found)
@@ -276,7 +277,7 @@ func TestCounterWithLabelValuesNoLabels(t *testing.T) {
 	for _, f := range families {
 		if f.Name == "no_label_counter" {
 			zhtest.AssertEqual(t, 1, len(f.Metrics))
-			zhtest.AssertEqual(t, uint64(2), f.Metrics[0].Counter)
+			zhtest.AssertEqual(t, float64(2), f.Metrics[0].Counter)
 		}
 	}
 }
@@ -380,7 +381,7 @@ func TestCounterVec_Concurrent(t *testing.T) {
 		if f.Name == "concurrent_counter" {
 			found = true
 			zhtest.AssertEqual(t, 1, len(f.Metrics))
-			zhtest.AssertEqual(t, uint64(100), f.Metrics[0].Counter)
+			zhtest.AssertEqual(t, float64(100), f.Metrics[0].Counter)
 		}
 	}
 	zhtest.AssertTrue(t, found)
@@ -469,7 +470,7 @@ func TestCounter_CardinalityLimit(t *testing.T) {
 
 	families = reg.Gather()
 	var finalCount int
-	var valueA uint64
+	var valueA float64
 	var hasA, hasD bool
 	for _, f := range families {
 		if f.Name == "limited_counter" {
@@ -488,7 +489,7 @@ func TestCounter_CardinalityLimit(t *testing.T) {
 	zhtest.AssertEqual(t, 3, finalCount)
 	zhtest.AssertTrue(t, hasA)
 	zhtest.AssertFalse(t, hasD)
-	zhtest.AssertEqual(t, uint64(2), valueA)
+	zhtest.AssertEqual(t, float64(2), valueA)
 }
 
 func TestGauge_CardinalityLimit(t *testing.T) {
@@ -749,7 +750,7 @@ func TestRegisterCounter_HelpAndLabels(t *testing.T) {
 			zhtest.AssertEqual(t, "Orders processed.", f.Help)
 			zhtest.AssertDeepEqual(t, []string{"status"}, f.LabelNames)
 			zhtest.AssertEqual(t, 1, len(f.Metrics))
-			zhtest.AssertEqual(t, uint64(1), f.Metrics[0].Counter)
+			zhtest.AssertEqual(t, float64(1), f.Metrics[0].Counter)
 		}
 	}
 	zhtest.AssertTrue(t, found)
@@ -873,7 +874,7 @@ func TestConvenienceRegistration_ReusesMatchingSchema(t *testing.T) {
 	for _, f := range reg.Gather() {
 		if f.Name == "reuse_total" {
 			zhtest.AssertEqual(t, 1, len(f.Metrics))
-			zhtest.AssertEqual(t, uint64(2), f.Metrics[0].Counter)
+			zhtest.AssertEqual(t, float64(2), f.Metrics[0].Counter)
 		}
 	}
 }
@@ -896,4 +897,98 @@ func TestHistogramWithoutLabels(t *testing.T) {
 		}
 	}
 	zhtest.AssertTrue(t, found)
+}
+
+func TestCounterAddFractional(t *testing.T) {
+	reg := NewRegistry()
+	c := reg.Counter("fractional_counter", "label")
+	c.WithLabelValues("a").Add(0.5)
+	c.WithLabelValues("a").Add(0.25)
+	c.WithLabelValues("a").Add(-1)
+	c.WithLabelValues("a").Add(math.NaN())
+	c.WithLabelValues("a").Add(math.Inf(1))
+
+	for _, f := range reg.Gather() {
+		if f.Name == "fractional_counter" {
+			zhtest.AssertEqual(t, 1, len(f.Metrics))
+			zhtest.AssertEqual(t, 0.75, f.Metrics[0].Counter)
+			return
+		}
+	}
+	t.Fatal("fractional_counter not found")
+}
+
+func TestGaugeRoundsToNearestThousandth(t *testing.T) {
+	reg := NewRegistry()
+	g := reg.Gauge("rounded_gauge", "label")
+	g.WithLabelValues("a").Set(1.2345)
+	g.WithLabelValues("a").Add(0.0004)
+	g.WithLabelValues("a").Set(math.NaN())
+	g.WithLabelValues("a").Add(math.Inf(1))
+
+	for _, f := range reg.Gather() {
+		if f.Name == "rounded_gauge" {
+			zhtest.AssertEqual(t, 1.235, f.Metrics[0].Gauge)
+			return
+		}
+	}
+	t.Fatal("rounded_gauge not found")
+}
+
+func TestHistogramRejectsInvalidObservations(t *testing.T) {
+	reg := NewRegistry()
+	h := reg.Histogram("invalid_histogram", []float64{0.5, 1}, "label")
+	obs := h.WithLabelValues("a")
+	obs.Observe(-1)
+	obs.Observe(math.NaN())
+	obs.Observe(math.Inf(1))
+	obs.Observe(0.25)
+
+	for _, f := range reg.Gather() {
+		if f.Name == "invalid_histogram" {
+			value := f.Metrics[0].Histogram
+			zhtest.AssertEqual(t, uint64(1), value.Count)
+			zhtest.AssertEqual(t, 0.25, value.Sum)
+			zhtest.AssertEqual(t, uint64(1), value.Buckets[0.5])
+			zhtest.AssertEqual(t, uint64(1), value.Buckets[1])
+			return
+		}
+	}
+	t.Fatal("invalid_histogram not found")
+}
+
+func TestLabelValueWithNULRoundTrips(t *testing.T) {
+	reg := NewRegistry()
+	reg.Counter("nul_counter", "label").WithLabelValues("a\x00b").Inc()
+
+	for _, f := range reg.Gather() {
+		if f.Name == "nul_counter" {
+			zhtest.AssertEqual(t, 1, len(f.Metrics))
+			zhtest.AssertEqual(t, "a\x00b", f.Metrics[0].Labels["label"])
+			return
+		}
+	}
+	t.Fatal("nul_counter not found")
+}
+
+type sliceCollector []int
+
+func (sliceCollector) Collect() {}
+
+func TestRegisterCollectorRejectsNil(t *testing.T) {
+	reg := NewRegistry()
+	zhtest.AssertPanicContains(t, func() {
+		reg.RegisterCollector(nil)
+	}, "must not be nil")
+
+	var typedNil *testCollector
+	zhtest.AssertPanicContains(t, func() {
+		reg.RegisterCollector(typedNil)
+	}, "must not be nil")
+}
+
+func TestUnregisterCollectorUncomparable(t *testing.T) {
+	reg := NewRegistry()
+	reg.RegisterCollector(sliceCollector{1, 2})
+	reg.UnregisterCollector(sliceCollector{1, 2})
 }
