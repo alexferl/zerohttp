@@ -2,9 +2,11 @@ package ratelimit
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -799,4 +801,235 @@ func TestPolicyValue(t *testing.T) {
 func TestResetSeconds(t *testing.T) {
 	zhtest.AssertEqual(t, int64(0), resetSeconds(time.Now().Add(-time.Second)))
 	zhtest.AssertTrue(t, resetSeconds(time.Now().Add(time.Minute)) > 0)
+}
+
+func TestRateLimit_InvalidConfigPanics(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  Config
+	}{
+		{"negative rate", Config{Rate: -1}},
+		{"negative window", Config{Window: -time.Second}},
+		{"unknown algorithm", Config{Algorithm: "unknown"}},
+		{"negative max keys", Config{MaxKeys: new(-1)}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			zhtest.AssertPanic(t, func() {
+				_ = New(tt.cfg)
+			})
+		})
+	}
+}
+
+func TestRateLimit_StoreErrorFailsClosed(t *testing.T) {
+	storeErr := errors.New("backend down")
+	mock := &mockStore{
+		checkFunc: func(ctx context.Context, req CheckRequest) (CheckResult, error) {
+			return CheckResult{}, storeErr
+		},
+	}
+
+	mw := New(Config{Rate: 10, Window: time.Minute, Store: mock})
+	nextCalled := false
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		nextCalled = true
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertFalse(t, nextCalled)
+	zhtest.AssertWith(t, rec).
+		Status(http.StatusServiceUnavailable).
+		IsProblemDetail().
+		ProblemDetailDetail("The rate limit store is unavailable")
+	zhtest.AssertWith(t, rec).HeaderNotExists(httpx.HeaderRetryAfter)
+	zhtest.AssertWith(t, rec).HeaderNotExists(httpx.HeaderRateLimitLimit)
+}
+
+func TestRateLimit_StoreErrorFailsOpen(t *testing.T) {
+	storeErr := errors.New("backend down")
+	mock := &mockStore{
+		checkFunc: func(ctx context.Context, req CheckRequest) (CheckResult, error) {
+			return CheckResult{}, storeErr
+		},
+	}
+
+	mw := New(Config{Rate: 10, Window: time.Minute, Store: mock, FailOpen: new(true)})
+	nextCalled := false
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		nextCalled = true
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertTrue(t, nextCalled)
+	zhtest.AssertWith(t, rec).Status(http.StatusOK)
+	zhtest.AssertWith(t, rec).HeaderNotExists(httpx.HeaderRateLimitLimit)
+}
+
+func TestRateLimit_StoreReceivesLimit(t *testing.T) {
+	var got Limit
+	mock := &mockStore{
+		checkFunc: func(ctx context.Context, req CheckRequest) (CheckResult, error) {
+			got = req.Limit
+			return CheckResult{Allowed: true, Remaining: 1, Reset: req.Now.Add(time.Minute)}, nil
+		},
+	}
+
+	mw := New(Config{
+		Rate:      7,
+		Window:    30 * time.Second,
+		Algorithm: FixedWindow,
+		Store:     mock,
+	})
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertEqual(t, Limit{Rate: 7, Window: 30 * time.Second, Algorithm: FixedWindow}, got)
+}
+
+func TestRateLimit_LongKeyIsHashed(t *testing.T) {
+	var storeKey string
+	mock := &mockStore{
+		checkFunc: func(ctx context.Context, req CheckRequest) (CheckResult, error) {
+			storeKey = req.Key
+			return CheckResult{Allowed: true, Remaining: 1, Reset: req.Now.Add(time.Minute)}, nil
+		},
+	}
+
+	longKey := strings.Repeat("a", maxStoreKeyLength*4)
+	mw := New(Config{
+		Rate:         10,
+		Window:       time.Minute,
+		Store:        mock,
+		KeyExtractor: func(r *http.Request) string { return longKey },
+	})
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertWith(t, rec).Status(http.StatusOK)
+	zhtest.AssertTrue(t, strings.HasPrefix(storeKey, "sha256:"))
+	zhtest.AssertEqual(t, len("sha256:")+64, len(storeKey))
+}
+
+func TestNormalizeKey(t *testing.T) {
+	short := strings.Repeat("a", maxStoreKeyLength)
+	zhtest.AssertEqual(t, short, normalizeKey(short))
+
+	long1 := strings.Repeat("a", maxStoreKeyLength+1)
+	long2 := strings.Repeat("b", maxStoreKeyLength+1)
+	zhtest.AssertTrue(t, strings.HasPrefix(normalizeKey(long1), "sha256:"))
+	zhtest.AssertEqual(t, normalizeKey(long1), normalizeKey(long1))
+	zhtest.AssertNotEqual(t, normalizeKey(long1), normalizeKey(long2))
+}
+
+func TestRateLimit_RetryAfterMinimumOneSecond(t *testing.T) {
+	mock := &mockStore{
+		checkFunc: func(ctx context.Context, req CheckRequest) (CheckResult, error) {
+			return CheckResult{Reset: req.Now.Add(200 * time.Millisecond)}, nil
+		},
+	}
+
+	mw := New(Config{Rate: 10, Window: time.Minute, Store: mock})
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertWith(t, rec).
+		Status(http.StatusTooManyRequests).
+		Header(httpx.HeaderRetryAfter, "1")
+}
+
+func TestRetryAfterSeconds(t *testing.T) {
+	now := time.Now()
+	zhtest.AssertEqual(t, 1, retryAfterSeconds(now.Add(-time.Second), now))
+	zhtest.AssertEqual(t, 1, retryAfterSeconds(now.Add(200*time.Millisecond), now))
+	zhtest.AssertEqual(t, 1, retryAfterSeconds(now.Add(time.Second), now))
+	zhtest.AssertEqual(t, 2, retryAfterSeconds(now.Add(1200*time.Millisecond), now))
+}
+
+func TestAcceptsSSE(t *testing.T) {
+	tests := []struct {
+		name   string
+		accept []string
+		want   bool
+	}{
+		{"exact", []string{httpx.MIMETextEventStream}, true},
+		{"with quality", []string{"text/event-stream;q=0.5"}, true},
+		{"with parameter", []string{"text/event-stream; charset=utf-8"}, true},
+		{"case insensitive", []string{"TEXT/EVENT-STREAM"}, true},
+		{"in list", []string{"text/html, text/event-stream"}, true},
+		{"multiple headers", []string{"text/html", "text/event-stream"}, true},
+		{"wildcard only", []string{"*/*"}, false},
+		{"type wildcard only", []string{"text/*"}, false},
+		{"q=0 refused", []string{"text/event-stream;q=0"}, false},
+		{"empty", nil, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := make(http.Header)
+			for _, value := range tt.accept {
+				h.Add(httpx.HeaderAccept, value)
+			}
+			zhtest.AssertEqual(t, tt.want, acceptsSSE(h))
+		})
+	}
+}
+
+func TestRateLimit_SSEHeadersSkipped(t *testing.T) {
+	mw := New(Config{Rate: 10, Window: time.Minute})
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	sseReq := httptest.NewRequest(http.MethodGet, "/test", nil)
+	sseReq.Header.Set(httpx.HeaderAccept, "text/event-stream;q=0.9")
+	sseRec := httptest.NewRecorder()
+	handler.ServeHTTP(sseRec, sseReq)
+	zhtest.AssertWith(t, sseRec).HeaderNotExists(httpx.HeaderRateLimitLimit)
+
+	wildcardReq := httptest.NewRequest(http.MethodGet, "/test", nil)
+	wildcardReq.Header.Set(httpx.HeaderAccept, "*/*")
+	wildcardRec := httptest.NewRecorder()
+	handler.ServeHTTP(wildcardRec, wildcardReq)
+	zhtest.AssertWith(t, wildcardRec).HeaderExists(httpx.HeaderRateLimitLimit)
+}
+
+func TestMetricKeyNamer(t *testing.T) {
+	namer := newMetricKeyNamer()
+
+	label := namer.label("super-secret-key")
+	zhtest.AssertNotEqual(t, "super-secret-key", label)
+	zhtest.AssertEqual(t, 16, len(label))
+	zhtest.AssertEqual(t, label, namer.label("super-secret-key"))
+
+	for i := range metricKeyLabelLimit + 10 {
+		namer.label(strconv.Itoa(i))
+	}
+
+	zhtest.AssertEqual(t, metricKeyOtherLabel, namer.label("another-unique-key"))
+	zhtest.AssertEqual(t, metricKeyLabelLimit, len(namer.seen))
 }

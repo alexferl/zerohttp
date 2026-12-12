@@ -1,7 +1,8 @@
 // Package ratelimit provides rate limiting middleware.
 //
-// Supports token bucket and sliding window algorithms with configurable
-// key extractors for per-client, per-user, or custom rate limiting.
+// Supports token bucket, fixed window, and sliding window algorithms with
+// configurable key extractors for per-client, per-user, or custom rate
+// limiting.
 //
 // # Usage
 //
@@ -45,6 +46,25 @@
 //	}))
 //	app.Use(ratelimit.New())
 //
+// # Limits and keys
+//
+// Rate and Window must be positive; New panics otherwise. The default
+// in-memory store keeps at most MaxKeys entries and evicts the least recently
+// used one. MaxKeys of 0 means unlimited, and negative values are rejected.
+//
+// Keys longer than 256 bytes are replaced with their SHA-256 digest before
+// they reach the store, so attacker-controlled headers cannot grow store
+// memory without bound. Metric labels are hashed and capped at 1000 distinct
+// values; remaining keys share the "other" label. Raw client keys are never
+// used as metric labels.
+//
+// # Store errors
+//
+// Store.CheckAndRecord returns an error when the backend cannot evaluate a
+// request. By default the middleware fails closed with 503 Service Unavailable,
+// which is distinguishable from a 429 rate limit denial. Set FailOpen to allow
+// the request when the store is unavailable.
+//
 // # Custom Store
 //
 // Use Redis for distributed rate limiting:
@@ -52,6 +72,12 @@
 //	app.Use(ratelimit.New(ratelimit.Config{
 //	    Store: myRedisRateLimitStore,
 //	}))
+//
+// Custom stores receive a [CheckRequest] with the request key, current time,
+// and the Limit (rate, window, and algorithm) configured on the middleware.
+// They return a [CheckResult] with whether the request is allowed, the
+// remaining quota, and the reset time, plus an error when the decision cannot
+// be made.
 //
 // # Headers
 //
@@ -71,5 +97,8 @@
 //	ratelimit.New(ratelimit.Config{HeaderStyle: ratelimit.HeaderStyleBoth})
 //
 // RateLimit-Reset is the number of seconds until the quota resets, while the
-// legacy X-RateLimit-Reset is a Unix timestamp.
+// legacy X-RateLimit-Reset is a Unix timestamp. Denials include Retry-After
+// rounded up to at least one second. Rate limit headers are skipped when the
+// client explicitly accepts text/event-stream, so they do not interfere with
+// streaming responses.
 package ratelimit

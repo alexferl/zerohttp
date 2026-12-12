@@ -31,7 +31,7 @@ func BenchmarkInMemoryStore_Algorithms(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {
-				store.CheckAndRecord(ctx, key, now)
+				_, _, _, _ = checkStore(store, ctx, key, now)
 			}
 		})
 	}
@@ -52,7 +52,7 @@ func BenchmarkInMemoryStore_KeyCount(b *testing.B) {
 			keys := make([]string, count)
 			for i := range count {
 				keys[i] = fmt.Sprintf("key-%d", i)
-				store.CheckAndRecord(ctx, keys[i], now)
+				_, _, _, _ = checkStore(store, ctx, keys[i], now)
 			}
 
 			b.ReportAllocs()
@@ -60,7 +60,7 @@ func BenchmarkInMemoryStore_KeyCount(b *testing.B) {
 
 			i := 0
 			for b.Loop() {
-				store.CheckAndRecord(ctx, keys[i%count], now)
+				_, _, _, _ = checkStore(store, ctx, keys[i%count], now)
 				i++
 			}
 		})
@@ -84,7 +84,7 @@ func BenchmarkInMemoryStore_Concurrent(b *testing.B) {
 			b.RunParallel(func(pb *testing.PB) {
 				key := fmt.Sprintf("key-%d", concurrency)
 				for pb.Next() {
-					store.CheckAndRecord(ctx, key, now)
+					_, _, _, _ = checkStore(store, ctx, key, now)
 				}
 			})
 		})
@@ -129,7 +129,7 @@ func BenchmarkInMemoryStore_Concurrent_DifferentKeys(b *testing.B) {
 					} else {
 						key = keys[i%scenario.numKeys]
 					}
-					store.CheckAndRecord(ctx, key, now)
+					_, _, _, _ = checkStore(store, ctx, key, now)
 					i++
 				}
 			})
@@ -151,7 +151,7 @@ func BenchmarkInMemoryStore_TokenBucketRefill(b *testing.B) {
 	for b.Loop() {
 		// Simulate time passing and tokens being refilled
 		now := baseTime.Add(time.Duration(b.N%1000) * time.Millisecond)
-		store.CheckAndRecord(ctx, key, now)
+		_, _, _, _ = checkStore(store, ctx, key, now)
 	}
 }
 
@@ -166,7 +166,7 @@ func BenchmarkInMemoryStore_SlidingWindowExpiration(b *testing.B) {
 
 	// Pre-fill with some timestamps
 	for i := range 50 {
-		store.CheckAndRecord(ctx, key, baseTime.Add(time.Duration(i)*time.Millisecond))
+		_, _, _, _ = checkStore(store, ctx, key, baseTime.Add(time.Duration(i)*time.Millisecond))
 	}
 
 	b.ReportAllocs()
@@ -174,7 +174,7 @@ func BenchmarkInMemoryStore_SlidingWindowExpiration(b *testing.B) {
 
 	for b.Loop() {
 		now := baseTime.Add(time.Duration(b.N%200) * time.Millisecond)
-		store.CheckAndRecord(ctx, key, now)
+		_, _, _, _ = checkStore(store, ctx, key, now)
 	}
 }
 
@@ -192,7 +192,7 @@ func BenchmarkInMemoryStore_Eviction(b *testing.B) {
 	// Each iteration creates a new key, causing evictions
 	for b.Loop() {
 		key := fmt.Sprintf("key-%d", b.N)
-		store.CheckAndRecord(ctx, key, now)
+		_, _, _, _ = checkStore(store, ctx, key, now)
 	}
 }
 
@@ -224,7 +224,7 @@ func BenchmarkInMemoryStore_PerAlgorithm_Details(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {
-				store.CheckAndRecord(ctx, key, now)
+				_, _, _, _ = checkStore(store, ctx, key, now)
 			}
 		})
 	}
@@ -265,7 +265,7 @@ func BenchmarkInMemoryStore_AllAlgorithms_Concurrent(b *testing.B) {
 				mu.Unlock()
 
 				for pb.Next() {
-					store.CheckAndRecord(ctx, keys[idx], now)
+					_, _, _, _ = checkStore(store, ctx, keys[idx], now)
 				}
 			})
 		})

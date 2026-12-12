@@ -18,6 +18,8 @@ func TestRateLimitConfig_DefaultValues(t *testing.T) {
 	zhtest.AssertEqual(t, http.StatusTooManyRequests, cfg.StatusCode)
 	zhtest.AssertEqual(t, "Rate limit exceeded", cfg.Message)
 	zhtest.AssertTrue(t, *cfg.IncludeHeaders)
+	zhtest.AssertFalse(t, *cfg.FailOpen)
+	zhtest.AssertEqual(t, DefaultMaxKeys, *cfg.MaxKeys)
 	zhtest.AssertEqual(t, 0, len(cfg.ExcludedPaths))
 	zhtest.AssertEqual(t, 0, len(cfg.IncludedPaths))
 }
