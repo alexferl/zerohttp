@@ -5,14 +5,34 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    groups:
+      zerohttp:
+        patterns:
+          - "go.zerohttp.dev/**"
+        group-by: dependency-name
 
   - package-ecosystem: gomod
     directory: /examples
     schedule:
       interval: weekly
+    groups:
+      zerohttp:
+        patterns:
+          - "go.zerohttp.dev/**"
+        group-by: dependency-name
 
   - package-ecosystem: gomod
     directory: /benchmarks
+    schedule:
+      interval: weekly
+    groups:
+      zerohttp:
+        patterns:
+          - "go.zerohttp.dev/**"
+        group-by: dependency-name
+
+  - package-ecosystem: gomod
+    directory: /docs
     schedule:
       interval: weekly
 

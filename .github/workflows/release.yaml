@@ -23,29 +23,27 @@ jobs:
         run: |
           set -euo pipefail
           module=$(awk '$1 == "module" { print $2; exit }' go.mod)
-          case "$TAG" in
-            v2.*)
-              if [[ "$module" != "go.zerohttp.dev/zerohttp/v2" ]]; then
-                echo "::error::tag $TAG requires module go.zerohttp.dev/zerohttp/v2, found $module"
-                exit 1
-              fi
-              ;;
-            v1.*|v0.*)
-              if [[ "$module" != "github.com/alexferl/zerohttp" ]]; then
-                echo "::error::tag $TAG requires module github.com/alexferl/zerohttp, found $module"
-                exit 1
-              fi
-              git fetch --no-tags origin master v2
-              if git merge-base --is-ancestor "$GITHUB_SHA" origin/v2 || git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
-                echo "::error::v1 tag $TAG must not point at the v2 or master branch"
-                exit 1
-              fi
-              ;;
-            *)
-              echo "::error::unsupported tag format: $TAG"
+          if [[ -z "$module" ]]; then
+            echo "::error::go.mod has no module directive"
+            exit 1
+          fi
+
+          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::unsupported tag format: $TAG"
+            exit 1
+          fi
+          tag_major="${BASH_REMATCH[1]}"
+
+          if [[ "$module" =~ /v([0-9]+)$ ]]; then
+            module_major="${BASH_REMATCH[1]}"
+            if [[ "$tag_major" != "$module_major" ]]; then
+              echo "::error::tag $TAG has major v$tag_major, but module $module requires v$module_major"
               exit 1
-              ;;
-          esac
+            fi
+          elif [[ "$tag_major" != "0" && "$tag_major" != "1" ]]; then
+            echo "::error::tag $TAG has major v$tag_major, but module $module has no /vN suffix"
+            exit 1
+          fi
 
       - name: Install Go
         uses: actions/setup-go@v7
