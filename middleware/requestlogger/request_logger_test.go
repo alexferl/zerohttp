@@ -473,23 +473,10 @@ func TestRequestLogger_MaxBodySize(t *testing.T) {
 		}
 	})
 
-	t.Run("negative body size disables capture", func(t *testing.T) {
-		capture, _ := newCaptureLogger()
-		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write([]byte(`short`))
+	t.Run("negative body size panics", func(t *testing.T) {
+		zhtest.AssertPanic(t, func() {
+			_ = New(Config{MaxBodySize: new(-1)})
 		})
-		middleware := New(Config{
-			Fields:          []LogField{FieldResponseBody},
-			LogResponseBody: true,
-			MaxBodySize:     new(-1),
-		})(handler)
-
-		req := zhtest.NewRequest(http.MethodGet, "/test").Build()
-		zhtest.Serve(middleware, req)
-
-		if _, found := findFieldValue(capture.Attrs(slog.LevelInfo, requestCompletedMessage), "response_body"); found {
-			t.Fatal("response_body should not be logged for a negative MaxBodySize")
-		}
 	})
 }
 

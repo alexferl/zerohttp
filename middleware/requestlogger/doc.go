@@ -44,9 +44,10 @@
 //
 // Request and response bodies are opt-in with LogRequestBody and
 // LogResponseBody. MaxBodySize bounds each captured body; it must be positive
-// to enable body logging, and zero or negative disables it, so capture never
-// buffers an unbounded body. Request body logging tees only the bytes the
-// handler reads and does not change the body seen by the handler.
+// to enable body logging. An explicit zero disables it, so capture never
+// buffers an unbounded body; a negative value panics. Request body logging tees
+// only the bytes the handler reads and does not change the body seen by the
+// handler.
 //
 // SensitiveFields (case-insensitive) are redacted from JSON and key=value body
 // logs and from sensitive query parameters in the uri and referer fields. JSON

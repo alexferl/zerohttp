@@ -17,7 +17,7 @@ app.Use(digest.New())
 |---|---|---|
 | `Algorithms` | [SHA256] | Algorithms is the ordered list of digest algorithms to compute. Unknown algorithms are ignored. |
 | `Fields` | [ContentDigest, ReprDigest] | Fields is the ordered list of digest headers to send. Unknown fields are ignored. |
-| `MaxBufferSize` | 1MB | MaxBufferSize is the maximum response body size to buffer so the digest can be computed before the response is written. Responses larger than this are sent without digest headers. A negative value buffers without limit. |
+| `MaxBufferSize` | 1MB | MaxBufferSize is the maximum response body size to buffer so the digest can be computed before the response is written. Responses larger than this are sent without digest headers. Nil uses the default; an explicit 0 buffers without limit; a negative value panics. |
 | `SkipStatusCodes` | 204, 304 | SkipStatusCodes contains status codes that should not have digest headers generated. |
 | `SkipContentTypes` | [text/event-stream] | SkipContentTypes contains content types that should not have digest headers generated. Content type parameters are ignored. |
 | `ExcludedPaths` | [] | ExcludedPaths contains paths to skip digest generation. Supports exact matches, prefixes (ending with /), and wildcards (ending with *). Cannot be used with IncludedPaths - setting both will panic. |

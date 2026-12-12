@@ -694,7 +694,7 @@ func TestTimeout_BoundsResponseBuffer(t *testing.T) {
 
 	rec := zhtest.Serve(New(Config{
 		Duration:      10 * time.Millisecond,
-		MaxBufferSize: 8,
+		MaxBufferSize: new(int64(8)),
 	})(handler), zhtest.NewRequest(http.MethodGet, "/").Build())
 	<-finished
 

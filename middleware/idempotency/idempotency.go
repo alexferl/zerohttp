@@ -30,11 +30,21 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
+	if c.MaxBodySize != nil && *c.MaxBodySize < 0 {
+		panic("idempotency: MaxBodySize must not be negative")
+	}
+	if c.MaxResponseSize != nil && *c.MaxResponseSize < 0 {
+		panic("idempotency: MaxResponseSize must not be negative")
+	}
+	if c.MaxKeys != nil && *c.MaxKeys < 0 {
+		panic("idempotency: MaxKeys must not be negative")
+	}
+
 	var store Store
 	if c.Store != nil {
 		store = c.Store
 	} else {
-		store = NewMemoryStore(zconfig.OrDefault(c.MaxKeys, 10000))
+		store = NewMemoryStore(*c.MaxKeys)
 	}
 
 	stateChangingMethods := map[string]bool{
@@ -71,7 +81,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				return
 			}
 
-			body, tooLarge, err := readRequestBody(r, c.MaxBodySize)
+			body, tooLarge, err := readRequestBody(r, *c.MaxBodySize)
 			if err != nil {
 				if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 					detail := problem.NewDetail(http.StatusRequestEntityTooLarge, "Request body exceeds maximum allowed size")
@@ -183,7 +193,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				}
 			}()
 
-			maxResponseSize := max(zconfig.OrDefault(c.MaxResponseSize, int64(10*1024*1024)), 0)
+			maxResponseSize := *c.MaxResponseSize
 			recorder := &idempotencyResponseRecorder{
 				ResponseBuffer:  rwutil.NewResponseBuffer(w, maxResponseSize),
 				maxResponseSize: maxResponseSize,
@@ -411,6 +421,15 @@ func readRequestBody(r *http.Request, maxSize int64) ([]byte, bool, error) {
 	}
 	if r.Body == http.NoBody {
 		return nil, false, nil
+	}
+
+	if maxSize == 0 {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return body, false, err
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		return body, false, nil
 	}
 
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxSize+1))

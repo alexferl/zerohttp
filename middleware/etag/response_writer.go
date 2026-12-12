@@ -63,7 +63,7 @@ type etagResponseWriter struct {
 // newETagResponseWriter creates a new etagResponseWriter
 func newETagResponseWriter(w http.ResponseWriter, cfg Config, r *http.Request, reg metrics.Registry) *etagResponseWriter {
 	return &etagResponseWriter{
-		ResponseBuffer: rwutil.NewResponseBuffer(w, max(cfg.MaxBufferSize, 0)),
+		ResponseBuffer: rwutil.NewResponseBuffer(w, *cfg.MaxBufferSize),
 		config:         cfg,
 		isHeadRequest:  r.Method == http.MethodHead,
 		ifNoneMatch:    r.Header.Get(httpx.HeaderIfNoneMatch),
@@ -153,7 +153,7 @@ func (ew *etagResponseWriter) writeLocked(p []byte) (int, error) {
 		return ew.ResponseWriter.Write(p)
 	}
 
-	if ew.written > ew.config.MaxBufferSize {
+	if *ew.config.MaxBufferSize > 0 && ew.written > *ew.config.MaxBufferSize {
 		// Flush buffered content first if any
 		ew.skipETag = true
 		if !ew.HeaderWritten {

@@ -32,8 +32,11 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.withDefaults()
 	}
 
-	if c.MaxBodySize < 0 {
+	if c.MaxBodySize != nil && *c.MaxBodySize < 0 {
 		panic("cache: MaxBodySize must not be negative")
+	}
+	if c.MaxEntries != nil && *c.MaxEntries < 0 {
+		panic("cache: MaxEntries must not be negative")
 	}
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Cache")
@@ -75,7 +78,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 	if c.Store != nil {
 		store = c.Store
 	} else {
-		store = NewMemoryStore(zconfig.OrDefault(c.MaxEntries, DefaultMaxEntries))
+		store = NewMemoryStore(*c.MaxEntries)
 	}
 
 	cacheControl := cacheControlValue(c)
@@ -748,7 +751,7 @@ func (m *cacheMiddleware) directivesStorable(d Directives, headers http.Header) 
 // the stale record.
 func (m *cacheMiddleware) fetch(w http.ResponseWriter, r *http.Request, base string, fallback *Record) fetchOutcome {
 	recorder := &cacheResponseRecorder{
-		ResponseBuffer:     rwutil.NewResponseBuffer(w, m.cfg.MaxBodySize),
+		ResponseBuffer:     rwutil.NewResponseBuffer(w, *m.cfg.MaxBodySize),
 		statusCodeMap:      m.statusCodeMap,
 		cacheStatusHeader:  m.cacheStatusHeader,
 		legacyStatusHeader: m.legacyStatusHeader,

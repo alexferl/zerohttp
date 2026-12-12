@@ -30,7 +30,7 @@ func main() {
 	}),
 		idempotency.New(idempotency.Config{
 			TTL:         24 * time.Hour,
-			MaxBodySize: 1024 * 1024, // 1MB
+			MaxBodySize: new(int64(1024 * 1024)), // 1MB
 		}),
 	)
 
@@ -51,7 +51,7 @@ func main() {
 		idempotency.New(idempotency.Config{
 			Required:    true, // Must provide Idempotency-Key header
 			TTL:         24 * time.Hour,
-			MaxBodySize: 1024 * 1024,
+			MaxBodySize: new(int64(1024 * 1024)),
 		}),
 	)
 
@@ -65,7 +65,7 @@ func main() {
 	}),
 		idempotency.New(idempotency.Config{
 			TTL:           1 * time.Hour,
-			MaxBodySize:   1024 * 1024,
+			MaxBodySize:   new(int64(1024 * 1024)),
 			ExcludedPaths: []string{"/api/webhooks"}, // Skip idempotency for webhooks
 		}),
 	)
@@ -80,7 +80,7 @@ func main() {
 	}),
 		idempotency.New(idempotency.Config{
 			TTL:         1 * time.Hour,
-			MaxBodySize: 1024, // Only cache small requests (1KB)
+			MaxBodySize: new(int64(1024)), // Only cache small requests (1KB)
 		}),
 	)
 

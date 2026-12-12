@@ -19,9 +19,11 @@ type Config struct {
 	// the Server-Timing header can include metrics recorded during the
 	// handler. When a response exceeds this size, the header is finalized with
 	// the metrics collected so far and the remaining body passes through.
-	// A negative value buffers without limit. Zero uses the default.
+	// Nil uses the default; an explicit 0 buffers without limit; a negative
+	// value panics.
+	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 1MB
-	MaxBufferSize int64
+	MaxBufferSize *int64
 
 	// ExcludedPaths contains paths to skip timing.
 	// Supports exact matches, prefixes (ending with /), and wildcards (ending with *).
@@ -44,7 +46,7 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{
 		IncludeTotal:  new(true),
-		MaxBufferSize: 1024 * 1024, // 1MB
+		MaxBufferSize: new(int64(1024 * 1024)), // 1MB
 		ExcludedPaths: []string{},
 		IncludedPaths: []string{},
 		ExcludedFunc:  nil,
@@ -59,8 +61,8 @@ func (c Config) withDefaults() Config {
 	if c.IncludeTotal != nil {
 		d.IncludeTotal = zconfig.ClonePtr(c.IncludeTotal)
 	}
-	if c.MaxBufferSize != 0 {
-		d.MaxBufferSize = c.MaxBufferSize
+	if c.MaxBufferSize != nil {
+		d.MaxBufferSize = zconfig.ClonePtr(c.MaxBufferSize)
 	}
 	if c.ExcludedPaths != nil {
 		d.ExcludedPaths = slices.Clone(c.ExcludedPaths)

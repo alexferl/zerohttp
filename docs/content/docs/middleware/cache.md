@@ -61,7 +61,7 @@ client, so waiters are not blocked behind a slow client. Disable it with
 | `StaleTTL` | `0` | Window for stale-while-revalidate |
 | `RefreshTimeout` | `30s` | Bound on background refreshes |
 | `Singleflight` | `true` | Coalesce concurrent misses for the same key |
-| `MaxBodySize` | 10 MiB | Largest cacheable response. Zero uses the default; a negative value panics. |
+| `MaxBodySize` | 10 MiB | Largest cacheable response. Nil uses the default; an explicit 0 means unlimited; a negative value panics. |
 | `MaxEntries` | `10000` | In-memory entry limit |
 | `ETag` | `true` | Generate ETags from the body |
 | `LastModified` | `true` | Generate Last-Modified timestamps |

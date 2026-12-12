@@ -1,7 +1,9 @@
 package idempotency
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -94,6 +96,20 @@ func TestIdempotency_OversizedResponseStreamsWithoutRecord(t *testing.T) {
 	zhtest.AssertEqual(t, http.StatusOK, writer.Code)
 	zhtest.AssertEqual(t, "hello world", writer.Body.String())
 	zhtest.AssertEqual(t, int32(0), store.sets.Load())
+}
+
+func TestReadRequestBody_ZeroMeansUnlimited(t *testing.T) {
+	body := bytes.Repeat([]byte("x"), 1024*1024+1)
+	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body))
+
+	got, tooLarge, err := readRequestBody(req, 0)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertFalse(t, tooLarge)
+	zhtest.AssertEqual(t, len(body), len(got))
+
+	rest, err := io.ReadAll(req.Body)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, len(body), len(rest))
 }
 
 func TestIdempotency_StoreFailureStillWritesResponse(t *testing.T) {

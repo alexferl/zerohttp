@@ -191,6 +191,27 @@ yourself, use `log.WithLogger`:
 ctx := log.WithLogger(context.Background(), logger)
 ```
 
+### Optional limits
+
+Optional size and count limits are pointer fields. A nil pointer uses the
+package default, an explicit 0 means unlimited, and a negative value panics at
+construction:
+
+```go
+app.Use(cache.New(cache.Config{
+    MaxBodySize: new(int64(0)), // unlimited
+    MaxEntries:  new(10000),
+}))
+```
+
+This applies to `cache.MaxBodySize`, `cache.MaxEntries`,
+`idempotency.MaxBodySize`, `idempotency.MaxResponseSize`,
+`idempotency.MaxKeys`, `etag.MaxBufferSize`, `digest.MaxBufferSize`,
+`servertiming.MaxBufferSize`, and `timeout.MaxBufferSize`. Capture limits
+(`requestlogger.MaxBodySize`) use 0 to disable capture, and hard caps
+(`requestbodysize.MaxBytes`, `hmacauth.MaxBodySize`) keep a scalar with 0
+meaning the default; negative values panic in every case.
+
 ### Removed global logger
 
 `log.GetGlobalLogger` and `log.SetGlobalLogger` are removed. Set
@@ -676,16 +697,16 @@ Response buffering is bounded by `MaxBufferSize`, defaulting to 1MB. When the
 buffer overflows, or the handler flushes, the status and headers are committed
 and later writes go directly to the client. A timeout after a committed
 response no longer appends a 504 to the stream, which previously could corrupt
-the response. Set `MaxBufferSize` to a negative value to opt into unlimited
-buffering.
+the response. `MaxBufferSize` is a `*int64`; set it to an explicit 0 to opt
+into unlimited buffering.
 
 A handler that returns after the deadline without producing a response no
 longer turns into an empty 200; it is reported as a timeout. When the handler
 and the deadline race, an already completed response is preferred.
 
 Panics before the deadline still propagate to the caller. Panics after the
-timeout response are no longer swallowed: they are logged with `Config.Logger`,
-which defaults to `slog.Default`. The handler goroutine still runs until the
+timeout response are no longer swallowed: they are logged with the
+request-scoped logger, which falls back to `slog.Default`. The handler goroutine still runs until the
 handler returns or honors the canceled context; Go cannot terminate it.
 
 ### Reverse proxy
@@ -723,9 +744,10 @@ than one config panics like the other constructors.
 
 `servertiming.MaxBufferSize` documentation now matches the implementation:
 when a response exceeds the buffer, the header is finalized with the metrics
-collected so far and the remaining body passes through. A negative value
-buffers without limit, and zero uses the default. Writes are serialized with
-the writer mutex so the non-thread-safe buffer is never accessed concurrently.
+collected so far and the remaining body passes through. Nil uses the default,
+an explicit 0 buffers without limit, and a negative value panics. Writes are
+serialized with the writer mutex so the non-thread-safe buffer is never
+accessed concurrently.
 
 `trailingslash` defaults to 308 Permanent Redirect instead of 301, so
 non-GET requests keep their method. `Action` must be `RedirectAction`,
@@ -854,9 +876,10 @@ and the built-in HS256 store always requires one.
 
 ### Request logging
 
-`MaxBodySize` must be positive for body logging to run. Zero and negative values
-now disable body logging instead of capturing an unbounded response, and the
-body buffer never holds more than the configured limit.
+`MaxBodySize` must be positive for body logging to run. An explicit zero
+disables body logging instead of capturing an unbounded response, and a
+negative value panics. The body buffer never holds more than the configured
+limit.
 
 `client_ip` is now emitted, and configured fields are always present:
 `request_id` is logged as an empty string when the header is absent, and body

@@ -79,7 +79,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 				h:             make(http.Header),
 				req:           r,
 				timer:         timer,
-				maxBufferSize: c.MaxBufferSize,
+				maxBufferSize: *c.MaxBufferSize,
 			}
 
 			go func() {

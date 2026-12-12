@@ -58,7 +58,7 @@ requestlogger.Config{
 ```
 
 `MaxBodySize` bounds each captured body and must be positive for body logging
-to run. Zero or a negative value disables body logging, so capture never buffers
+to run. An explicit zero disables body logging, so capture never buffers
 an unbounded body. Truncated bodies end with `...`.
 
 Body logging is opt-in because it costs allocations and can expose secrets.
@@ -99,7 +99,7 @@ Logs use the request-scoped logger from `log.FromContext`, falling back to
 | `IncludedPaths` | none | If set, body logging only for these paths |
 | `LogRequestBody` | `false` | Log request bodies |
 | `LogResponseBody` | `false` | Log response bodies |
-| `MaxBodySize` | `1024` | Maximum bytes logged per body; must be positive |
+| `MaxBodySize` | `1024` | Maximum bytes logged per body. Nil uses the default; an explicit 0 disables body logging; a negative value panics. |
 | `SensitiveFields` | common names | Values masked in bodies and query strings |
 | `CustomFields` | none | Function returning extra key/value pairs |
 

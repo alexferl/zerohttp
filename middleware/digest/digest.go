@@ -32,6 +32,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 
 	mwutil.ValidatePathConfig(c.ExcludedPaths, c.IncludedPaths, "Digest")
 
+	if c.MaxBufferSize != nil && *c.MaxBufferSize < 0 {
+		panic("digest: MaxBufferSize must not be negative")
+	}
+
 	c.Algorithms = normalizeAlgorithms(c.Algorithms)
 	c.Fields = normalizeFields(c.Fields)
 
@@ -54,7 +58,7 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 			}
 
 			dw := &digestWriter{
-				ResponseBuffer: rwutil.NewResponseBuffer(w, max(c.MaxBufferSize, 0)),
+				ResponseBuffer: rwutil.NewResponseBuffer(w, *c.MaxBufferSize),
 				cfg:            c,
 			}
 

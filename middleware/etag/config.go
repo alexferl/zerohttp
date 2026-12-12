@@ -32,9 +32,12 @@ type Config struct {
 	// Default: false
 	Weak *bool
 
-	// MaxBufferSize is the maximum response body size to buffer for ETag generation.
+	// MaxBufferSize is the maximum response body size to buffer for ETag
+	// generation. Nil uses the default; an explicit 0 means unlimited; a
+	// negative value panics.
+	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 1MB
-	MaxBufferSize int64
+	MaxBufferSize *int64
 
 	// SkipStatusCodes contains status codes that should not have ETags generated.
 	// Default: error status codes (4xx, 5xx, redirects)
@@ -67,7 +70,7 @@ func DefaultConfig() Config {
 	return Config{
 		Algorithm:     FNV,
 		Weak:          new(false),
-		MaxBufferSize: 1024 * 1024, // 1MB
+		MaxBufferSize: new(int64(1024 * 1024)), // 1MB
 		SkipStatusCodes: map[int]struct{}{
 			http.StatusNoContent:           {},
 			http.StatusPartialContent:      {},
@@ -105,8 +108,8 @@ func (c Config) withDefaults() Config {
 	if c.Weak != nil {
 		d.Weak = zconfig.ClonePtr(c.Weak)
 	}
-	if c.MaxBufferSize != 0 {
-		d.MaxBufferSize = c.MaxBufferSize
+	if c.MaxBufferSize != nil {
+		d.MaxBufferSize = zconfig.ClonePtr(c.MaxBufferSize)
 	}
 	if c.SkipStatusCodes != nil {
 		d.SkipStatusCodes = maps.Clone(c.SkipStatusCodes)

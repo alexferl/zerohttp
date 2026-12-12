@@ -94,7 +94,7 @@ func TestDefaultStack_IdempotencyOversizedBody(t *testing.T) {
 		})
 		app.Use(idempotency.New(idempotency.Config{
 			TTL:         time.Hour,
-			MaxBodySize: 5,
+			MaxBodySize: new(int64(5)),
 		}))
 		app.POST("/upload", HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 			calls++

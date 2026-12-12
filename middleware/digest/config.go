@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"go.zerohttp.dev/zerohttp/v2/httpx"
+	zconfig "go.zerohttp.dev/zerohttp/v2/internal/config"
 )
 
 // Algorithm is a digest algorithm name from the HTTP Digest Algorithm registry.
@@ -45,10 +46,11 @@ type Config struct {
 
 	// MaxBufferSize is the maximum response body size to buffer so the digest
 	// can be computed before the response is written. Responses larger than
-	// this are sent without digest headers.
-	// A negative value buffers without limit.
+	// this are sent without digest headers. Nil uses the default; an explicit
+	// 0 buffers without limit; a negative value panics.
+	// Use a pointer to distinguish between "not set" and an explicit 0.
 	// Default: 1MB
-	MaxBufferSize int64
+	MaxBufferSize *int64
 
 	// SkipStatusCodes contains status codes that should not have digest
 	// headers generated.
@@ -82,7 +84,7 @@ func DefaultConfig() Config {
 	return Config{
 		Algorithms:    []Algorithm{SHA256},
 		Fields:        []Field{ContentDigest, ReprDigest},
-		MaxBufferSize: 1024 * 1024, // 1MB
+		MaxBufferSize: new(int64(1024 * 1024)), // 1MB
 		SkipStatusCodes: map[int]struct{}{
 			http.StatusNoContent:   {},
 			http.StatusNotModified: {},
@@ -107,8 +109,8 @@ func (c Config) withDefaults() Config {
 	if c.Fields != nil {
 		d.Fields = slices.Clone(c.Fields)
 	}
-	if c.MaxBufferSize != 0 {
-		d.MaxBufferSize = c.MaxBufferSize
+	if c.MaxBufferSize != nil {
+		d.MaxBufferSize = zconfig.ClonePtr(c.MaxBufferSize)
 	}
 	if c.SkipStatusCodes != nil {
 		d.SkipStatusCodes = maps.Clone(c.SkipStatusCodes)

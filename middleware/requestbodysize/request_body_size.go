@@ -21,8 +21,10 @@ func New(cfg ...Config) func(http.Handler) http.Handler {
 		c = user.WithDefaults()
 	}
 
-	// Validate MaxBytes - use default if invalid
-	if c.MaxBytes <= 0 {
+	if c.MaxBytes < 0 {
+		panic("requestbodysize: MaxBytes must not be negative")
+	}
+	if c.MaxBytes == 0 {
 		c.MaxBytes = DefaultConfig().MaxBytes
 	}
 

@@ -19,7 +19,7 @@ app.Use(timeout.New())
 | `Duration` | 30 seconds | Duration for the request. Must be positive. |
 | `StatusCode` | 504 (Gateway Timeout) | StatusCode to return on timeout. Must be in the 400-599 range. |
 | `Message` | "" (empty) | Message to write on timeout. |
-| `MaxBufferSize` | 1MB | Maximum number of response body bytes buffered before the response is flushed to the client. Flushing commits the status and headers, so a later timeout can no longer replace the response with a 504. Set to a negative value to buffer without limit. |
+| `MaxBufferSize` | 1MB | Maximum number of response body bytes buffered before the response is flushed to the client. Flushing commits the status and headers, so a later timeout can no longer replace the response with a 504. Nil uses the default; an explicit 0 buffers without limit; a negative value panics. |
 | `ExcludedPaths` | [] | Paths that skip timeout enforcement. Supports exact matches, prefixes (ending with /), and wildcards (ending with *). Cannot be used with IncludedPaths. |
 | `IncludedPaths` | [] | Paths where timeout is explicitly applied. If set, timeout is only enforced for matching paths. Cannot be used with ExcludedPaths. |
 
