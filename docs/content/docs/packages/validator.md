@@ -124,4 +124,4 @@ v.Register("required", myRequired, validator.WithOverride())
 
 ## API reference
 
-[`validator` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/validator)
+[`validator` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/validator)

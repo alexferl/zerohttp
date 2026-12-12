@@ -11,14 +11,14 @@ weight: 1
 ## Install
 
 ```shell
-go get github.com/alexferl/zerohttp
+go get go.zerohttp.dev/zerohttp/v2
 ```
 
 zerohttp is a single module with no external dependencies. Import it with
 whatever alias you prefer:
 
 ```go
-import zh "github.com/alexferl/zerohttp"
+import zh "go.zerohttp.dev/zerohttp/v2"
 ```
 
 ## Verify
@@ -33,7 +33,7 @@ import (
     "log"
     "net/http"
 
-    zh "github.com/alexferl/zerohttp"
+    zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 func main() {

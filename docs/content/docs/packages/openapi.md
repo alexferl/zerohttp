@@ -138,6 +138,6 @@ Prefix filters that cross a parameter need to account for the pattern; otherwise
 set `Endpoint.Security` explicitly on that operation.
 
 See
-[`examples/core/openapi`](https://github.com/alexferl/zerohttp/tree/master/examples/core/openapi)
+[`examples/core/openapi`](https://github.com/zerohttp-dev/zerohttp/tree/v2/examples/core/openapi)
 for a complete example, or start with the
 [Quick Start with OpenAPI]({{< ref "/docs/getting-started/quick-start-openapi" >}}).

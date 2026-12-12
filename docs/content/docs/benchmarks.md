@@ -39,7 +39,7 @@ versions pinned in the benchmark module.
 ## Reproduce
 
 The harness lives in
-[`benchmarks/`](https://github.com/alexferl/zerohttp/tree/master/benchmarks)
+[`benchmarks/`](https://github.com/zerohttp-dev/zerohttp/tree/v2/benchmarks)
 in the repository:
 
 ```bash
@@ -49,5 +49,5 @@ make compare
 ```
 
 `make compare` runs `benchstat` over the results. See the
-[benchmarks README](https://github.com/alexferl/zerohttp/tree/master/benchmarks)
+[benchmarks README](https://github.com/zerohttp-dev/zerohttp/tree/v2/benchmarks)
 for the workload definitions and methodology.

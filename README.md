@@ -294,7 +294,7 @@ app.Use(idempotency.New(idempotency.Config{
 ```
 
 A ready-made Redis implementation is available in
-[`contrib/storage`](https://github.com/zerohttp-dev/contrib/tree/master/storage).
+[`contrib/storage/redis`](https://github.com/zerohttp-dev/contrib/tree/v2/storage/redis).
 
 ## Benchmarks
 

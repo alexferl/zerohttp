@@ -3,7 +3,7 @@ title: zerohttp
 layout: hextra-home
 ---
 
-{{< hextra/hero-badge link="https://github.com/alexferl/zerohttp" >}}
+{{< hextra/hero-badge link="https://github.com/zerohttp-dev/zerohttp" >}}
   <span>Star on GitHub</span>
   {{< icon name="arrow-right" >}}
 {{< /hextra/hero-badge >}}

@@ -88,4 +88,4 @@ They are constants. Use `pagination.DefaultConfig()` for the zero-value defaults
 
 ## API reference
 
-[`pagination` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/pagination)
+[`pagination` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/pagination)

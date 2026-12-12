@@ -36,4 +36,4 @@ The package is data only: no functions, no state. The complete list is on pkg.go
 
 ## API reference
 
-[`httpx` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/httpx)
+[`httpx` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/httpx)

@@ -117,4 +117,4 @@ The request carries the middleware's `Rate`, `Window`, and `Algorithm`, so
 stateless stores do not need to duplicate the configuration.
 
 A Redis-backed store is available in
-[`zerohttp-contrib`](https://alexferl.github.io/zerohttp-contrib/docs/middleware/ratelimit/).
+[`zerohttp-contrib`](https://zerohttp-dev.github.io/contrib/docs/middleware/ratelimit/).

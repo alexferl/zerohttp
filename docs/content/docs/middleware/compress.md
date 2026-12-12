@@ -47,4 +47,4 @@ required by HTTP.
 | `Providers` | nil (use only built-in gzip/deflate) | Providers are optional custom compression providers. If set, the providers' encoders will be used in addition to built-in gzip/deflate. This allows users to add Brotli, zstd, or other algorithms without core dependencies. |
 
 Brotli and Zstd providers are available in
-[`zerohttp-contrib`](https://alexferl.github.io/zerohttp-contrib/docs/middleware/compress/).
+[`zerohttp-contrib`](https://zerohttp-dev.github.io/contrib/docs/middleware/compress/).

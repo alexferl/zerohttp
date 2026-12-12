@@ -77,7 +77,7 @@ multiple instances. Revokers without `Consume` fall back to `IsRevoked` plus
 
 A jwx-based implementation with Redis revocation and atomic refresh-token
 rotation is available in
-[`zerohttp-contrib`](https://alexferl.github.io/zerohttp-contrib/docs/middleware/jwtauth/).
+[`zerohttp-contrib`](https://zerohttp-dev.github.io/contrib/docs/middleware/jwtauth/).
 
 `StorageAdapter` provides `Revoke` and `IsRevoked`. To combine a
 validation/generation `Store` with a `storage.Locker` backend:

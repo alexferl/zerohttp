@@ -1,6 +1,6 @@
 module go.zerohttp.dev/zerohttp/v2/benchmarks
 
-go 1.27.4
+go 1.27.0
 
 require (
 	github.com/gin-gonic/gin v1.12.0

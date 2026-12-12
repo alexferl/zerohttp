@@ -58,4 +58,4 @@ log.Fatal(app.Start(ctx))
 
 ## API reference
 
-[`extensions/autocert` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/extensions/autocert)
+[`extensions/autocert` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/extensions/autocert)

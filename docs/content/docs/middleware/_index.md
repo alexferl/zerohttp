@@ -81,4 +81,4 @@ middleware from any other library.
 | [`value`](value) | Context value injection |
 
 Each page has a usage example, the configuration fields, and a link to the full
-API reference on [pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/middleware).
+API reference on [pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/middleware).

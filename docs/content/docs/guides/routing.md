@@ -163,5 +163,5 @@ symbolic links that resolve outside the served directory are not followed.
 symbolic links inside that filesystem are followed, so prefer the `Dir`
 variants for serving a disk directory.
 
-See the [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp) for
+See the [API reference](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2) for
 `Files`, `FilesDir`, `Static`, and `StaticDir`.

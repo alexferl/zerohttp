@@ -100,10 +100,10 @@ Attribute helpers include `String`, `Int`, `Int64`, `Float64`, and `Bool`. `With
 ## OpenTelemetry
 
 Implement `trace.Tracer` by wrapping an OpenTelemetry tracer, or use the
-[OpenTelemetry adapter](https://alexferl.github.io/zerohttp-contrib/docs/middleware/tracer/)
+[OpenTelemetry adapter](https://zerohttp-dev.github.io/contrib/docs/middleware/tracer/)
 in `zerohttp-contrib/middleware/tracer`, which provides `NewGRPCDefault` and
 OTLP span export.
 
 ## API reference
 
-[`trace` on pkg.go.dev](https://pkg.go.dev/github.com/alexferl/zerohttp/trace)
+[`trace` on pkg.go.dev](https://pkg.go.dev/go.zerohttp.dev/zerohttp/v2/trace)

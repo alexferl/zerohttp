@@ -7,7 +7,7 @@ The `cache` middleware implements an [RFC 9111](https://www.rfc-editor.org/rfc/r
 origin's response headers.
 
 ```go
-import "github.com/alexferl/zerohttp/middleware/cache"
+import "go.zerohttp.dev/zerohttp/v2/middleware/cache"
 
 app.Use(cache.New(cache.Config{
     DefaultTTL: time.Minute,
@@ -67,7 +67,7 @@ type Store interface {
 ```
 
 Pass it as `Store` in the config. A Redis implementation is available in
-[`zerohttp-contrib`](https://alexferl.github.io/zerohttp-contrib/docs/middleware/cache/).
+[`zerohttp-contrib`](https://zerohttp-dev.github.io/contrib/docs/middleware/cache/).
 
 ## Invalidation
 
