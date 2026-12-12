@@ -50,8 +50,13 @@ type Record struct {
 	StatusCode int
 	// Headers are stored as a flat slice [key1, val1, key2, val2, ...]
 	// for efficient replay without map allocations.
-	Headers   []string
-	Body      []byte
+	Headers []string
+	Body    []byte
+	// BodyHash is the hex-encoded SHA-256 of the request body that produced
+	// this record. Reusing an idempotency key with a different body returns
+	// 422 Unprocessable Entity. An empty value means the record was written
+	// by an older version or a custom store and is replayed without the check.
+	BodyHash  string
 	CreatedAt time.Time
 }
 
@@ -115,7 +120,8 @@ type Config struct {
 	// LockMaxRetries is the maximum number of retries when waiting for an
 	// in-flight request to complete. After this is exhausted, a 409 Conflict
 	// is returned.
-	// Default: 300 (3 seconds at 10ms intervals)
+	// Default: 300 (exponential backoff from 10ms up to 500ms, roughly 2.5
+	// minutes in total at the default intervals)
 	LockMaxRetries int
 
 	// LockMaxInterval is the maximum interval between retries (caps exponential
